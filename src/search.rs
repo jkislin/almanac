@@ -1,27 +1,71 @@
+//! The city search box: a text field with a dropdown of matching cities.
+
 use crate::{
     catalog::{self, Place},
-    theme::{self, Icon, CARD, GREEN, INK, LINE, MUTED},
+    icons::Icon,
+    theme::{self, CARD, GREEN, INK, LINE, MINT, MUTED},
 };
 use eframe::egui::{
-    self, vec2, AboveOrBelow, Align, Button, Id, Key, Layout, Margin, Modifiers, Rect, ScrollArea,
-    Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, WidgetInfo, WidgetType,
+    popup::{popup_above_or_below_widget, PopupCloseBehavior},
+    vec2, AboveOrBelow, Align, Button, Context, Id, Key, Layout, Margin, Modifiers, Rect, Response,
+    ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, WidgetInfo, WidgetType,
 };
+
+/// Room kept at the left of the field for the magnifier button, and at the right for the clear button.
+const ICON_WIDTH: f32 = 36.0;
+const CLEAR_BUTTON_ROOM: f32 = 30.0;
+const RESULT_ROW_HEIGHT: f32 = 30.0;
 
 #[derive(Default)]
 pub struct PlaceSearch {
     query: String,
-    active: usize,
+    /// The row of the results list that the arrow keys have selected.
+    highlighted: usize,
+}
+
+/// What the text field and its buttons reported this frame.
+struct Field {
+    text: Response,
+    /// The magnifier or the clear button was clicked.
+    button_clicked: bool,
+}
+
+/// The keys the search box reacts to.
+#[derive(Default)]
+struct Keys {
+    /// Rows to move the highlight: -1 for the up arrow, +1 for down.
+    step: isize,
+    submit: bool,
+    escape: bool,
+}
+
+fn field_id() -> Id {
+    Id::new("city-search")
+}
+
+fn read_keys(ui: &mut Ui) -> Keys {
+    ui.input_mut(|input| {
+        let up = input.consume_key(Modifiers::NONE, Key::ArrowUp);
+        let down = input.consume_key(Modifiers::NONE, Key::ArrowDown);
+        Keys {
+            step: isize::from(down) - isize::from(up),
+            submit: input.consume_key(Modifiers::NONE, Key::Enter),
+            escape: input.consume_key(Modifiers::NONE, Key::Escape),
+        }
+    })
 }
 
 impl PlaceSearch {
-    pub fn clear(&mut self, ctx: &egui::Context) {
+    /// Empties the box and closes the results.
+    pub fn clear(&mut self, ctx: &Context) {
         *self = Self::default();
         ctx.memory_mut(|mem| {
-            mem.surrender_focus(Id::new("city-search"));
+            mem.surrender_focus(field_id());
             mem.close_popup();
         });
     }
 
+    /// Shows the box. `focus` moves the keyboard focus into it. Returns the city the user chose.
     pub fn show(
         &mut self,
         ui: &mut Ui,
@@ -29,50 +73,91 @@ impl PlaceSearch {
         height: f32,
         focus: bool,
     ) -> Option<&'static Place> {
-        let id = Id::new("city-search");
+        let id = field_id();
         let popup_id = id.with("results");
         let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         if focus {
             ui.scroll_to_rect(rect, None);
         }
         let focused = focus || ui.memory(|mem| mem.has_focus(id));
-        let open = ui.memory(|mem| mem.is_popup_open(popup_id));
+        let popup_was_open = ui.memory(|mem| mem.is_popup_open(popup_id));
         if focus {
             ui.memory_mut(|mem| mem.request_focus(id));
         }
-
-        let (step, submit, escape) = if focused {
-            ui.input_mut(|input| {
-                let up = input.consume_key(Modifiers::NONE, Key::ArrowUp);
-                let down = input.consume_key(Modifiers::NONE, Key::ArrowDown);
-                let enter = input.consume_key(Modifiers::NONE, Key::Enter);
-                let escape = input.consume_key(Modifiers::NONE, Key::Escape);
-                (isize::from(down) - isize::from(up), enter, escape)
-            })
+        let keys = if focused {
+            read_keys(ui)
         } else {
-            (0, false, false)
+            Keys::default()
         };
 
         ui.painter().rect(
             rect,
             8,
             CARD,
-            Stroke::new(1.0, if focused || open { GREEN } else { LINE }),
+            Stroke::new(
+                1.0,
+                if focused || popup_was_open {
+                    GREEN
+                } else {
+                    LINE
+                },
+            ),
             StrokeKind::Inside,
         );
-        let icon_rect = Rect::from_min_size(rect.min, vec2(36.0, rect.height()));
-        let search_icon = ui.interact(icon_rect, id.with("icon"), Sense::click());
-        search_icon
+        let field = self.show_field(ui, rect);
+
+        if keys.escape {
+            ui.memory_mut(|mem| mem.close_popup());
+            field.text.surrender_focus();
+            return None;
+        }
+        let wants_results = focus
+            || field.button_clicked
+            || field.text.changed()
+            || field.text.clicked()
+            || field.text.gained_focus()
+            || keys.step != 0;
+        if wants_results {
+            ui.memory_mut(|mem| mem.open_popup(popup_id));
+        }
+        let results_open = ui.memory(|mem| mem.is_popup_open(popup_id));
+        if !ui.is_rect_visible(rect) || (!results_open && !keys.submit) {
+            return None;
+        }
+
+        let matches = catalog::search(&self.query);
+        self.highlighted = self
+            .highlighted
+            .saturating_add_signed(keys.step)
+            .min(matches.len().saturating_sub(1));
+        if keys.submit {
+            if let Some(&place) = matches.get(self.highlighted) {
+                return Some(place);
+            }
+        }
+        self.show_results(ui, rect, field.text, popup_id, &matches, keys.step)
+    }
+
+    /// The magnifier, the text edit and the clear button, drawn inside `rect`.
+    fn show_field(&mut self, ui: &mut Ui, rect: Rect) -> Field {
+        let id = field_id();
+        let magnifier_rect = Rect::from_min_size(rect.min, vec2(ICON_WIDTH, rect.height()));
+        let magnifier = ui.interact(magnifier_rect, id.with("icon"), Sense::click());
+        magnifier
             .widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "Focus city search"));
-        Icon::Search.paint(ui.painter(), icon_rect.center(), 21.0, MUTED);
-        let input_rect = Rect::from_min_max(rect.min + vec2(36.0, 2.0), rect.max - vec2(30.0, 2.0));
+        Icon::Search.paint(ui.painter(), magnifier_rect.center(), 21.0, MUTED);
+
+        let input_rect = Rect::from_min_max(
+            rect.min + vec2(ICON_WIDTH, 2.0),
+            rect.max - vec2(CLEAR_BUTTON_ROOM, 2.0),
+        );
         let mut input_ui = ui.new_child(
             UiBuilder::new()
                 .id_salt("search-field")
                 .max_rect(input_rect)
                 .layout(Layout::top_down(Align::Min)),
         );
-        let response = input_ui.add(
+        let text = input_ui.add(
             TextEdit::singleline(&mut self.query)
                 .id(id)
                 .frame(false)
@@ -86,75 +171,48 @@ impl PlaceSearch {
                 .return_key(None),
         );
 
-        let clear_rect =
-            Rect::from_center_size(rect.right_center() - vec2(15.0, 0.0), vec2(26.0, 26.0));
-        let clear_clicked = if self.query.is_empty() {
-            false
-        } else {
-            let clear = ui.interact(clear_rect, id.with("clear"), Sense::click());
-            clear
-                .widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "Clear city search"));
-            if clear.hovered() || clear.has_focus() {
-                ui.painter().rect_filled(clear_rect, 5, theme::MINT);
-            }
-            Icon::Close.paint(ui.painter(), clear_rect.center(), 17.0, MUTED);
-            clear.on_hover_text("Clear search").clicked()
-        };
-        if clear_clicked {
+        let cleared = !self.query.is_empty() && clear_button(ui, rect);
+        if cleared {
             self.query.clear();
-            response.request_focus();
+            text.request_focus();
         }
-        if search_icon.clicked() {
-            response.request_focus();
+        if magnifier.clicked() {
+            text.request_focus();
         }
-        if response.changed() || clear_clicked {
-            self.active = 0;
+        if text.changed() || cleared {
+            self.highlighted = 0;
         }
-        if escape {
-            ui.memory_mut(|mem| mem.close_popup());
-            response.surrender_focus();
-            return None;
+        Field {
+            text,
+            button_clicked: cleared || magnifier.clicked(),
         }
-        if focus
-            || clear_clicked
-            || search_icon.clicked()
-            || response.changed()
-            || response.clicked()
-            || response.gained_focus()
-            || step != 0
-        {
-            ui.memory_mut(|mem| mem.open_popup(popup_id));
-        }
-        if !ui.is_rect_visible(rect) || (!ui.memory(|mem| mem.is_popup_open(popup_id)) && !submit) {
-            return None;
-        }
+    }
 
-        let matches = catalog::search(&self.query);
-        self.active = self
-            .active
-            .saturating_add_signed(step)
-            .min(matches.len().saturating_sub(1));
-        if submit {
-            if let Some(&place) = matches.get(self.active) {
-                return Some(place);
-            }
-        }
-
+    /// The dropdown under (or, near the bottom of the window, above) the field.
+    fn show_results(
+        &self,
+        ui: &mut Ui,
+        field_rect: Rect,
+        text: Response,
+        popup_id: Id,
+        matches: &[&'static Place],
+        step: isize,
+    ) -> Option<&'static Place> {
         let screen = ui.ctx().screen_rect();
-        let above = rect.top() - screen.top();
-        let below = screen.bottom() - rect.bottom();
+        let above = field_rect.top() - screen.top();
+        let below = screen.bottom() - field_rect.bottom();
         let side = if below < 260.0 && above > below {
             AboveOrBelow::Above
         } else {
             AboveOrBelow::Below
         };
-        let height = (above.max(below) - 41.0).clamp(68.0, 225.0);
-        egui::popup::popup_above_or_below_widget(
+        let list_height = (above.max(below) - 41.0).clamp(68.0, 225.0);
+        popup_above_or_below_widget(
             ui,
             popup_id,
-            &response.with_new_rect(rect),
+            &text.with_new_rect(field_rect),
             side,
-            egui::popup::PopupCloseBehavior::CloseOnClickOutside,
+            PopupCloseBehavior::CloseOnClickOutside,
             |ui| {
                 ui.spacing_mut().item_spacing.y = 3.0;
                 if matches.is_empty() {
@@ -170,42 +228,65 @@ impl PlaceSearch {
                     ));
                     return None;
                 }
-                ui.label(theme::kicker(
-                    if self.query.trim().is_empty() {
-                        "DEMO LOCATIONS"
-                    } else {
-                        "MATCHING LOCATIONS"
-                    },
-                    MUTED,
-                ));
-                ScrollArea::vertical()
-                    .max_height(height)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        let mut choice = None;
-                        for (index, &place) in matches.iter().enumerate() {
-                            let label = if place.city == place.country {
-                                place.city.to_owned()
-                            } else {
-                                place.qualified_name()
-                            };
-                            let button = Button::new(theme::text(label, theme::sans(13.0), INK))
-                                .selected(index == self.active)
-                                .corner_radius(6)
-                                .truncate();
-                            let row = ui.add_sized([ui.available_width(), 30.0], button);
-                            if index == self.active && step != 0 {
-                                row.scroll_to_me(Some(Align::Center));
-                            }
-                            if row.clicked() {
-                                choice = Some(place);
-                            }
-                        }
-                        choice
-                    })
-                    .inner
+                let heading = if self.query.trim().is_empty() {
+                    "DEMO LOCATIONS"
+                } else {
+                    "MATCHING LOCATIONS"
+                };
+                ui.label(theme::kicker(heading, MUTED));
+                self.show_match_list(ui, matches, list_height, step)
             },
         )
         .flatten()
     }
+
+    fn show_match_list(
+        &self,
+        ui: &mut Ui,
+        matches: &[&'static Place],
+        max_height: f32,
+        step: isize,
+    ) -> Option<&'static Place> {
+        ScrollArea::vertical()
+            .max_height(max_height)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                let mut choice = None;
+                for (index, &place) in matches.iter().enumerate() {
+                    let label = if place.city == place.country {
+                        place.city.to_owned()
+                    } else {
+                        place.qualified_name()
+                    };
+                    let button = Button::new(theme::text(label, theme::sans(13.0), INK))
+                        .selected(index == self.highlighted)
+                        .corner_radius(6)
+                        .truncate();
+                    let row = ui.add_sized([ui.available_width(), RESULT_ROW_HEIGHT], button);
+                    if index == self.highlighted && step != 0 {
+                        row.scroll_to_me(Some(Align::Center));
+                    }
+                    if row.clicked() {
+                        choice = Some(place);
+                    }
+                }
+                choice
+            })
+            .inner
+    }
+}
+
+/// The "×" inside the field's right edge; returns whether it was clicked.
+fn clear_button(ui: &mut Ui, field_rect: Rect) -> bool {
+    let rect = Rect::from_center_size(
+        field_rect.right_center() - vec2(15.0, 0.0),
+        vec2(26.0, 26.0),
+    );
+    let response = ui.interact(rect, field_id().with("clear"), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "Clear city search"));
+    if response.hovered() || response.has_focus() {
+        ui.painter().rect_filled(rect, 5, MINT);
+    }
+    Icon::Close.paint(ui.painter(), rect.center(), 17.0, MUTED);
+    response.on_hover_text("Clear search").clicked()
 }

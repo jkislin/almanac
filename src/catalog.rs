@@ -1,12 +1,25 @@
+//! The built-in demo cities and the search over them.
+//!
+//! This is a small searchable set of locations, not a geocoding service. Each city's climate
+//! numbers are illustrative inputs to the simulated weather, not measurements.
+
 use chrono::{DateTime, NaiveDate, Utc};
-use chrono_tz::Tz;
+use chrono_tz::{Africa, America, Asia, Australia, Europe, Pacific, Tz};
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
+#[cfg(test)]
+mod tests;
+
+/// The numbers that shape a city's simulated weather.
 #[derive(Clone, Copy)]
 pub struct Climate {
+    /// Typical daily high at the annual average, in °C.
     pub mean_high_c: f64,
+    /// How far the typical high rises and falls over the year, in °C.
     pub seasonal_swing_c: f64,
+    /// Typical gap between a day's high and low, in °C.
     pub daily_range_c: f64,
+    /// Chance (0–1) that a day has precipitation.
     pub wet_day_chance: f64,
 }
 
@@ -20,14 +33,17 @@ pub struct Place {
     pub lon: f32,
     pub zone: Tz,
     pub climate: Climate,
+    /// Other names to search by, separated by `|`.
     aliases: &'static str,
 }
 
 impl Place {
+    /// The calendar date it is here at the instant `now`.
     pub fn local_day(&self, now: DateTime<Utc>) -> NaiveDate {
         now.with_timezone(&self.zone).date_naive()
     }
 
+    /// The region and country, or just the country when there is no region.
     pub fn area(&self) -> String {
         if self.region.is_empty() {
             self.country.to_owned()
@@ -36,17 +52,16 @@ impl Place {
         }
     }
 
+    /// For example "Seattle, Washington, United States".
     pub fn qualified_name(&self) -> String {
         format!("{}, {}", self.city, self.area())
     }
 }
 
-// This is a searchable set of demo locations, not a geocoding service. Climate
-// parameters are illustrative inputs to the mock generator, not measurements.
 macro_rules! place {
     ($id:literal, $city:literal, $region:literal, $country:literal, $aliases:literal;
-        $lat:expr, $lon:expr, $zone:ident $(::$subzone:ident)*;
-        $high:expr, $season:expr, $range:expr, $wet:expr) => {
+        $lat:expr, $lon:expr, $zone:expr;
+        $high:expr, $swing:expr, $range:expr, $wet:expr) => {
         Place {
             id: $id,
             city: $city,
@@ -54,10 +69,10 @@ macro_rules! place {
             country: $country,
             lat: $lat,
             lon: $lon,
-            zone: chrono_tz::$zone$(::$subzone)*,
+            zone: $zone,
             climate: Climate {
                 mean_high_c: $high,
-                seasonal_swing_c: $season,
+                seasonal_swing_c: $swing,
                 daily_range_c: $range,
                 wet_day_chance: $wet,
             },
@@ -66,6 +81,10 @@ macro_rules! place {
     };
 }
 
+// One city per line:
+//   id, city, region, country, search aliases;
+//   latitude, longitude, time zone;
+//   typical high, seasonal swing, daily range (all °C), chance of a wet day.
 #[rustfmt::skip]
 pub static PLACES: &[Place] = &[
     place!("nyc", "New York", "New York", "United States", "NYC|NY|Manhattan|Brooklyn|USA"; 40.71, -74.01, America::New_York; 17.0, 12.0, 8.0, 0.30),
@@ -122,6 +141,16 @@ pub static PLACES: &[Place] = &[
     place!("akl", "Auckland", "", "New Zealand", "NZ"; -36.85, 174.76, Pacific::Auckland; 19.3, 4.2, 7.0, 0.43),
 ];
 
+/// The cities offered as one-click suggestions on the start page.
+const FEATURED_IDS: [&str; 5] = ["nyc", "sea", "lon", "syd", "tyo"];
+
+pub fn featured() -> impl Iterator<Item = &'static Place> {
+    FEATURED_IDS
+        .iter()
+        .filter_map(|id| PLACES.iter().find(|place| place.id == *id))
+}
+
+/// Lowercase, accent-free words separated by single spaces, so "Montréal, QC" becomes "montreal qc".
 fn normalize(text: &str) -> String {
     let plain: String = text
         .nfd()
@@ -138,75 +167,50 @@ fn normalize(text: &str) -> String {
     plain.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// How well a city matches a search, best first.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Relevance {
+    ExactName,
+    Alias,
+    NamePrefix,
+    ContainsAllWords,
+}
+
+/// `query` must already be normalized.
+fn relevance(place: &Place, query: &str) -> Option<Relevance> {
+    let city = normalize(place.city);
+    let full_name = normalize(&place.qualified_name());
+    if city == query || full_name == query {
+        return Some(Relevance::ExactName);
+    }
+    if place
+        .aliases
+        .split('|')
+        .any(|alias| normalize(alias) == query)
+    {
+        return Some(Relevance::Alias);
+    }
+    if city.starts_with(query) || full_name.starts_with(query) {
+        return Some(Relevance::NamePrefix);
+    }
+    let aliases = normalize(place.aliases);
+    let contains_all_words = query
+        .split_whitespace()
+        .all(|word| full_name.contains(word) || aliases.contains(word));
+    contains_all_words.then_some(Relevance::ContainsAllWords)
+}
+
+/// Cities matching `query`, best match first; every city for an empty query.
 pub fn search(query: &str) -> Vec<&'static Place> {
     let query = normalize(query);
     if query.is_empty() {
         return PLACES.iter().collect();
     }
-
     let mut matches: Vec<_> = PLACES
         .iter()
-        .filter_map(|place| {
-            let city = normalize(place.city);
-            let full = normalize(&place.qualified_name());
-            let aliases = normalize(place.aliases);
-            let rank = if city == query || full == query {
-                0
-            } else if place
-                .aliases
-                .split('|')
-                .any(|alias| normalize(alias) == query)
-            {
-                1
-            } else if city.starts_with(&query) || full.starts_with(&query) {
-                2
-            } else if query
-                .split_whitespace()
-                .all(|word| full.contains(word) || aliases.contains(word))
-            {
-                3
-            } else {
-                return None;
-            };
-            Some((rank, place))
-        })
+        .filter_map(|place| Some((relevance(place, &query)?, place)))
         .collect();
-    matches.sort_by_key(|&(rank, _)| rank);
+    // The sort is stable, so equally relevant cities keep their order in the table.
+    matches.sort_by_key(|&(relevance, _)| relevance);
     matches.into_iter().map(|(_, place)| place).collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use chrono::TimeZone;
-    use std::collections::HashSet;
-
-    #[test]
-    fn catalog_has_unique_ids() {
-        let ids: HashSet<_> = PLACES.iter().map(|place| place.id).collect();
-        assert_eq!(ids.len(), PLACES.len());
-    }
-
-    #[test]
-    fn search_handles_aliases_accents_and_ambiguous_names() {
-        assert_eq!(search(" nyc ")[0].id, "nyc");
-        assert_eq!(search("montreal")[0].city, "Montréal");
-        assert_eq!(search("Portland, ME")[0].id, "pwm");
-        assert_eq!(search("Saranac Lake, NY")[0].id, "slk");
-        assert_eq!(search("Portland").len(), 2);
-        assert!(search("Atlantis").is_empty());
-    }
-
-    #[test]
-    fn a_city_uses_its_own_calendar_day() {
-        let instant = Utc.with_ymd_and_hms(2026, 8, 17, 2, 0, 0).unwrap();
-        assert_eq!(
-            search("Seattle")[0].local_day(instant).to_string(),
-            "2026-08-16"
-        );
-        assert_eq!(
-            search("Tokyo")[0].local_day(instant).to_string(),
-            "2026-08-17"
-        );
-    }
 }

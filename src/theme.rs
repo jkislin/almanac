@@ -1,9 +1,10 @@
+//! The look of the app: colors, fonts, and the small styled pieces every screen builds on.
+
 use eframe::egui::{
-    self, pos2, vec2, Align, Button, Color32, CornerRadius, FontData, FontDefinitions, FontFamily,
-    FontId, Frame, Layout, Margin, Painter, Pos2, Rect, Response, RichText, Shadow, Stroke, Ui,
-    UiBuilder, Visuals,
+    self, vec2, Button, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId,
+    Frame, Margin, Response, RichText, Shadow, Stroke, Ui, Visuals,
 };
-use std::{ops::Range, sync::Arc};
+use std::sync::Arc;
 
 pub const PAPER: Color32 = Color32::from_rgb(246, 245, 238);
 pub const CARD: Color32 = Color32::from_rgb(255, 254, 249);
@@ -12,14 +13,24 @@ pub const MUTED: Color32 = Color32::from_rgb(81, 100, 87);
 pub const LINE: Color32 = Color32::from_rgb(217, 224, 211);
 pub const GREEN: Color32 = Color32::from_rgb(38, 93, 70);
 pub const MINT: Color32 = Color32::from_rgb(230, 238, 225);
+/// Dark green panels, and the text colors that sit on them.
 pub const DARK: Color32 = Color32::from_rgb(26, 55, 44);
 pub const LIGHT: Color32 = Color32::from_rgb(250, 248, 232);
 pub const LIGHT_MUTED: Color32 = Color32::from_rgb(193, 211, 196);
+/// Warm, cool and wet accents for temperatures and rain.
 pub const HOT: Color32 = Color32::from_rgb(143, 64, 47);
 pub const COLD: Color32 = Color32::from_rgb(48, 90, 117);
 pub const WET: Color32 = Color32::from_rgb(58, 99, 73);
 
+/// Installs the bundled fonts and the app's colors and spacing.
 pub fn install(ctx: &egui::Context) {
+    install_fonts(ctx);
+    install_style(ctx);
+}
+
+/// The bundled fonts are static, subsetted instances of Inter (`AtlasText`, `AtlasStrong`) and
+/// Fraunces (`AtlasDisplay`).
+fn install_fonts(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
     for (name, bytes) in [
         (
@@ -48,7 +59,9 @@ pub fn install(ctx: &egui::Context) {
         fonts.families.insert(family(name), named);
     }
     ctx.set_fonts(fonts);
+}
 
+fn install_style(ctx: &egui::Context) {
     ctx.style_mut(|style| {
         style.text_styles.insert(egui::TextStyle::Body, sans(14.0));
         style
@@ -94,14 +107,17 @@ fn family(name: &str) -> FontFamily {
     FontFamily::Name(name.into())
 }
 
+/// Body text.
 pub fn sans(size: f32) -> FontId {
     FontId::proportional(size)
 }
 
+/// Semibold text for labels and buttons.
 pub fn strong(size: f32) -> FontId {
     FontId::new(size, family("AtlasStrong"))
 }
 
+/// The serif used for headlines and big numbers.
 pub fn display(size: f32) -> FontId {
     FontId::new(size, family("AtlasDisplay"))
 }
@@ -110,10 +126,12 @@ pub fn text(text: impl Into<String>, font: FontId, color: Color32) -> RichText {
     RichText::new(text).font(font).color(color)
 }
 
+/// Small, widely spaced capitals used as a section label.
 pub fn kicker(text: impl Into<String>, color: Color32) -> RichText {
     self::text(text, strong(10.5), color).extra_letter_spacing(1.25)
 }
 
+/// A white rounded panel with a thin border.
 pub fn card() -> Frame {
     Frame::new()
         .fill(CARD)
@@ -121,6 +139,7 @@ pub fn card() -> Frame {
         .corner_radius(12)
 }
 
+/// A small button; highlighted when `selected`.
 pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
     let mut button = Button::new(text(
         label,
@@ -133,6 +152,7 @@ pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
     ui.add(button.corner_radius(7))
 }
 
+/// A small non-interactive label on a colored background.
 pub fn badge(ui: &mut Ui, label: RichText, bg: Color32) {
     Frame::new()
         .fill(bg)
@@ -143,185 +163,9 @@ pub fn badge(ui: &mut Ui, label: RichText, bg: Color32) {
         });
 }
 
+/// A thin horizontal divider across the available width.
 pub fn rule(ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), egui::Sense::hover());
     ui.painter()
         .hline(rect.x_range(), rect.center().y, Stroke::new(1.0, LINE));
-}
-
-// Like egui's equal-width columns, but lets the reading column get more room.
-pub fn columns<R>(ui: &mut Ui, fractions: &[f32], gap: f32, add: impl FnOnce(&mut [Ui]) -> R) -> R {
-    let outer = ui.available_rect_before_wrap();
-    let available = (outer.width() - gap * (fractions.len() - 1) as f32).max(0.0);
-    let row_id = ui.next_auto_id();
-    let mut x = outer.left();
-    let mut children: Vec<_> = fractions
-        .iter()
-        .enumerate()
-        .map(|(index, fraction)| {
-            let width = available * fraction;
-            let rect = Rect::from_x_y_ranges(x..=(x + width), outer.y_range());
-            x += width + gap;
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .id_salt(row_id.with(index))
-                    .max_rect(rect)
-                    .layout(Layout::top_down(Align::Min)),
-            );
-            child.set_width(width);
-            child
-        })
-        .collect();
-    let result = add(&mut children);
-    let bottom = children
-        .iter()
-        .map(|child| child.min_rect().bottom())
-        .fold(outer.top(), f32::max);
-    ui.advance_cursor_after_rect(Rect::from_min_max(outer.min, pos2(outer.right(), bottom)));
-    result
-}
-
-pub fn centered<R>(ui: &mut Ui, max_width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let width = ui.available_width().min(max_width);
-    let gap = (ui.available_width() - width) * 0.5;
-    let outer = ui.available_rect_before_wrap();
-    let rect = Rect::from_x_y_ranges(
-        (outer.left() + gap)..=(outer.right() - gap),
-        outer.y_range(),
-    );
-    ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
-        ui.set_width(width);
-        add(ui)
-    })
-    .inner
-}
-
-pub fn lerp(range: Range<f32>, t: f32) -> f32 {
-    range.start + (range.end - range.start) * t
-}
-
-#[derive(Clone, Copy)]
-pub enum Icon {
-    Search,
-    Pin,
-    Calendar,
-    Up,
-    Down,
-    Drop,
-    Clock,
-    Plus,
-    Minus,
-    Fit,
-    Close,
-}
-
-impl Icon {
-    pub fn paint(self, painter: &Painter, center: Pos2, size: f32, color: Color32) {
-        let scale = size / 20.0;
-        let p = |x, y| center + vec2(x, y) * scale;
-        let stroke = Stroke::new((1.6 * scale).max(1.0), color);
-        let line = |x, y, u, v| painter.line_segment([p(x, y), p(u, v)], stroke);
-        let path = |points: &[(f32, f32)]| {
-            painter.add(egui::Shape::line(
-                points.iter().map(|&(x, y)| p(x, y)).collect(),
-                stroke,
-            ));
-        };
-        match self {
-            Self::Search => {
-                painter.circle_stroke(p(-1.8, -1.8), 4.6 * scale, stroke);
-                line(1.5, 1.5, 6.3, 6.3);
-            }
-            Self::Pin => {
-                path(&[
-                    (0.0, 7.5),
-                    (-4.6, 1.1),
-                    (-5.1, -2.6),
-                    (-3.4, -5.5),
-                    (0.0, -7.0),
-                    (3.4, -5.5),
-                    (5.1, -2.6),
-                    (4.6, 1.1),
-                    (0.0, 7.5),
-                ]);
-                painter.circle_stroke(p(0.0, -2.4), 1.55 * scale, stroke);
-            }
-            Self::Calendar => {
-                painter.rect_stroke(
-                    Rect::from_min_max(p(-7.0, -5.9), p(7.0, 7.0)),
-                    2.0 * scale,
-                    stroke,
-                    egui::StrokeKind::Inside,
-                );
-                line(-6.5, -1.3, 6.5, -1.3);
-                line(-3.5, -7.7, -3.5, -4.6);
-                line(3.5, -7.7, 3.5, -4.6);
-            }
-            Self::Up => {
-                line(0.0, 6.0, 0.0, -6.0);
-                path(&[(-4.4, -1.5), (0.0, -6.0), (4.4, -1.5)]);
-            }
-            Self::Down => {
-                line(0.0, -6.0, 0.0, 6.0);
-                path(&[(-4.4, 1.5), (0.0, 6.0), (4.4, 1.5)]);
-            }
-            Self::Drop => {
-                path(&[
-                    (0.0, -7.1),
-                    (4.5, -1.0),
-                    (5.2, 2.0),
-                    (3.8, 5.0),
-                    (1.6, 6.5),
-                    (-1.6, 6.5),
-                    (-3.8, 5.0),
-                    (-5.2, 2.0),
-                    (-4.5, -1.0),
-                    (0.0, -7.1),
-                ]);
-            }
-            Self::Clock => {
-                painter.circle_stroke(center, 6.7 * scale, stroke);
-                path(&[(0.0, -4.2), (0.0, 0.0), (3.3, 1.6)]);
-            }
-            Self::Plus | Self::Minus => {
-                line(-5.0, 0.0, 5.0, 0.0);
-                if matches!(self, Self::Plus) {
-                    line(0.0, -5.0, 0.0, 5.0);
-                }
-            }
-            Self::Fit => {
-                for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-                    path(&[(x * 2.0, y * 6.0), (x * 6.0, y * 6.0), (x * 6.0, y * 2.0)]);
-                }
-                painter.circle_filled(center, 1.2 * scale, color);
-            }
-            Self::Close => {
-                line(-4.0, -4.0, 4.0, 4.0);
-                line(4.0, -4.0, -4.0, 4.0);
-            }
-        }
-    }
-}
-
-pub fn brand_mark(painter: &Painter, rect: Rect) {
-    painter.rect_filled(rect, 9, DARK);
-    let center = rect.center();
-    let r = rect.width() * 0.29;
-    let p = |x: f32, y: f32| center + vec2(x, y) * r;
-    painter.circle_stroke(center, r, Stroke::new(0.8, LIGHT_MUTED));
-    painter.add(egui::Shape::convex_polygon(
-        vec![
-            p(0.0, -0.93),
-            p(0.25, -0.17),
-            p(0.9, 0.0),
-            p(0.25, 0.17),
-            p(0.0, 0.93),
-            p(-0.25, 0.17),
-            p(-0.9, 0.0),
-            p(-0.25, -0.17),
-        ],
-        LIGHT,
-        Stroke::NONE,
-    ));
-    painter.circle_filled(center, 1.6, DARK);
 }

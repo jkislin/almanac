@@ -29,9 +29,17 @@ Use **Home** in the top bar to return to the start page and its world map. To tr
 
 The demo starts in 1980. The baseline is the average of available editions for the same calendar day in 1991–2020. A single day’s difference from average doesn’t establish a climate trend or identify its cause.
 
-## Code and assets
+## Code layout
 
-- `src/archive.rs` owns the deterministic demo history, calendar rules, and statistics. It’s separate from the widget code so a real data source can replace the generator later.
-- `src/catalog.rs` is the offline searchable city catalog; it isn’t a worldwide geocoding service.
+The weather is simulated for now, and the code is arranged so a real data source can replace it later.
+
+- **Data.** `src/archive/` holds one calendar day's history (editions, records, averages), calendar rules and display units. `archive/demo_weather.rs` is the simulated generator to swap out. `src/catalog.rs` is the offline city list and search; it isn’t a geocoding service.
+- **Screens.** `src/welcome.rs` is the start page. `src/dashboard.rs` builds the city page from the panels in `src/dashboard/`. `src/masthead.rs` is the top bar, `src/search.rs` the city search box, and `src/map.rs` (with `src/map/`) the offline atlas.
+- **App.** `src/app.rs` owns the state and runs each frame. Screens return an `Action` (`src/action.rs`) when something is clicked, and `Almanac::apply` is the one place state changes. `src/selection.rs` is the city, day and edition being viewed.
+- **Look and feel.** `src/theme.rs` (colors, fonts, styled pieces), `src/layout.rs` and `src/icons.rs`.
+- **Tests** sit in a `tests.rs` beside the module they test (for example `src/archive/tests.rs`), so source files stay free of test code. `src/app/tests.rs` drives the whole app in a virtual window; its driver is `src/app/tests/harness.rs`.
+
+## Assets
+
 - `assets/world.txt` contains public-domain [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) 1:110m map geometry; `python3 scripts/make_map.py` regenerates it. Regeneration needs internet, but running the app does not.
 - The bundled typefaces are static, subsetted instances of [Fraunces](https://github.com/undercasetype/Fraunces) and [Inter](https://github.com/rsms/inter). Their SIL Open Font License texts are in `assets/`.
