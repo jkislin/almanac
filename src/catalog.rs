@@ -85,6 +85,10 @@ macro_rules! place {
 //   id, city, region, country, search aliases;
 //   latitude, longitude, time zone;
 //   typical high, seasonal swing, daily range (all °C), chance of a wet day.
+//
+// The simulated seasons always peak in midsummer (see archive/demo_weather.rs). Where a city's
+// real warm season falls at another time of year (Dakar, Addis Ababa, Kinshasa), the swing is
+// kept small instead of copying the real one, so the wrong season isn't exaggerated.
 #[rustfmt::skip]
 pub static PLACES: &[Place] = &[
     place!("nyc", "New York", "New York", "United States", "NYC|NY|Manhattan|Brooklyn|USA"; 40.71, -74.01, America::New_York; 17.0, 12.0, 8.0, 0.30),
@@ -117,6 +121,7 @@ pub static PLACES: &[Place] = &[
     place!("lim", "Lima", "", "Peru", ""; -12.05, -77.04, America::Lima; 23.0, 3.5, 6.0, 0.09),
     place!("sao", "São Paulo", "", "Brazil", "Sao Paulo|Brasil"; -23.55, -46.63, America::Sao_Paulo; 25.4, 3.8, 9.0, 0.42),
     place!("bue", "Buenos Aires", "", "Argentina", ""; -34.60, -58.38, America::Argentina::Buenos_Aires; 22.5, 7.7, 8.0, 0.29),
+    place!("ush", "Ushuaia", "Tierra del Fuego", "Argentina", ""; -54.80, -68.30, America::Argentina::Ushuaia; 9.4, 4.5, 6.7, 0.42),
     place!("scl", "Santiago", "", "Chile", ""; -33.45, -70.67, America::Santiago; 22.0, 8.0, 12.0, 0.16),
     place!("par", "Paris", "", "France", ""; 48.86, 2.35, Europe::Paris; 16.4, 9.0, 8.0, 0.36),
     place!("ber", "Berlin", "", "Germany", "Deutschland"; 52.52, 13.41, Europe::Berlin; 14.0, 10.9, 8.1, 0.35),
@@ -124,10 +129,18 @@ pub static PLACES: &[Place] = &[
     place!("mad", "Madrid", "", "Spain", "España"; 40.42, -3.70, Europe::Madrid; 20.7, 11.0, 11.0, 0.23),
     place!("rom", "Rome", "", "Italy", "Roma"; 41.90, 12.50, Europe::Rome; 21.2, 8.3, 9.5, 0.29),
     place!("ist", "Istanbul", "", "Türkiye", "Turkey"; 41.01, 28.98, Europe::Istanbul; 18.1, 9.8, 7.5, 0.34),
+    place!("mow", "Moscow", "", "Russia", "Moskva"; 55.76, 37.62, Europe::Moscow; 9.5, 14.6, 7.5, 0.40),
+    place!("ovb", "Novosibirsk", "Novosibirsk Oblast", "Russia", "Siberia"; 55.01, 82.94, Asia::Novosibirsk; 7.4, 19.0, 10.2, 0.35),
+    place!("yks", "Yakutsk", "Sakha Republic", "Russia", "Siberia|Yakutia"; 62.04, 129.68, Asia::Yakutsk; -2.9, 30.0, 10.4, 0.22),
     place!("cai", "Cairo", "", "Egypt", ""; 30.04, 31.24, Africa::Cairo; 28.5, 8.7, 11.7, 0.08),
     place!("nbo", "Nairobi", "", "Kenya", ""; -1.29, 36.82, Africa::Nairobi; 25.0, 2.5, 9.3, 0.29),
     place!("cpt", "Cape Town", "", "South Africa", ""; -33.92, 18.42, Africa::Johannesburg; 22.0, 4.7, 9.0, 0.27),
     place!("lag", "Lagos", "", "Nigeria", ""; 6.52, 3.38, Africa::Lagos; 31.2, 2.0, 6.5, 0.43),
+    place!("cmn", "Casablanca", "", "Morocco", ""; 33.57, -7.59, Africa::Casablanca; 22.2, 4.3, 7.3, 0.17),
+    place!("dkr", "Dakar", "", "Senegal", ""; 14.72, -17.47, Africa::Dakar; 28.1, 2.0, 6.1, 0.10),
+    place!("add", "Addis Ababa", "", "Ethiopia", ""; 9.01, 38.76, Africa::Addis_Ababa; 23.6, 1.0, 13.0, 0.32),
+    place!("fih", "Kinshasa", "", "DR Congo", "DRC|Congo|Democratic Republic of the Congo"; -4.32, 15.31, Africa::Kinshasa; 30.9, 1.3, 9.0, 0.33),
+    place!("jnb", "Johannesburg", "", "South Africa", "Joburg|Jozi"; -26.20, 28.04, Africa::Johannesburg; 22.4, 4.3, 12.0, 0.24),
     place!("dxb", "Dubai", "", "United Arab Emirates", "UAE"; 25.20, 55.27, Asia::Dubai; 34.0, 8.2, 10.0, 0.07),
     place!("del", "New Delhi", "Delhi", "India", "Delhi"; 28.61, 77.21, Asia::Kolkata; 31.0, 8.5, 10.5, 0.22),
     place!("bom", "Mumbai", "Maharashtra", "India", "Bombay"; 19.08, 72.88, Asia::Kolkata; 32.0, 2.8, 7.5, 0.41),

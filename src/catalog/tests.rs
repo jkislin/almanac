@@ -1,11 +1,38 @@
 use super::*;
-use chrono::TimeZone;
+use chrono::{Offset, TimeZone};
 use std::collections::HashSet;
 
 #[test]
 fn catalog_has_unique_ids() {
     let ids: HashSet<_> = PLACES.iter().map(|place| place.id).collect();
     assert_eq!(ids.len(), PLACES.len());
+}
+
+#[test]
+fn every_row_in_the_table_is_plausible() {
+    // Catches typos in the hand-typed table: a wrong sign, a misplaced decimal point, or a time
+    // zone that doesn't fit the longitude (a city's clock is rarely hours away from the sun's).
+    let january = Utc.with_ymd_and_hms(2026, 1, 15, 12, 0, 0).unwrap();
+    for place in PLACES {
+        let name = place.qualified_name();
+        assert!((-90.0..=90.0).contains(&place.lat), "{name}: latitude");
+        assert!((-180.0..=180.0).contains(&place.lon), "{name}: longitude");
+
+        let offset = january.with_timezone(&place.zone).offset().fix();
+        let clock_hours = offset.local_minus_utc() as f32 / 3600.0;
+        assert!(
+            (clock_hours - place.lon / 15.0).abs() < 3.0,
+            "{name}: time zone"
+        );
+
+        let climate = place.climate;
+        assert!(climate.seasonal_swing_c >= 0.0, "{name}: seasonal swing");
+        assert!(climate.daily_range_c > 0.0, "{name}: daily range");
+        assert!(
+            0.0 < climate.wet_day_chance && climate.wet_day_chance < 1.0,
+            "{name}: wet days"
+        );
+    }
 }
 
 #[test]
@@ -16,6 +43,17 @@ fn search_handles_aliases_accents_and_ambiguous_names() {
     assert_eq!(search("Saranac Lake, NY")[0].id, "slk");
     assert_eq!(search("Portland").len(), 2);
     assert!(search("Atlantis").is_empty());
+}
+
+#[test]
+fn search_finds_cities_by_nickname_region_and_country() {
+    let ids =
+        |query: &str| -> Vec<&'static str> { search(query).iter().map(|place| place.id).collect() };
+    assert_eq!(ids("Moscow")[0], "mow");
+    assert_eq!(ids("Ushuaia, AR"), ["ush"]);
+    assert_eq!(ids("Siberia"), ["ovb", "yks"]);
+    assert_eq!(ids("South Africa"), ["cpt", "jnb"]);
+    assert_eq!(ids("Congo"), ["fih"]);
 }
 
 #[test]
