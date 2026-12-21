@@ -1,5 +1,7 @@
 use crate::{
-    archive::{days_in_month, CalendarDay, DayHistory, Edition, Units, FIRST_YEAR, NORMAL_YEARS},
+    archive::{
+        days_in_month, CalendarDay, DayHistory, Edition, Units, Weather, FIRST_YEAR, NORMAL_YEARS,
+    },
     theme::{self, Icon, COLD, DARK, GREEN, HOT, INK, LIGHT, LIGHT_MUTED, MUTED, WET},
 };
 use chrono::{Datelike, NaiveDate};
@@ -28,21 +30,19 @@ pub fn date_bar(
         .inner_margin(Margin::symmetric(13, 7))
         .show(ui, |ui| {
             ui.set_width(width - 28.0);
-            let mut choice = None;
-            let mut show_history = false;
             let show_chart = |ui: &mut Ui| {
                 theme::chip(ui, "Temperature history ↓", false)
                     .on_hover_text("See daily highs and lows for every available year")
                     .clicked()
             };
-            ui.horizontal_wrapped(|ui| {
+            let draw_date = |ui: &mut Ui| {
+                let mut choice = None;
                 ui.horizontal(|ui| {
                     let (icon, _) = ui.allocate_exact_size(vec2(21.0, 28.0), Sense::hover());
                     Icon::Calendar.paint(ui.painter(), icon.center(), 19.0, GREEN);
                     ui.label(theme::kicker("CALENDAR DAY", MUTED));
                     choice = calendar_picker(ui, date, today);
                 });
-                ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     let year = date.year();
                     ui.label(theme::kicker("YEAR", MUTED));
@@ -96,13 +96,16 @@ pub fn date_bar(
                         }
                     }
                 });
-                ui.add_space(8.0);
+                choice
+            };
+            let draw_shortcuts = |ui: &mut Ui| {
+                let mut shortcut = None;
                 ui.horizontal(|ui| {
                     if theme::chip(ui, "Today", date == today)
                         .on_hover_text("Return to the current day in this city")
                         .clicked()
                     {
-                        choice = Some(today);
+                        shortcut = Some(today);
                     }
                     for (label, offset) in [("Last year", 1), ("10 years ago", 10)] {
                         let target_year = today.year() - offset;
@@ -126,19 +129,28 @@ pub fn date_bar(
                             .on_disabled_hover_text(hint)
                             .clicked()
                         {
-                            choice = target;
+                            shortcut = target;
                         }
                     }
                 });
-                if width >= 945.0 {
-                    show_history = ui
+                shortcut
+            };
+            let (choice, show_history) = if width >= 945.0 {
+                ui.horizontal(|ui| {
+                    let date = draw_date(ui);
+                    ui.add_space(8.0);
+                    let shortcut = draw_shortcuts(ui);
+                    let show_history = ui
                         .with_layout(Layout::right_to_left(Align::Center), show_chart)
                         .inner;
-                }
-            });
-            if width < 945.0 {
-                show_history = show_chart(ui);
-            }
+                    (shortcut.or(date), show_history)
+                })
+                .inner
+            } else {
+                let date = draw_date(ui);
+                let shortcut = draw_shortcuts(ui);
+                (shortcut.or(date), show_chart(ui))
+            };
             if date.month() == 2 && date.day() == 29 {
                 ui.label(theme::text(
                     "Only leap years have a February 29 edition.",
@@ -224,11 +236,12 @@ pub fn records(
     let day = CalendarDay::from(edition.date).short_label();
     let last_year = history.editions[0].date.year();
     let first_year = history.editions.last().unwrap().date.year();
-    ui.horizontal_wrapped(|ui| {
+    let width = ui.available_width();
+    ui.horizontal(|ui| {
         ui.label(theme::text("The record book", theme::display(29.0), INK));
         ui.add_space(5.0);
         theme::badge(ui, theme::kicker(day.to_uppercase(), GREEN), theme::MINT);
-        if ui.available_width() > 200.0 {
+        if width >= 480.0 {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(theme::text(
                     format!(
@@ -244,7 +257,7 @@ pub fn records(
     ui.add_space(5.0);
 
     let extremes = history.records;
-    let metrics = [
+    let highs = [
         RecordCard {
             label: "HIGHEST DAILY HIGH",
             record: extremes.highest_high,
@@ -252,6 +265,7 @@ pub fn records(
             color: HOT,
             bg: Color32::from_rgb(248, 235, 226),
             icon: Icon::Up,
+            secondary: false,
         },
         RecordCard {
             label: "LOWEST DAILY HIGH",
@@ -260,7 +274,10 @@ pub fn records(
             color: COLD,
             bg: Color32::from_rgb(232, 240, 245),
             icon: Icon::Down,
+            secondary: true,
         },
+    ];
+    let lows = [
         RecordCard {
             label: "HIGHEST DAILY LOW",
             record: extremes.highest_low,
@@ -268,6 +285,7 @@ pub fn records(
             color: HOT,
             bg: Color32::from_rgb(248, 235, 226),
             icon: Icon::Up,
+            secondary: true,
         },
         RecordCard {
             label: "LOWEST DAILY LOW",
@@ -276,36 +294,69 @@ pub fn records(
             color: COLD,
             bg: Color32::from_rgb(232, 240, 245),
             icon: Icon::Down,
-        },
-        RecordCard {
-            label: "WETTEST DAY",
-            record: extremes.wettest,
-            value: units.precip(extremes.wettest.weather.precip_mm),
-            color: WET,
-            bg: Color32::from_rgb(232, 241, 228),
-            icon: Icon::Drop,
+            secondary: false,
         },
     ];
-    let width = ui.available_width();
-    let compact = width < 1100.0;
-    let mut choice = None;
-    let mut row = |ui: &mut Ui, group: &[RecordCard], fractions: &[f32]| {
+    let precipitation = RecordCard {
+        label: "WETTEST DAY",
+        record: extremes.wettest,
+        value: units.precip(extremes.wettest.weather.precip_mm),
+        color: WET,
+        bg: Color32::from_rgb(232, 241, 228),
+        icon: Icon::Drop,
+        secondary: false,
+    };
+    let groups: [(&str, &[RecordCard]); 3] = [
+        ("DAILY HIGHS", &highs),
+        ("DAILY LOWS", &lows),
+        ("PRECIPITATION", std::slice::from_ref(&precipitation)),
+    ];
+    let row = |ui: &mut Ui, groups: &[(&str, &[RecordCard])], fractions: &[f32]| {
         theme::columns(ui, fractions, 10.0, |cols| {
-            for (col, metric) in cols.iter_mut().zip(group) {
-                if metric.show(col, edition.date, compact) {
-                    choice = Some(metric.record.date);
+            cols.iter_mut()
+                .zip(groups)
+                .fold(None, |choice, (col, &(title, cards))| {
+                    record_group(col, title, cards, edition.date).or(choice)
+                })
+        })
+    };
+    let width = ui.available_width();
+    if width >= 840.0 {
+        row(ui, &groups, &[0.37, 0.37, 0.26])
+    } else if width >= 300.0 {
+        let choice = row(ui, &groups[..2], &[0.5; 2]);
+        ui.add_space(5.0);
+        record_group(ui, groups[2].0, groups[2].1, edition.date).or(choice)
+    } else {
+        let mut choice = None;
+        for (title, cards) in groups {
+            choice = record_group(ui, title, cards, edition.date).or(choice);
+        }
+        choice
+    }
+}
+
+fn record_group(
+    ui: &mut Ui,
+    title: &str,
+    cards: &[RecordCard],
+    selected: NaiveDate,
+) -> Option<NaiveDate> {
+    let width = ui.available_width();
+    theme::card()
+        .inner_margin(Margin::symmetric(8, 6))
+        .show(ui, |ui| {
+            ui.set_width(width - 18.0);
+            ui.label(theme::kicker(title, GREEN));
+            let mut choice = None;
+            for card in cards {
+                if card.show(ui, selected) {
+                    choice = Some(card.record.date);
                 }
             }
-        });
-    };
-    if width >= 920.0 {
-        row(ui, &metrics, &[0.2; 5]);
-    } else {
-        row(ui, &metrics[..2], &[0.5; 2]);
-        ui.add_space(5.0);
-        row(ui, &metrics[2..], &[1.0 / 3.0; 3]);
-    }
-    choice
+            choice
+        })
+        .inner
 }
 
 struct RecordCard {
@@ -315,47 +366,69 @@ struct RecordCard {
     color: Color32,
     bg: Color32,
     icon: Icon,
+    secondary: bool,
 }
 
 impl RecordCard {
-    fn show(&self, ui: &mut Ui, selected: NaiveDate, compact: bool) -> bool {
+    fn show(&self, ui: &mut Ui, selected: NaiveDate) -> bool {
         let width = ui.available_width();
-        let pad = if compact { 9 } else { 15 };
+        let inline = width >= 330.0;
+        let value_size = match (self.secondary, inline) {
+            (false, true) => 26.0,
+            (false, false) => 23.0,
+            (true, true) => 19.0,
+            (true, false) => 18.0,
+        };
+        let year = self.record.date.year();
+        let year_label = if width >= 220.0 {
+            format!("Set in {year} ↗")
+        } else {
+            format!("{year} ↗")
+        };
+        let title = |ui: &mut Ui| {
+            ui.label(theme::text(
+                self.label,
+                theme::strong(if inline && !self.secondary {
+                    10.5
+                } else {
+                    10.0
+                }),
+                self.color,
+            ));
+        };
+        let details = |ui: &mut Ui| {
+            let clicked = theme::chip(ui, &year_label, self.record.date == selected)
+                .on_hover_text(format!("Open {}", self.record.date.format("%B %-d, %Y")))
+                .clicked();
+            ui.label(theme::text(
+                &self.value,
+                theme::display(value_size),
+                self.color,
+            ));
+            clicked
+        };
         Frame::new()
             .fill(self.bg)
-            .corner_radius(11)
-            .inner_margin(Margin::symmetric(pad, 6))
+            .corner_radius(8)
+            .inner_margin(Margin::symmetric(8, if self.secondary { 2 } else { 4 }))
             .show(ui, |ui| {
-                ui.set_width(width - f32::from(pad) * 2.0);
-                ui.spacing_mut().interact_size.y = 27.0;
-                let top = ui.next_widget_position();
-                if !compact {
-                    let icon = pos2(top.x + ui.available_width() - 15.0, top.y + 16.0);
-                    ui.painter()
-                        .circle_filled(icon, 15.5, Color32::from_white_alpha(155));
-                    self.icon.paint(ui.painter(), icon, 19.0, self.color);
+                ui.set_width(width - 16.0);
+                ui.spacing_mut().interact_size.y = 23.0;
+                if !inline {
+                    title(ui);
                 }
-                let title = if compact {
-                    theme::text(self.label, theme::strong(9.5), self.color)
-                } else {
-                    theme::kicker(self.label, self.color)
-                };
-                ui.label(title);
-                ui.label(theme::text(
-                    &self.value,
-                    theme::display(if compact { 25.0 } else { 37.0 }),
-                    self.color,
-                ));
-                let year = self.record.date.year();
-                let label = if compact {
-                    format!("{year} ↗")
-                } else {
-                    format!("Set in {year} ↗")
-                };
-                let is_selected = self.record.date == selected;
-                theme::chip(ui, &label, is_selected)
-                    .on_hover_text(format!("Open {}", self.record.date.format("%B %-d, %Y")))
-                    .clicked()
+                ui.horizontal(|ui| {
+                    if inline {
+                        let (rect, _) = ui.allocate_exact_size(vec2(15.0, 16.0), Sense::hover());
+                        let size = if self.secondary { 14.0 } else { 17.0 };
+                        self.icon
+                            .paint(ui.painter(), rect.center(), size, self.color);
+                        title(ui);
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), details)
+                        .inner
+                })
+                .inner
             })
             .inner
     }
@@ -400,36 +473,25 @@ pub fn reading(
                     });
                 }
             });
-            ui.horizontal_wrapped(|ui| {
+            let show_blurbs = history.normal_samples > 0;
+            let inline_blurbs = show_blurbs && width >= 620.0;
+            ui.horizontal(|ui| {
                 ui.label(theme::text(
                     if edition.date == today {
-                        "Today vs. normal"
+                        "Today vs average"
                     } else {
-                        "This edition vs. normal"
+                        "This day vs average"
                     },
                     theme::display(if compact { 25.0 } else { 30.0 }),
                     LIGHT,
                 ));
-                if history.normal_samples > 0 {
-                    let diff = units.delta(w.high_c - normal.high_c);
-                    let (label, color) = match diff.cmp(&0) {
-                        std::cmp::Ordering::Greater => (
-                            format!("High {}{} warmer", diff, units.degree_unit()),
-                            Color32::from_rgb(249, 209, 159),
-                        ),
-                        std::cmp::Ordering::Less => (
-                            format!("High {}{} cooler", diff.abs(), units.degree_unit()),
-                            Color32::from_rgb(186, 222, 242),
-                        ),
-                        std::cmp::Ordering::Equal => ("High near normal".to_owned(), LIGHT_MUTED),
-                    };
-                    theme::badge(
-                        ui,
-                        theme::text(label, theme::strong(11.5), color),
-                        Color32::from_rgb(53, 82, 68),
-                    );
+                if inline_blurbs {
+                    temperature_blurbs(ui, w, normal, units);
                 }
             });
+            if show_blurbs && !inline_blurbs {
+                ui.horizontal_wrapped(|ui| temperature_blurbs(ui, w, normal, units));
+            }
             ui.add_space(3.0);
 
             let values = [
@@ -458,7 +520,7 @@ pub fn reading(
                         LIGHT,
                     ));
                     let baseline = if history.normal_samples == 0 {
-                        "No normal".to_owned()
+                        "No average".to_owned()
                     } else {
                         format!("Avg. {normal}")
                     };
@@ -468,6 +530,31 @@ pub fn reading(
             ui.add_space(4.0);
             high_range(ui, edition, history, units);
         });
+}
+
+fn temperature_blurbs(ui: &mut Ui, weather: Weather, average: Weather, units: Units) {
+    for (name, delta) in [
+        ("High", weather.high_c - average.high_c),
+        ("Low", weather.low_c - average.low_c),
+    ] {
+        let diff = units.delta(delta);
+        let (label, color) = match diff.cmp(&0) {
+            std::cmp::Ordering::Greater => (
+                format!("{name} {diff}{} warmer", units.degree_unit()),
+                Color32::from_rgb(249, 209, 159),
+            ),
+            std::cmp::Ordering::Less => (
+                format!("{name} {}{} cooler", diff.abs(), units.degree_unit()),
+                Color32::from_rgb(186, 222, 242),
+            ),
+            std::cmp::Ordering::Equal => (format!("{name} near average"), LIGHT_MUTED),
+        };
+        theme::badge(
+            ui,
+            theme::text(label, theme::strong(11.5), color),
+            Color32::from_rgb(53, 82, 68),
+        );
+    }
 }
 
 fn high_range(ui: &mut Ui, edition: Edition, history: &DayHistory, units: Units) {

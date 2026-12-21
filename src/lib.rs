@@ -825,6 +825,102 @@ mod tests {
     }
 
     #[test]
+    fn temperature_records_stay_in_vertical_pairs_at_wide_and_narrow_widths() {
+        for (width, height) in [(1280.0, 810.0), (440.0, 700.0)] {
+            let mut ui = UiTest::new(width, height);
+            ui.click("Seattle");
+            let high_group = ui.find("DAILY HIGHS").unwrap();
+            let low_group = ui.find("DAILY LOWS").unwrap();
+            for (group, upper, lower) in [
+                (high_group, "HIGHEST DAILY HIGH", "LOWEST DAILY HIGH"),
+                (low_group, "HIGHEST DAILY LOW", "LOWEST DAILY LOW"),
+            ] {
+                let upper = ui.find(upper).unwrap();
+                let lower = ui.find(lower).unwrap();
+                assert!(group.y < upper.y && upper.y < lower.y);
+                assert!((upper.x - lower.x).abs() < 22.0);
+            }
+            assert!(low_group.x > high_group.x + 100.0);
+            let records = ui.selected().history.records;
+            for (label, primary, secondary) in [
+                (
+                    "HIGHEST DAILY HIGH",
+                    records.highest_high.weather.high_c,
+                    records.lowest_high.weather.high_c,
+                ),
+                (
+                    "LOWEST DAILY LOW",
+                    records.lowest_low.weather.low_c,
+                    records.highest_low.weather.low_c,
+                ),
+            ] {
+                let primary_label = ui.find(label).unwrap();
+                let size = |temperature| {
+                    let value = Units::Imperial.temp(temperature);
+                    ui.output
+                        .shapes
+                        .iter()
+                        .filter_map(|shape| match &shape.shape {
+                            Shape::Text(text) if text.galley.job.text == value => {
+                                let center = text.visual_bounding_rect().center();
+                                shape.clip_rect.contains(center).then_some((
+                                    center,
+                                    text.galley.job.sections[0].format.font_id.size,
+                                ))
+                            }
+                            _ => None,
+                        })
+                        .min_by(|a, b| {
+                            a.0.distance(primary_label)
+                                .total_cmp(&b.0.distance(primary_label))
+                        })
+                        .unwrap()
+                        .1
+                };
+                assert!(size(primary) > size(secondary));
+            }
+            let wettest = ui.find("WETTEST DAY").unwrap();
+            assert!(
+                (wettest.x > low_group.x) || (wettest.y > ui.find("LOWEST DAILY LOW").unwrap().y)
+            );
+        }
+    }
+
+    #[test]
+    fn the_day_comparison_shows_independent_high_and_low_departures() {
+        let mut ui = UiTest::new(1280.0, 810.0);
+        ui.click("Seattle");
+        assert!(ui.find("Today vs average").is_some());
+        ui.click("10 years ago");
+        assert!(ui.find("This day vs average").is_some());
+        for (button, units) in [("°F", Units::Imperial), ("°C", Units::Metric)] {
+            ui.click(button);
+            let selection = ui.selected();
+            let w = selection
+                .history
+                .in_year(selection.date.year())
+                .unwrap()
+                .weather;
+            let average = selection.history.normal;
+            let label = |name: &str, delta| {
+                let degrees = units.delta(delta);
+                if degrees == 0 {
+                    format!("{name} near average")
+                } else {
+                    let direction = if degrees > 0 { "warmer" } else { "cooler" };
+                    format!(
+                        "{name} {}{} {direction}",
+                        degrees.abs(),
+                        units.degree_unit()
+                    )
+                }
+            };
+            assert!(ui.find(&label("High", w.high_c - average.high_c)).is_some());
+            assert!(ui.find(&label("Low", w.low_c - average.low_c)).is_some());
+        }
+    }
+
+    #[test]
     fn temperature_history_plots_the_selected_day_in_both_units_and_opens_a_year() {
         let mut ui = UiTest::new(1280.0, 810.0);
         ui.click("Seattle");
