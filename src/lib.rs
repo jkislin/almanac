@@ -3,6 +3,7 @@ mod catalog;
 mod dashboard;
 mod map;
 mod search;
+mod temperature_chart;
 mod theme;
 
 use archive::{CalendarDay, DayHistory, Units};
@@ -146,8 +147,10 @@ impl Almanac {
                         let (mark, _) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::hover());
                         theme::brand_mark(ui.painter(), mark);
                         ui.label(theme::text("Weather Almanac", theme::display(23.0), INK));
-                        if selected && theme::chip(ui, "Home", false)
-                            .on_hover_text("Return to the start page").clicked()
+                        if selected
+                            && theme::chip(ui, "Home", false)
+                                .on_hover_text("Return to the start page")
+                                .clicked()
                         {
                             choice = Some(Action::Home);
                         }
@@ -173,7 +176,9 @@ impl Almanac {
                             }
                             if selected && wide {
                                 let field_width = ui.available_width().min(340.0);
-                                if let Some(place) = self.search.show(ui, field_width, 36.0, focus_search) {
+                                if let Some(place) =
+                                    self.search.show(ui, field_width, 36.0, focus_search)
+                                {
                                     choice = Some(Action::Place(place));
                                 }
                             }
@@ -218,9 +223,9 @@ impl Almanac {
         ui.label(theme::kicker("INSIDE THE ALMANAC", GREEN));
         ui.add_space(2.0);
         let features = [
-            ("01", Icon::Up, "The records", "See the hottest, coldest, and wettest editions of the day, and the years that set them."),
+            ("01", Icon::Up, "The records", "Find the highest and lowest daily highs and lows, plus the wettest edition."),
             ("02", Icon::Calendar, "What’s typical", "Compare the daily high, low, and precipitation with the same day’s historical averages."),
-            ("03", Icon::Clock, "This day in other years", "Jump to last year, a decade ago, or any available year without changing the calendar day."),
+            ("03", Icon::Clock, "This day in other years", "Jump to another edition or chart the day’s highs and lows across the archive."),
         ];
         if ui.available_width() >= 700.0 {
             theme::columns(ui, &[1.0 / 3.0; 3], 12.0, |cols| {
@@ -292,7 +297,7 @@ impl Almanac {
 
         location_title(ui, place, date, today);
         ui.add_space(4.0);
-        let date_choice = dashboard::date_bar(ui, date, today, history);
+        let date_controls = dashboard::date_bar(ui, date, today, history);
         ui.add_space(8.0);
         let record_choice = dashboard::records(ui, history, edition, self.units);
         ui.add_space(10.0);
@@ -323,9 +328,20 @@ impl Almanac {
             dashboard::method_note(ui);
             (map, comparison)
         };
-        date_choice
+        ui.add_space(12.0);
+        let chart = temperature_chart::show(ui, place.city, edition, history, self.units);
+        if date_controls.show_history {
+            chart.response.scroll_to_me(Some(Align::Min));
+        } else if chart.inner.show_dashboard {
+            self.scroll_to_top = true;
+            ui.ctx().request_repaint();
+        }
+
+        date_controls
+            .date
             .or(record_choice)
             .or(comparison_choice)
+            .or(chart.inner.date)
             .map(Action::Date)
             .or_else(|| {
                 map_choice
@@ -362,7 +378,9 @@ impl Almanac {
         if let Some(action) = self.top_bar(ctx, focus_search) {
             self.apply(action, now, ctx);
         }
-        let mut scroll = ScrollArea::vertical().auto_shrink([false, false]);
+        let mut scroll = ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .animated(false);
         if std::mem::take(&mut self.scroll_to_top) {
             scroll = scroll.vertical_scroll_offset(0.0);
         }
@@ -569,10 +587,15 @@ mod tests {
         }
 
         fn find(&self, label: &str) -> Option<Pos2> {
+            self.text_positions(label).next()
+        }
+
+        fn text_positions(&self, label: &str) -> impl Iterator<Item = Pos2> + '_ {
+            let label = label.to_owned();
             self.output
                 .shapes
                 .iter()
-                .find_map(|shape| match &shape.shape {
+                .filter_map(move |shape| match &shape.shape {
                     Shape::Text(text) if text.galley.job.text == label => {
                         let bounds = text.visual_bounding_rect();
                         shape
@@ -693,6 +716,20 @@ mod tests {
             ui.selected().date,
             NaiveDate::from_ymd_opt(2016, 2, 29).unwrap()
         );
+        ui.click("Temperature history ↓");
+        let count = ui.selected().history.editions.len();
+        assert!(ui
+            .find(&format!("Seattle · February 29 · {count} archive editions"))
+            .is_some());
+        let first_x = ui.find("1980").unwrap().x;
+        let last_x = ui.find("2024").unwrap().x;
+        let plot_y = ui.find("1980").unwrap().y - 100.0;
+        let no_edition_x = theme::lerp(first_x..last_x, (2017.0 - 1980.0) / (2024.0 - 1980.0));
+        ui.click_at(egui::pos2(no_edition_x, plot_y));
+        assert_eq!(
+            ui.selected().date,
+            NaiveDate::from_ymd_opt(2016, 2, 29).unwrap()
+        );
     }
 
     #[test]
@@ -727,6 +764,125 @@ mod tests {
         assert!(ui.find("Search a demo city…").is_some());
         assert!(ui.find("SIMULATED DATA").is_some());
         assert!(ui.find("Weather Almanac").unwrap().y < 57.0);
+        assert!(ui.find("HIGHEST DAILY LOW").is_some());
+        ui.click("Temperature history ↓");
+        assert!(ui.find("Temperature history").is_some());
+        ui.click("Home");
+        assert!(ui.find("Search a demo city…").is_some());
+        assert!(ui.app.selection.is_none());
+    }
+
+    #[test]
+    fn home_returns_to_the_start_page_and_a_new_city_opens_today() {
+        let mut ui = UiTest::new(1280.0, 810.0);
+        ui.click("Seattle");
+        ui.click("10 years ago");
+        ui.click("°C");
+        ui.key(Key::K, Modifiers::COMMAND);
+        ui.frame(
+            vec![Event::Text("Saranac Lake, NY".to_owned())],
+            Modifiers::NONE,
+        );
+        ui.click("Home");
+
+        assert!(ui.app.selection.is_none());
+        assert!(ui.find("Explore the map").is_some());
+        assert!(ui.find("Search a demo city…").is_some());
+        assert!(ui.find("Saranac Lake, New York, United States").is_none());
+        assert!(ui.find("The record book").is_none());
+
+        ui.key(Key::K, Modifiers::COMMAND);
+        ui.frame(
+            vec![Event::Text("Saranac Lake, NY".to_owned())],
+            Modifiers::NONE,
+        );
+        assert!(ui.find("Saranac Lake, New York, United States").is_some());
+        ui.key(Key::Enter, Modifiers::NONE);
+        assert_eq!(ui.selected().place.id, "slk");
+        assert!(ui.find("44.33° N  ·  74.13° W").is_some());
+        assert_eq!(ui.selected().date, ui.selected().today);
+        assert!(ui.app.units == Units::Metric);
+    }
+
+    #[test]
+    fn the_new_temperature_record_cards_open_the_edition_for_each_extreme() {
+        let mut ui = UiTest::new(1280.0, 810.0);
+        ui.click("Seattle");
+        let extremes = ui.selected().history.records;
+        for (label, record) in [
+            ("LOWEST DAILY HIGH", extremes.lowest_high),
+            ("HIGHEST DAILY LOW", extremes.highest_low),
+        ] {
+            let heading = ui.find(label).unwrap();
+            let button = format!("Set in {} ↗", record.date.year());
+            let position = ui
+                .text_positions(&button)
+                .min_by(|a, b| a.distance(heading).total_cmp(&b.distance(heading)))
+                .unwrap();
+            ui.click_at(position);
+            assert_eq!(ui.selected().date, record.date);
+        }
+    }
+
+    #[test]
+    fn temperature_history_plots_the_selected_day_in_both_units_and_opens_a_year() {
+        let mut ui = UiTest::new(1280.0, 810.0);
+        ui.click("Seattle");
+        let archive = &ui.selected().history;
+        let count = archive.editions.len();
+        let first = *archive.editions.last().unwrap();
+        let current = archive.in_year(ui.selected().date.year()).unwrap();
+        ui.click("Temperature history ↓");
+        assert!(ui
+            .find(&format!("Seattle · August 16 · {count} archive editions"))
+            .is_some());
+        assert!(ui.find("Daily high").is_some());
+        assert!(ui.find("Daily low").is_some());
+        let high_points: Vec<_> = ui
+            .output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                Shape::Circle(circle)
+                    if circle.fill == theme::HOT && (circle.radius - 2.0).abs() < 0.01 =>
+                {
+                    Some(circle.center)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(high_points.len(), count);
+        let first_point = *high_points
+            .iter()
+            .min_by(|a, b| a.x.total_cmp(&b.x))
+            .unwrap();
+        let first_point = first_point + vec2(1.0, 0.0);
+        ui.frame(vec![Event::PointerMoved(first_point)], Modifiers::NONE);
+        let preview = format!(
+            "Preview year: {}  ·  High {}  ·  Low {}",
+            first.date.year(),
+            Units::Imperial.temp(first.weather.high_c),
+            Units::Imperial.temp(first.weather.low_c)
+        );
+        assert!(ui.find(&preview).is_some());
+        assert_eq!(ui.selected().date, current.date);
+        ui.click_at(first_point);
+        assert_eq!(ui.selected().date, first.date);
+
+        ui.click("°C");
+        let value = format!(
+            "Selected year: {}  ·  High {}  ·  Low {}",
+            first.date.year(),
+            Units::Metric.temp(first.weather.high_c),
+            Units::Metric.temp(first.weather.low_c)
+        );
+        assert!(ui.text_positions("°C").count() >= 2);
+        assert!(ui.find(&value).is_some());
+
+        ui.click("Back to records ↑");
+        assert!(ui.find("The record book").is_some());
+        ui.click("Today");
+        assert_eq!(ui.selected().date, current.date);
     }
 
     #[test]

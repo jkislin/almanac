@@ -12,13 +12,18 @@ cargo run --locked
 
 The GUI uses [egui/eframe](https://github.com/emilk/egui) and needs a graphical desktop. For tests, use `cargo test --locked`.
 
-![Weather Almanac dashboard for Seattle, showing simulated records, the selected day versus normal, previous years, and a location map](docs/dashboard.png)
+![Weather Almanac dashboard for Saranac Lake, showing four temperature records, the selected day versus normal, previous years, and a location map](docs/dashboard.png)
+
+[Temperature history preview](docs/temperature-history.png)
 
 ## Explore the archive
 
 1. Search for a demo city, choose one of the suggested cities, or select a dot on the map. Use ↑/↓ and Enter in search, or use Ctrl/⌘+K to jump to the search box.
-2. The city opens on **today in that city’s time zone**. The record book shows the hottest high, coldest low, and highest precipitation for that calendar day. Click a record’s year to open its edition.
+2. The city opens on **today in that city’s time zone**. The record book shows the highest and lowest *daily highs*, the highest and lowest *daily lows*, and the wettest day. Click a record’s year to open its edition.
 3. Change the month and day independently of the year. Use the year menu or arrows to switch between available editions without changing the calendar day; the arrows skip non-leap years for February 29. **Last year** and **10 years ago** count back from the city’s current year. The comparison table instead shows one and ten years **before the selected edition**.
+4. Choose **Temperature history** to see daily highs and lows for that same calendar day across the archive. Hover to read both temperatures or click a year to open it. Only years with an edition have plotted points.
+
+Use **Home** in the top bar to return to the start page and its world map. To try the new location, search for **Saranac Lake, NY**.
 
 The demo starts in 1980. The baseline is the average of available editions for the same calendar day in 1991–2020. A single day’s difference from average doesn’t establish a climate trend or identify its cause.
 

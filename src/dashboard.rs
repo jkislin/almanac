@@ -12,18 +12,29 @@ const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
+pub struct DateControls {
+    pub date: Option<NaiveDate>,
+    pub show_history: bool,
+}
+
 pub fn date_bar(
     ui: &mut Ui,
     date: NaiveDate,
     today: NaiveDate,
     history: &DayHistory,
-) -> Option<NaiveDate> {
+) -> DateControls {
     let width = ui.available_width();
     theme::card()
         .inner_margin(Margin::symmetric(13, 7))
         .show(ui, |ui| {
             ui.set_width(width - 28.0);
             let mut choice = None;
+            let mut show_history = false;
+            let show_chart = |ui: &mut Ui| {
+                theme::chip(ui, "Temperature history ↓", false)
+                    .on_hover_text("See daily highs and lows for every available year")
+                    .clicked()
+            };
             ui.horizontal_wrapped(|ui| {
                 ui.horizontal(|ui| {
                     let (icon, _) = ui.allocate_exact_size(vec2(21.0, 28.0), Sense::hover());
@@ -119,7 +130,15 @@ pub fn date_bar(
                         }
                     }
                 });
+                if width >= 945.0 {
+                    show_history = ui
+                        .with_layout(Layout::right_to_left(Align::Center), show_chart)
+                        .inner;
+                }
             });
+            if width < 945.0 {
+                show_history = show_chart(ui);
+            }
             if date.month() == 2 && date.day() == 29 {
                 ui.label(theme::text(
                     "Only leap years have a February 29 edition.",
@@ -127,7 +146,10 @@ pub fn date_bar(
                     MUTED,
                 ));
             }
-            choice
+            DateControls {
+                date: choice,
+                show_history,
+            }
         })
         .inner
 }
@@ -224,17 +246,33 @@ pub fn records(
     let extremes = history.records;
     let metrics = [
         RecordCard {
-            label: "RECORD HIGH",
-            record: extremes.hottest,
-            value: units.temp(extremes.hottest.weather.high_c),
+            label: "HIGHEST DAILY HIGH",
+            record: extremes.highest_high,
+            value: units.temp(extremes.highest_high.weather.high_c),
             color: HOT,
             bg: Color32::from_rgb(248, 235, 226),
             icon: Icon::Up,
         },
         RecordCard {
-            label: "RECORD LOW",
-            record: extremes.coldest,
-            value: units.temp(extremes.coldest.weather.low_c),
+            label: "LOWEST DAILY HIGH",
+            record: extremes.lowest_high,
+            value: units.temp(extremes.lowest_high.weather.high_c),
+            color: COLD,
+            bg: Color32::from_rgb(232, 240, 245),
+            icon: Icon::Down,
+        },
+        RecordCard {
+            label: "HIGHEST DAILY LOW",
+            record: extremes.highest_low,
+            value: units.temp(extremes.highest_low.weather.low_c),
+            color: HOT,
+            bg: Color32::from_rgb(248, 235, 226),
+            icon: Icon::Up,
+        },
+        RecordCard {
+            label: "LOWEST DAILY LOW",
+            record: extremes.lowest_low,
+            value: units.temp(extremes.lowest_low.weather.low_c),
             color: COLD,
             bg: Color32::from_rgb(232, 240, 245),
             icon: Icon::Down,
@@ -248,19 +286,24 @@ pub fn records(
             icon: Icon::Drop,
         },
     ];
-    let n = if ui.available_width() < 340.0 { 1 } else { 3 };
-    let compact = ui.available_width() < 670.0;
-    let gap = if compact { 8.0 } else { 12.0 };
+    let width = ui.available_width();
+    let compact = width < 1100.0;
     let mut choice = None;
-    for group in metrics.chunks(n) {
-        let fractions = vec![1.0 / group.len() as f32; group.len()];
-        theme::columns(ui, &fractions, gap, |cols| {
+    let mut row = |ui: &mut Ui, group: &[RecordCard], fractions: &[f32]| {
+        theme::columns(ui, fractions, 10.0, |cols| {
             for (col, metric) in cols.iter_mut().zip(group) {
                 if metric.show(col, edition.date, compact) {
                     choice = Some(metric.record.date);
                 }
             }
         });
+    };
+    if width >= 920.0 {
+        row(ui, &metrics, &[0.2; 5]);
+    } else {
+        row(ui, &metrics[..2], &[0.5; 2]);
+        ui.add_space(5.0);
+        row(ui, &metrics[2..], &[1.0 / 3.0; 3]);
     }
     choice
 }
@@ -428,8 +471,8 @@ pub fn reading(
 }
 
 fn high_range(ui: &mut Ui, edition: Edition, history: &DayHistory, units: Units) {
-    let min = history.records.coolest_high.weather.high_c;
-    let max = history.records.hottest.weather.high_c;
+    let min = history.records.lowest_high.weather.high_c;
+    let max = history.records.highest_high.weather.high_c;
     let selected = edition.weather.high_c;
     let normal = history.normal.high_c;
     let gold = Color32::from_rgb(246, 199, 127);
@@ -473,14 +516,14 @@ fn high_range(ui: &mut Ui, edition: Edition, history: &DayHistory, units: Units)
     ui.painter().text(
         labels.left_center(),
         Align2::LEFT_CENTER,
-        format!("{} coolest high", units.temp(min)),
+        format!("{} lowest high", units.temp(min)),
         theme::sans(10.5),
         LIGHT_MUTED,
     );
     ui.painter().text(
         labels.right_center(),
         Align2::RIGHT_CENTER,
-        format!("{} record high", units.temp(max)),
+        format!("{} highest high", units.temp(max)),
         theme::sans(10.5),
         LIGHT_MUTED,
     );

@@ -73,6 +73,7 @@ pub static PLACES: &[Place] = &[
     place!("lon", "London", "England", "United Kingdom", "UK|Great Britain"; 51.51, -0.13, Europe::London; 15.0, 7.2, 7.1, 0.36),
     place!("syd", "Sydney", "New South Wales", "Australia", "NSW"; -33.87, 151.21, Australia::Sydney; 23.0, 4.5, 8.0, 0.30),
     place!("tyo", "Tokyo", "", "Japan", ""; 35.68, 139.69, Asia::Tokyo; 20.5, 10.1, 7.5, 0.32),
+    place!("slk", "Saranac Lake", "New York", "United States", "Saranac Lake NY|Saranac Lake New York|Adirondacks|NY|USA|SLK"; 44.33, -74.13, America::New_York; 11.0, 16.2, 12.0, 0.37),
     place!("sfo", "San Francisco", "California", "United States", "SF|Bay Area|CA|USA"; 37.77, -122.42, America::Los_Angeles; 18.0, 3.5, 6.0, 0.20),
     place!("lax", "Los Angeles", "California", "United States", "LA|CA|USA"; 34.05, -118.24, America::Los_Angeles; 24.0, 5.5, 9.0, 0.13),
     place!("ord", "Chicago", "Illinois", "United States", "IL|USA"; 41.88, -87.63, America::Chicago; 15.5, 15.0, 9.0, 0.32),
@@ -191,6 +192,7 @@ mod tests {
         assert_eq!(search(" nyc ")[0].id, "nyc");
         assert_eq!(search("montreal")[0].city, "Montréal");
         assert_eq!(search("Portland, ME")[0].id, "pwm");
+        assert_eq!(search("Saranac Lake, NY")[0].id, "slk");
         assert_eq!(search("Portland").len(), 2);
         assert!(search("Atlantis").is_empty());
     }

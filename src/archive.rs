@@ -77,10 +77,11 @@ pub struct Edition {
 
 #[derive(Clone, Copy)]
 pub struct Records {
-    pub hottest: Edition,
-    pub coldest: Edition,
+    pub highest_high: Edition,
+    pub lowest_high: Edition,
+    pub highest_low: Edition,
+    pub lowest_low: Edition,
     pub wettest: Edition,
-    pub coolest_high: Edition,
 }
 
 pub struct DayHistory {
@@ -101,27 +102,31 @@ impl DayHistory {
             .collect();
         let first = *editions.first()?;
         let mut records = Records {
-            hottest: first,
-            coldest: first,
+            highest_high: first,
+            lowest_high: first,
+            highest_low: first,
+            lowest_low: first,
             wettest: first,
-            coolest_high: first,
         };
         let mut normal = Weather::default();
         let mut normal_samples = 0;
         for &entry in &editions {
             let w = entry.weather;
             // With descending years and strict comparisons, ties keep the latest year.
-            if w.high_c > records.hottest.weather.high_c {
-                records.hottest = entry;
+            if w.high_c > records.highest_high.weather.high_c {
+                records.highest_high = entry;
             }
-            if w.low_c < records.coldest.weather.low_c {
-                records.coldest = entry;
+            if w.high_c < records.lowest_high.weather.high_c {
+                records.lowest_high = entry;
+            }
+            if w.low_c > records.highest_low.weather.low_c {
+                records.highest_low = entry;
+            }
+            if w.low_c < records.lowest_low.weather.low_c {
+                records.lowest_low = entry;
             }
             if w.precip_mm > records.wettest.weather.precip_mm {
                 records.wettest = entry;
-            }
-            if w.high_c < records.coolest_high.weather.high_c {
-                records.coolest_high = entry;
             }
             if NORMAL_YEARS.contains(&entry.date.year()) {
                 normal.high_c += w.high_c;
@@ -208,11 +213,15 @@ pub enum Units {
 }
 
 impl Units {
-    pub fn degrees(self, celsius: f64) -> i32 {
+    pub fn temperature(self, celsius: f64) -> f64 {
         match self {
-            Self::Imperial => celsius.mul_add(1.8, 32.0).round() as i32,
-            Self::Metric => celsius.round() as i32,
+            Self::Imperial => celsius.mul_add(1.8, 32.0),
+            Self::Metric => celsius,
         }
+    }
+
+    pub fn degrees(self, celsius: f64) -> i32 {
+        self.temperature(celsius).round() as i32
     }
 
     pub fn degree_unit(self) -> &'static str {
@@ -295,10 +304,30 @@ mod tests {
         for edition in &history.editions {
             let w = edition.weather;
             assert!(w.high_c >= w.low_c);
-            assert!(w.high_c <= history.records.hottest.weather.high_c);
-            assert!(w.low_c >= history.records.coldest.weather.low_c);
+            assert!((history.records.lowest_high.weather.high_c
+                ..=history.records.highest_high.weather.high_c)
+                .contains(&w.high_c));
+            assert!((history.records.lowest_low.weather.low_c
+                ..=history.records.highest_low.weather.low_c)
+                .contains(&w.low_c));
             assert!((0.0..=history.records.wettest.weather.precip_mm).contains(&w.precip_mm));
         }
+    }
+
+    #[test]
+    fn each_temperature_record_points_to_the_correct_extreme_and_year() {
+        let today = date(2026, 8, 17);
+        let place = crate::catalog::search("Saranac Lake, NY")[0];
+        let history = DayHistory::new(place, today.into(), today).unwrap();
+        let mut by_high = history.editions.clone();
+        let mut by_low = history.editions.clone();
+        by_high.sort_by(|left, right| left.weather.high_c.total_cmp(&right.weather.high_c));
+        by_low.sort_by(|left, right| left.weather.low_c.total_cmp(&right.weather.low_c));
+        let records = history.records;
+        assert_eq!(records.highest_high.date, by_high.last().unwrap().date);
+        assert_eq!(records.lowest_high.date, by_high[0].date);
+        assert_eq!(records.highest_low.date, by_low.last().unwrap().date);
+        assert_eq!(records.lowest_low.date, by_low[0].date);
     }
 
     #[test]
