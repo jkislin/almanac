@@ -2,7 +2,7 @@
 
 use super::harness::UiTest;
 use crate::{archive::Units, theme::Palette};
-use eframe::egui::{lerp, vec2, Color32, Modifiers, Shape, Theme};
+use eframe::egui::{lerp, vec2, Mesh, Modifiers, Shape, Theme};
 
 #[test]
 fn the_location_map_shows_coordinates_in_the_footer_instead_of_a_title() {
@@ -122,7 +122,7 @@ fn the_day_comparison_shows_both_ranges_and_their_record_years() {
 }
 
 #[test]
-fn the_archive_ranges_show_the_average_below_its_notch_and_keep_the_deviation_marks() {
+fn the_archive_ranges_share_a_palette_but_position_the_green_band_at_their_own_notches() {
     let mut ui = UiTest::tall(440.0);
     ui.click("Seattle");
     let panel = ui.background_at(ui.find("Today vs average").unwrap()).rect;
@@ -134,7 +134,8 @@ fn the_archive_ranges_show_the_average_below_its_notch_and_keep_the_deviation_ma
         .iter()
         .filter_map(|clipped| match &clipped.shape {
             Shape::Mesh(mesh)
-                if mesh.vertices.len() == 4 && panel.contains_rect(mesh.calc_bounds()) =>
+                if (mesh.calc_bounds().height() - 5.0).abs() < 0.01
+                    && panel.contains_rect(mesh.calc_bounds()) =>
             {
                 Some(mesh)
             }
@@ -146,14 +147,16 @@ fn the_archive_ranges_show_the_average_below_its_notch_and_keep_the_deviation_ma
         panic!("expected one gradient per range")
     };
 
-    let brightness =
-        |color: Color32| u16::from(color.r()) + u16::from(color.g()) + u16::from(color.b());
-    let [high_left, high_right] = [highs.vertices[0].color, highs.vertices[1].color];
-    let [low_left, low_right] = [lows.vertices[0].color, lows.vertices[1].color];
-    assert!(high_left.r() > high_left.b() && high_right.r() > high_right.b());
-    assert!(brightness(high_left) > brightness(high_right));
-    assert!(low_left.b() > low_left.r() && low_right.b() > low_right.r());
-    assert!(brightness(low_left) < brightness(low_right));
+    let colors = |track: &Mesh| {
+        track
+            .vertices
+            .iter()
+            .step_by(2)
+            .map(|vertex| vertex.color)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(colors(highs), colors(lows));
+    assert_eq!(colors(highs).len(), 7);
 
     let history = ui.selected().history();
     let baseline = history.baseline.unwrap();
@@ -186,12 +189,16 @@ fn the_archive_ranges_show_the_average_below_its_notch_and_keep_the_deviation_ma
         assert!(label.y > bounds.bottom());
         assert!((label.x - average_x).abs() < 2.0);
 
-        for value in [
-            stats.average_c - stats.std_dev_c,
-            stats.average_c + stats.std_dev_c,
+        // The third and fourth stops bound the solid green band (two vertices per stop).
+        let [green_start, green_end] = [track.vertices[4], track.vertices[6]];
+        assert_eq!(green_start.color, green_end.color);
+        for (value, green_edge) in [
+            (stats.average_c - stats.std_dev_c, green_start.pos.x),
+            (stats.average_c + stats.std_dev_c, green_end.pos.x),
         ] {
             let fraction = ((value - min) / (max - min)) as f32;
             let x = lerp(bounds.left()..=bounds.right(), fraction);
+            assert!((x - green_edge).abs() < 0.01);
 
             // Both halves of the notch are at the expected temperature, leaving a gap over the line.
             for side in [-1.0, 1.0] {

@@ -1,5 +1,8 @@
 //! The selected day's readings, their averages, and the archive ranges for highs and lows.
 
+mod range_track;
+
+use self::range_track::RangeScale;
 use crate::{
     archive::{Instance, TemperatureBaseline, Units, Weather, BASELINE_YEARS},
     layout,
@@ -7,8 +10,7 @@ use crate::{
     theme::{self, FOREST, ON_FOREST, ON_FOREST_MUTED},
 };
 use eframe::egui::{
-    lerp, pos2, vec2, Color32, Frame, Margin, Mesh, Painter, Pos2, Rect, Response, Sense, Shape,
-    Stroke, Ui,
+    lerp, pos2, vec2, Color32, Frame, Margin, Painter, Pos2, Rect, Response, Sense, Stroke, Ui,
 };
 use std::cmp::Ordering;
 
@@ -24,10 +26,6 @@ const WARMER: Color32 = Color32::from_rgb(249, 209, 159);
 const COOLER: Color32 = Color32::from_rgb(186, 222, 242);
 const BLURB_BACKGROUND: Color32 = Color32::from_rgb(53, 82, 68);
 const GOLD: Color32 = Color32::from_rgb(246, 199, 127);
-const LIGHT_RED: Color32 = Color32::from_rgb(251, 178, 171);
-const DEEP_RED: Color32 = Color32::from_rgb(213, 88, 81);
-const DEEP_BLUE: Color32 = Color32::from_rgb(63, 132, 215);
-const LIGHT_BLUE: Color32 = Color32::from_rgb(164, 210, 249);
 
 /// On a split dashboard, `row_height` is the height of the neighboring map and note.
 pub(super) fn show(ui: &mut Ui, selection: &Selection, units: Units, row_height: Option<f32>) {
@@ -161,7 +159,6 @@ fn temperature_ranges(ui: &mut Ui, selection: &Selection, units: Units) {
         minimum: records.lowest_high,
         maximum: records.highest_high,
         celsius: |weather| weather.high_c,
-        track_colors: [LIGHT_RED, DEEP_RED],
     };
     let lows = TemperatureRange {
         heading: "LOWS ACROSS THE ARCHIVE",
@@ -169,7 +166,6 @@ fn temperature_ranges(ui: &mut Ui, selection: &Selection, units: Units) {
         minimum: records.lowest_low,
         maximum: records.highest_low,
         celsius: |weather| weather.low_c,
-        track_colors: [DEEP_BLUE, LIGHT_BLUE],
     };
     highs.show(
         ui,
@@ -195,8 +191,6 @@ struct TemperatureRange {
     minimum: Instance,
     maximum: Instance,
     celsius: fn(Weather) -> f64,
-    /// Colors at the lower and upper ends of the temperature scale, respectively.
-    track_colors: [Color32; 2],
 }
 
 impl TemperatureRange {
@@ -222,20 +216,13 @@ impl TemperatureRange {
 
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 17.0), Sense::hover());
         let (left, right, y) = (rect.left() + 5.0, rect.right() - 5.0, rect.center().y);
-        let span = highest - lowest;
-        let position = |value: f64| {
-            let fraction = if span > f64::EPSILON {
-                ((value - lowest) / span).clamp(0.0, 1.0)
-            } else {
-                0.5
-            };
-            pos2(lerp(left..=right, fraction as f32), y)
-        };
+        let scale = RangeScale::new(lowest, highest);
+        let position = |value| pos2(lerp(left..=right, scale.fraction_at(value)), y);
         let painter = ui.painter();
-        paint_track(
+        scale.paint_track(
             painter,
             Rect::from_min_max(pos2(left, y - 2.5), pos2(right, y + 2.5)),
-            self.track_colors,
+            baseline,
         );
         if let Some(baseline) = baseline {
             let average = baseline.average_c;
@@ -330,18 +317,6 @@ fn range_labels(ui: &mut Ui, endpoints: [String; 2], average: Option<(f32, Strin
     }
 }
 
-/// A rectangle whose two vertical edges carry the endpoint colors.
-fn paint_track(painter: &Painter, rect: Rect, [low_end, high_end]: [Color32; 2]) {
-    let mut mesh = Mesh::default();
-    mesh.colored_vertex(rect.left_top(), low_end);
-    mesh.colored_vertex(rect.right_top(), high_end);
-    mesh.colored_vertex(rect.right_bottom(), high_end);
-    mesh.colored_vertex(rect.left_bottom(), low_end);
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(0, 2, 3);
-    painter.add(Shape::mesh(mesh));
-}
-
 fn dashed_notch(painter: &Painter, center: Pos2, half_height: f32, stroke: Stroke) {
     for direction in [-1.0, 1.0] {
         let end = direction * half_height;
@@ -359,7 +334,7 @@ fn range_key(ui: &mut Ui, has_baseline: bool) {
         if has_baseline {
             key_item(ui, "Avg.", ON_FOREST_MUTED, Mark::Tick);
             key_item(ui, "±1 SD", ON_FOREST_MUTED, Mark::DashedTick).on_hover_text(format!(
-                "One standard deviation above and below the {}–{} average. \
+                "Green spans one standard deviation on either side of the {}–{} average. \
                  Notches outside the archive range are omitted.",
                 BASELINE_YEARS.start(),
                 BASELINE_YEARS.end(),
