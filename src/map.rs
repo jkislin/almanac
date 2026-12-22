@@ -9,19 +9,20 @@ mod tests;
 
 use crate::{
     catalog::{Place, PLACES},
-    theme,
+    layout, theme,
 };
-use eframe::egui::{Align, Frame, Layout, Margin, Ui};
+use eframe::egui::{Frame, Margin, Ui};
 use view::MapView;
 use world::WorldMap;
 
-pub struct Atlas {
+/// Bundled geography and the current pan and zoom, shared by both pages.
+pub(crate) struct Atlas {
     world: WorldMap,
     view: MapView,
 }
 
 impl Atlas {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             world: WorldMap::load(),
             view: MapView::default(),
@@ -29,40 +30,34 @@ impl Atlas {
     }
 
     /// Centers and zooms the map on `place`.
-    pub fn focus_on(&mut self, place: &Place) {
+    pub(crate) fn focus_on(&mut self, place: &Place) {
         self.view.focus(place);
     }
 
     /// Back to the whole-world view.
-    pub fn reset_view(&mut self) {
+    pub(crate) fn reset_view(&mut self) {
         self.view = MapView::default();
     }
 
     /// Shows the card, with `selected` highlighted. Returns the city whose pin was clicked.
-    pub fn card(
+    pub(crate) fn card(
         &mut self,
         ui: &mut Ui,
         selected: Option<&Place>,
         map_height: f32,
     ) -> Option<&'static Place> {
-        let width = ui.available_width();
-        theme::card(ui)
-            .show(ui, |ui| {
-                ui.set_width(width - 2.0);
-                let margin = if selected.is_some() { 12 } else { 15 };
-                Frame::new()
-                    .inner_margin(Margin::symmetric(margin, 9))
-                    .show(ui, |ui| {
-                        ui.set_width(width - 2.0 - 2.0 * f32::from(margin));
-                        card_header(ui, selected);
-                    });
-                let picked = self.view.show(ui, &self.world, map_height, selected);
-                Frame::new()
-                    .inner_margin(Margin::symmetric(margin, 7))
-                    .show(ui, card_caption);
-                picked
-            })
-            .inner
+        let frame = theme::card(ui);
+        let margin = if selected.is_some() { 12 } else { 15 };
+        let header = Frame::new().inner_margin(Margin::symmetric(margin, 9));
+        layout::full_width_frame(ui, frame, |ui| {
+            layout::full_width_frame(ui, header, |ui| card_header(ui, selected));
+            let picked = self.view.show(ui, &self.world, map_height, selected);
+            Frame::new()
+                .inner_margin(Margin::symmetric(margin, 7))
+                .show(ui, card_caption);
+            picked
+        })
+        .inner
     }
 }
 
@@ -71,7 +66,7 @@ fn card_header(ui: &mut Ui, selected: Option<&Place>) {
     ui.horizontal(|ui| {
         ui.label(theme::kicker("LOCATION ATLAS", colors.green));
         if selected.is_none() {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            layout::right_to_left(ui, |ui| {
                 theme::badge(
                     ui,
                     theme::kicker(format!("{} DEMO CITIES", PLACES.len()), colors.green),
@@ -110,11 +105,12 @@ fn card_caption(ui: &mut Ui) {
 
 /// For example "47.61° N  ·  122.33° W".
 fn coordinates(place: &Place) -> String {
+    let (latitude, longitude) = (place.latitude, place.longitude);
     format!(
         "{:.2}° {}  ·  {:.2}° {}",
-        place.lat.abs(),
-        if place.lat < 0.0 { "S" } else { "N" },
-        place.lon.abs(),
-        if place.lon < 0.0 { "W" } else { "E" }
+        latitude.abs(),
+        if latitude < 0.0 { "S" } else { "N" },
+        longitude.abs(),
+        if longitude < 0.0 { "W" } else { "E" }
     )
 }

@@ -6,9 +6,8 @@ use crate::{
     selection::Selection,
     theme::{self, FOREST, ON_FOREST, ON_FOREST_MUTED},
 };
-use eframe::egui::{
-    lerp, pos2, vec2, Align, Align2, Color32, Frame, Layout, Margin, Sense, Stroke, Ui,
-};
+use eframe::egui::{lerp, pos2, vec2, Align2, Color32, Frame, Margin, Sense, Stroke, Ui};
+use std::cmp::Ordering;
 
 /// Below this width the panel uses smaller type and padding.
 const COMPACT_BELOW_WIDTH: f32 = 425.0;
@@ -24,46 +23,45 @@ const BLURB_BACKGROUND: Color32 = Color32::from_rgb(53, 82, 68);
 const GOLD: Color32 = Color32::from_rgb(246, 199, 127);
 const RANGE_TRACK: Color32 = Color32::from_rgb(89, 121, 103);
 
-pub fn show(ui: &mut Ui, selection: &Selection, units: Units) {
+pub(super) fn show(ui: &mut Ui, selection: &Selection, units: Units) {
     let width = ui.available_width();
     let compact = width < COMPACT_BELOW_WIDTH;
     let pad = if compact { 14 } else { 19 };
-    Frame::new()
+    let frame = Frame::new()
         .fill(FOREST)
         .corner_radius(12)
-        .inner_margin(Margin::symmetric(pad, 10))
-        .show(ui, |ui| {
-            ui.set_width(width - 2.0 * f32::from(pad));
-            ui.spacing_mut().interact_size.y = 17.0;
-            ui.spacing_mut().item_spacing.y = 3.0;
-            header(ui, selection);
-            title(ui, selection, width, compact, units);
-            ui.add_space(3.0);
-            values(ui, selection, units, compact);
-            ui.add_space(4.0);
-            high_range(ui, selection, units);
-        });
+        .inner_margin(Margin::symmetric(pad, 10));
+    layout::full_width_frame(ui, frame, |ui| {
+        ui.spacing_mut().interact_size.y = 17.0;
+        ui.spacing_mut().item_spacing.y = 3.0;
+        header(ui, selection);
+        title(ui, selection, width, compact, units);
+        ui.add_space(3.0);
+        values(ui, selection, units, compact);
+        ui.add_space(4.0);
+        high_range(ui, selection, units);
+    });
 }
 
 fn header(ui: &mut Ui, selection: &Selection) {
-    let years = (BASELINE_YEARS.start(), BASELINE_YEARS.end());
+    let (first_year, last_year) = (BASELINE_YEARS.start(), BASELINE_YEARS.end());
     ui.horizontal_wrapped(|ui| {
         ui.label(theme::kicker(
             format!("SELECTED EDITION  /  {}", selection.date().format("%Y")),
             ON_FOREST_MUTED,
         ));
-        if ui.available_width() >= BASELINE_NOTE_MIN_WIDTH && selection.history.average.is_some() {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        let baseline = selection.history().baseline;
+        if let Some(baseline) = baseline.filter(|_| ui.available_width() >= BASELINE_NOTE_MIN_WIDTH)
+        {
+            layout::right_to_left(ui, |ui| {
                 ui.label(theme::text(
-                    format!("{}–{} baseline", years.0, years.1),
+                    format!("{first_year}–{last_year} baseline"),
                     theme::sans(11.0),
                     ON_FOREST_MUTED,
                 ))
                 .on_hover_text(format!(
-                    "Average of {} simulated editions from {} through {}",
-                    selection.history.baseline_edition_count(),
-                    years.0,
-                    years.1
+                    "Average of {} simulated editions from {first_year} through {last_year}",
+                    baseline.edition_count
                 ));
             });
         }
@@ -72,12 +70,12 @@ fn header(ui: &mut Ui, selection: &Selection) {
 
 /// "Today vs average" (or "This day vs average") with how far the high and low are from average.
 fn title(ui: &mut Ui, selection: &Selection, width: f32, compact: bool, units: Units) {
-    let weather = selection.edition.weather;
-    let average = selection.history.average;
+    let weather = selection.edition().weather;
+    let average = selection.history().average();
     let blurbs_beside_title = width >= BLURBS_BESIDE_TITLE_MIN_WIDTH;
     ui.horizontal(|ui| {
         ui.label(theme::text(
-            if selection.date() == selection.today {
+            if selection.is_today() {
                 "Today vs average"
             } else {
                 "This day vs average"
@@ -100,12 +98,12 @@ fn departure_blurbs(ui: &mut Ui, weather: Weather, average: Weather, units: Unit
         ("High", weather.high_c - average.high_c),
         ("Low", weather.low_c - average.low_c),
     ] {
-        let degrees = units.temp_difference(difference);
+        let degrees = units.round_temperature_difference(difference);
         let unit = units.degree_unit();
         let (label, color) = match degrees.cmp(&0) {
-            std::cmp::Ordering::Greater => (format!("{name} {degrees}{unit} warmer"), WARMER),
-            std::cmp::Ordering::Less => (format!("{name} {}{unit} cooler", degrees.abs()), COOLER),
-            std::cmp::Ordering::Equal => (format!("{name} near average"), ON_FOREST_MUTED),
+            Ordering::Greater => (format!("{name} {degrees}{unit} warmer"), WARMER),
+            Ordering::Less => (format!("{name} {}{unit} cooler", degrees.abs()), COOLER),
+            Ordering::Equal => (format!("{name} near average"), ON_FOREST_MUTED),
         };
         theme::badge(
             ui,
@@ -117,23 +115,23 @@ fn departure_blurbs(ui: &mut Ui, weather: Weather, average: Weather, units: Unit
 
 /// The edition's high, low and precipitation, each over the day's average.
 fn values(ui: &mut Ui, selection: &Selection, units: Units, compact: bool) {
-    let weather = selection.edition.weather;
-    let average = selection.history.average;
+    let weather = selection.edition().weather;
+    let average = selection.history().average();
     let columns = [
         (
             "DAILY HIGH",
-            units.temp(weather.high_c),
-            average.map(|average| units.temp(average.high_c)),
+            units.format_temperature(weather.high_c),
+            average.map(|average| units.format_temperature(average.high_c)),
         ),
         (
             "DAILY LOW",
-            units.temp(weather.low_c),
-            average.map(|average| units.temp(average.low_c)),
+            units.format_temperature(weather.low_c),
+            average.map(|average| units.format_temperature(average.low_c)),
         ),
         (
             "PRECIPITATION",
-            units.precip(weather.precip_mm),
-            average.map(|average| units.precip(average.precip_mm)),
+            units.format_precipitation(weather.precip_mm),
+            average.map(|average| units.format_precipitation(average.precip_mm)),
         ),
     ];
     layout::columns(ui, &[0.31, 0.31, 0.38], 8.0, |cells| {
@@ -148,7 +146,10 @@ fn values(ui: &mut Ui, selection: &Selection, units: Units, compact: bool) {
                 theme::display(if compact { 26.0 } else { 36.0 }),
                 ON_FOREST,
             ));
-            let note = average.map_or("No average".to_owned(), |text| format!("Avg. {text}"));
+            let note = match average {
+                Some(text) => format!("Avg. {text}"),
+                None => "No average".to_owned(),
+            };
             cell.label(theme::text(note, theme::sans(11.5), ON_FOREST_MUTED));
         }
     });
@@ -156,16 +157,17 @@ fn values(ui: &mut Ui, selection: &Selection, units: Units, compact: bool) {
 
 /// A bar spanning the day's lowest to highest high, marking the average and the selected edition.
 fn high_range(ui: &mut Ui, selection: &Selection, units: Units) {
-    let records = &selection.history.records;
+    let history = selection.history();
+    let records = &history.records;
     let lowest = records.lowest_high.weather.high_c;
     let highest = records.highest_high.weather.high_c;
-    let selected = selection.edition.weather.high_c;
-    let average = selection.history.average.map(|average| average.high_c);
+    let selected = selection.edition().weather.high_c;
+    let average = history.average().map(|average| average.high_c);
 
     ui.horizontal_wrapped(|ui| {
         ui.label(theme::kicker("HIGHS ACROSS THE ARCHIVE", ON_FOREST_MUTED));
         if ui.available_width() >= RANGE_KEY_MIN_WIDTH {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            layout::right_to_left(ui, |ui| {
                 key_item(ui, "Selected", GOLD, Mark::Dot);
                 if average.is_some() {
                     key_item(ui, "Avg.", ON_FOREST_MUTED, Mark::Tick);
@@ -202,14 +204,14 @@ fn high_range(ui: &mut Ui, selection: &Selection, units: Units) {
     ui.painter().text(
         labels.left_center(),
         Align2::LEFT_CENTER,
-        format!("{} lowest high", units.temp(lowest)),
+        format!("{} lowest high", units.format_temperature(lowest)),
         theme::sans(10.5),
         ON_FOREST_MUTED,
     );
     ui.painter().text(
         labels.right_center(),
         Align2::RIGHT_CENTER,
-        format!("{} highest high", units.temp(highest)),
+        format!("{} highest high", units.format_temperature(highest)),
         theme::sans(10.5),
         ON_FOREST_MUTED,
     );

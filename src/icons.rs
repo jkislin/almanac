@@ -1,10 +1,11 @@
 //! Small line icons and the brand mark, drawn with egui's painter so no image files are needed.
 
 use crate::theme::{FOREST, ON_FOREST, ON_FOREST_MUTED};
-use eframe::egui::{self, vec2, Color32, Painter, Pos2, Rect, Stroke};
+use eframe::egui::{self, vec2, Color32, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 
+/// The line icons used by the app's controls and panels.
 #[derive(Clone, Copy)]
-pub enum Icon {
+pub(crate) enum Icon {
     Search,
     Pin,
     Calendar,
@@ -21,8 +22,14 @@ pub enum Icon {
 }
 
 impl Icon {
-    /// Draws the icon centered on `center`. Each icon is designed on a 20-unit square, scaled to `size`.
-    pub fn paint(self, painter: &Painter, center: Pos2, size: f32, color: Color32) {
+    /// Reserves space for a decorative icon and paints it in the center.
+    pub(crate) fn show(self, ui: &mut Ui, space: Vec2, size: f32, color: Color32) {
+        let (rect, _) = ui.allocate_exact_size(space, Sense::hover());
+        self.paint(ui.painter(), rect.center(), size, color);
+    }
+
+    /// Paints the icon on a square of side `size`, centered at `center`.
+    pub(crate) fn paint(self, painter: &Painter, center: Pos2, size: f32, color: Color32) {
         let scale = size / 20.0;
         let p = |x, y| center + vec2(x, y) * scale;
         let stroke = Stroke::new((1.6 * scale).max(1.0), color);
@@ -134,7 +141,7 @@ impl Icon {
 }
 
 /// The app's logo: a compass star on a dark tile.
-pub fn brand_mark(painter: &Painter, rect: Rect) {
+pub(crate) fn brand_mark(painter: &Painter, rect: Rect) {
     painter.rect_filled(rect, 9, FOREST);
     let center = rect.center();
     let r = rect.width() * 0.29;

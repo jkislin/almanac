@@ -35,33 +35,18 @@ const OCEAN_NAMES: [(&str, f32, f32); 3] = [
     ("I N D I A N", 77.0, -27.0),
 ];
 
-/// The buttons stacked in the map's top-right corner.
-#[derive(Clone, Copy)]
-enum Control {
-    ZoomIn,
-    ZoomOut,
-    WorldView,
+/// A change to the map view requested by a map button.
+enum MapControl {
+    Zoom(f32),
+    Reset,
 }
 
-impl Control {
-    const ALL: [Self; 3] = [Self::ZoomIn, Self::ZoomOut, Self::WorldView];
-
-    fn label(self) -> &'static str {
-        match self {
-            Self::ZoomIn => "Zoom in",
-            Self::ZoomOut => "Zoom out",
-            Self::WorldView => "World view",
-        }
-    }
-
-    fn icon(self) -> Icon {
-        match self {
-            Self::ZoomIn => Icon::Plus,
-            Self::ZoomOut => Icon::Minus,
-            Self::WorldView => Icon::Fit,
-        }
-    }
-}
+/// The buttons in the map's top-right corner, from top to bottom.
+const MAP_CONTROLS: [(Icon, &str, MapControl); 3] = [
+    (Icon::Plus, "Zoom in", MapControl::Zoom(ZOOM_STEP)),
+    (Icon::Minus, "Zoom out", MapControl::Zoom(1.0 / ZOOM_STEP)),
+    (Icon::Fit, "World view", MapControl::Reset),
+];
 
 /// Where the map is centered (in world coordinates) and how far it is zoomed in.
 pub(super) struct MapView {
@@ -81,7 +66,7 @@ impl Default for MapView {
 impl MapView {
     /// Centers and zooms in on `place`.
     pub(super) fn focus(&mut self, place: &Place) {
-        self.center = project(place.lon, place.lat);
+        self.center = world_position(place);
         self.zoom = CITY_ZOOM;
     }
 
@@ -109,7 +94,7 @@ impl MapView {
         self.center.y = self.center.y.clamp(-82.0, 82.0);
     }
 
-    /// Draws the map and handles panning, zooming and pin clicks. Returns the city whose pin was clicked.
+    /// Draws the map, handles navigation, and returns the city whose pin was clicked.
     pub(super) fn show(
         &mut self,
         ui: &mut Ui,
@@ -127,14 +112,21 @@ impl MapView {
         self.pan_and_zoom(ui, &response, pointer);
 
         let colors = theme::colors(ui);
-        let t = self.transform(rect);
-        world.draw(&painter, t, &colors.map);
+        let transform = self.transform(rect);
+        world.draw(&painter, transform, &colors.map);
         if self.zoom < OCEAN_NAMES_MAX_ZOOM && rect.width() > OCEAN_NAMES_MIN_WIDTH {
-            paint_ocean_names(&painter, t, colors);
+            paint_ocean_names(&painter, transform, colors);
         }
 
-        let hovered = hovered_place(&response, pointer, t);
-        paint_pins(&painter, t, colors, selected, hovered);
+        let hovered = if !response.dragged() && (response.hovered() || response.clicked()) {
+            response
+                .interact_pointer_pos()
+                .or(pointer)
+                .and_then(|at| nearest_pin(transform, at))
+        } else {
+            None
+        };
+        paint_pins(&painter, transform, colors, selected, hovered);
         paint_compass(&painter, rect, colors);
         set_cursor(ui.ctx(), &response, hovered.is_some());
         self.zoom_buttons(ui, &painter, response.id, rect);
@@ -158,13 +150,13 @@ impl MapView {
     fn zoom_buttons(&mut self, ui: &mut Ui, painter: &Painter, map_id: Id, rect: Rect) {
         let colors = theme::colors(ui);
         let first_button = rect.right_top() + vec2(-40.0, 10.0);
-        for (index, control) in Control::ALL.into_iter().enumerate() {
+        for (index, (icon, label, action)) in MAP_CONTROLS.into_iter().enumerate() {
             let button = Rect::from_min_size(
                 first_button + vec2(0.0, index as f32 * 34.0),
                 vec2(30.0, 30.0),
             );
             let response = ui.interact(button, Id::new((map_id, index)), Sense::click());
-            response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, control.label()));
+            response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, label));
             let active = response.hovered() || response.has_focus();
             painter.rect(
                 button,
@@ -173,18 +165,15 @@ impl MapView {
                 Stroke::new(1.0, if active { colors.green } else { colors.line }),
                 StrokeKind::Inside,
             );
-            control
-                .icon()
-                .paint(painter, button.center(), 17.0, colors.ink);
+            icon.paint(painter, button.center(), 17.0, colors.ink);
             let clicked = response
                 .on_hover_cursor(CursorIcon::PointingHand)
-                .on_hover_text(control.label())
+                .on_hover_text(label)
                 .clicked();
             if clicked {
-                match control {
-                    Control::ZoomIn => self.zoom_at(rect, rect.center(), ZOOM_STEP),
-                    Control::ZoomOut => self.zoom_at(rect, rect.center(), 1.0 / ZOOM_STEP),
-                    Control::WorldView => *self = Self::default(),
+                match action {
+                    MapControl::Zoom(factor) => self.zoom_at(rect, rect.center(), factor),
+                    MapControl::Reset => *self = Self::default(),
                 }
                 ui.ctx().request_repaint();
             }
@@ -192,26 +181,23 @@ impl MapView {
     }
 }
 
-fn pin_position(t: Transform, place: &Place) -> Pos2 {
-    t.to_screen(project(place.lon, place.lat))
+fn world_position(place: &Place) -> Pos2 {
+    project(place.longitude, place.latitude)
 }
 
-/// The pin under the pointer, if any (not while dragging).
-fn hovered_place(
-    response: &Response,
-    pointer: Option<Pos2>,
-    t: Transform,
-) -> Option<&'static Place> {
-    let at = response.interact_pointer_pos().or(pointer)?;
-    if !(response.hovered() || response.clicked()) || response.dragged() {
-        return None;
-    }
+fn pin_position(transform: Transform, place: &Place) -> Pos2 {
+    transform.to_screen(world_position(place))
+}
+
+/// The closest visible pin within the pointer's hit radius.
+fn nearest_pin(transform: Transform, pointer: Pos2) -> Option<&'static Place> {
     PLACES
         .iter()
         .filter_map(|place| {
-            let pin = pin_position(t, place);
-            let distance = pin.distance(at);
-            (t.rect.contains(pin) && distance <= PIN_HIT_RADIUS).then_some((distance, place))
+            let pin = pin_position(transform, place);
+            let distance = pin.distance(pointer);
+            (transform.rect.contains(pin) && distance <= PIN_HIT_RADIUS)
+                .then_some((distance, place))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, place)| place)

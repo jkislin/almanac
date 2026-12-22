@@ -31,9 +31,9 @@ fn today_follows_local_midnight_without_changing_historical_selections() {
     let mut selection = Selection::open(place("London"), now).unwrap();
     selection.refresh_today(now + Duration::minutes(2));
     assert_eq!(selection.date(), date(2027, 1, 1));
-    assert_eq!(selection.history.editions[0].date, selection.date());
+    assert_eq!(selection.history().editions()[0].date, selection.date());
     assert_eq!(
-        selection.history.editions.last().unwrap().date,
+        selection.history().editions().last().unwrap().date,
         date(FIRST_YEAR, 1, 1)
     );
 }
@@ -49,8 +49,8 @@ fn the_selected_edition_always_matches_the_selected_date() {
         date(1980, 8, 16),
     ] {
         selection.set_date(next);
-        assert_eq!(selection.edition.date, selection.date());
-        assert_eq!(selection.history.in_year(next.year()).unwrap().date, next);
+        assert_eq!(selection.edition().date, selection.date());
+        assert_eq!(selection.history().in_year(next.year()).unwrap().date, next);
     }
 }
 

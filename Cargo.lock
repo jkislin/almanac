@@ -132,6 +132,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "almanac"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "earcutr",
+ "eframe",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "android-activity"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3273,17 +3284,6 @@ dependencies = [
  "log",
  "once_cell",
  "pkg-config",
-]
-
-[[package]]
-name = "weather-almanac"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "chrono-tz",
- "earcutr",
- "eframe",
- "unicode-normalization",
 ]
 
 [[package]]

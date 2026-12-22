@@ -20,7 +20,7 @@ fn leap_day_uses_only_leap_years() {
     assert_eq!(history.edition_before(2020), Some(date(2016, 2, 29)));
     assert_eq!(history.edition_after(2016), Some(date(2020, 2, 29)));
     assert!(history.edition_before(1980).is_none());
-    assert_eq!(history.baseline_edition_count(), 8);
+    assert_eq!(history.baseline.unwrap().edition_count, 8);
 }
 
 #[test]
@@ -43,21 +43,21 @@ fn records_and_average_match_the_displayed_series() {
     let history = DayHistory::new(place, today.into(), today).unwrap();
 
     let baseline: Vec<_> = history
-        .editions
+        .editions()
         .iter()
-        .filter(|edition| BASELINE_YEARS.contains(&edition.date.year()))
+        .filter(|edition| BASELINE_YEARS.contains(&edition.year()))
         .collect();
     let average_high = baseline.iter().map(|e| e.weather.high_c).sum::<f64>() / 30.0;
-    assert_eq!(history.baseline_edition_count(), 30);
-    assert_eq!(history.average.unwrap().high_c, average_high);
-    assert_eq!(history.years, 1980..=2026);
+    assert_eq!(history.baseline.unwrap().edition_count, 30);
+    assert_eq!(history.average().unwrap().high_c, average_high);
+    assert_eq!(history.years(), 1980..=2026);
     assert_eq!(
         history.in_year(2026).unwrap().weather,
         demo_weather::generate(place, today)
     );
 
     let records = history.records;
-    for edition in &history.editions {
+    for edition in history.editions() {
         let weather = edition.weather;
         assert!(weather.high_c >= weather.low_c);
         assert!(
@@ -76,17 +76,17 @@ fn records_and_average_match_the_displayed_series() {
 fn there_is_no_average_before_the_baseline_years_exist() {
     let today = date(1985, 6, 1);
     let history = DayHistory::new(place("New York"), today.into(), today).unwrap();
-    assert_eq!(history.editions.len(), 6);
-    assert!(history.average.is_none());
-    assert_eq!(history.baseline_edition_count(), 0);
+    assert_eq!(history.editions().len(), 6);
+    assert!(history.baseline.is_none());
+    assert!(history.average().is_none());
 }
 
 #[test]
 fn each_temperature_record_points_to_the_correct_extreme_and_year() {
     let today = date(2026, 8, 17);
     let history = DayHistory::new(place("Saranac Lake, NY"), today.into(), today).unwrap();
-    let mut by_high = history.editions.clone();
-    let mut by_low = history.editions.clone();
+    let mut by_high = history.editions().to_vec();
+    let mut by_low = history.editions().to_vec();
     by_high.sort_by(|left, right| left.weather.high_c.total_cmp(&right.weather.high_c));
     by_low.sort_by(|left, right| left.weather.low_c.total_cmp(&right.weather.low_c));
 
@@ -98,9 +98,36 @@ fn each_temperature_record_points_to_the_correct_extreme_and_year() {
 }
 
 #[test]
+fn the_newest_edition_keeps_a_tied_record() {
+    let weather = Weather {
+        high_c: 20.0,
+        low_c: 10.0,
+        precip_mm: 0.0,
+    };
+    let newest = Edition {
+        date: date(2026, 8, 17),
+        weather,
+    };
+    let older = Edition {
+        date: date(2025, 8, 17),
+        weather,
+    };
+    let records = Records::from_editions(newest, &[older]);
+    for record in [
+        records.highest_high,
+        records.lowest_high,
+        records.highest_low,
+        records.lowest_low,
+        records.wettest,
+    ] {
+        assert_eq!(record.date, newest.date);
+    }
+}
+
+#[test]
 fn temperature_differences_do_not_add_the_fahrenheit_offset() {
-    assert_eq!(Units::Imperial.temp(0.0), "32°F");
-    assert_eq!(Units::Imperial.temp_difference(5.0), 9);
-    assert_eq!(Units::Metric.temp_difference(-3.0), -3);
-    assert_eq!(Units::Imperial.precip(25.4), "1.00 in");
+    assert_eq!(Units::Imperial.format_temperature(0.0), "32°F");
+    assert_eq!(Units::Imperial.round_temperature_difference(5.0), 9);
+    assert_eq!(Units::Metric.round_temperature_difference(-3.0), -3);
+    assert_eq!(Units::Imperial.format_precipitation(25.4), "1.00 in");
 }

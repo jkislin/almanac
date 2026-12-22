@@ -34,13 +34,24 @@ The demo starts in 1980. The baseline is the average of available editions for t
 
 ## Code layout
 
-The weather is simulated for now, and the code is arranged so a real data source can replace it later.
+This is one Cargo package. `src/main.rs` opens the window; `src/lib.rs` exposes `Almanac` and lists the internal modules. The archive and city catalog don't depend on egui.
 
-- **Data.** `src/archive/` holds one calendar day's history (editions, records, averages), calendar rules and display units. `archive/demo_weather.rs` is the simulated generator to swap out. `src/catalog.rs` is the offline city list and search; it isn’t a geocoding service.
-- **Screens.** `src/welcome.rs` is the start page. `src/dashboard.rs` builds the city page from the panels in `src/dashboard/`. `src/masthead.rs` is the top bar, `src/search.rs` the city search box, and `src/map.rs` (with `src/map/`) the offline atlas.
-- **App.** `src/app.rs` owns the state and runs each frame. Screens return an `Action` (`src/action.rs`) when something is clicked, and `Almanac::apply` is the one place state changes. `src/selection.rs` is the city, day and edition being viewed.
-- **Look and feel.** `src/theme.rs` (fonts, spacing and styled pieces) with the light and dark colors side by side in `src/theme/palette.rs`, plus `src/layout.rs` and `src/icons.rs`. Screens get the colors in use with `theme::colors(ui)`. The deep-green feature panels look the same in both modes.
-- **Tests** sit in a `tests.rs` beside the module they test (for example `src/archive/tests.rs`), so source files stay free of test code. `src/app/tests.rs` drives the whole app in a virtual window; its driver is `src/app/tests/harness.rs`.
+| To change… | Start here |
+| --- | --- |
+| Cities, coordinates, aliases, and demo climate inputs | `src/catalog/places.rs`. Entries have named fields; keep their IDs stable because IDs seed the simulated weather. `src/catalog.rs` ranks search matches. |
+| Weather, records, or dates | `src/archive.rs` builds a history of same-calendar-day editions, records, and a baseline average. `src/archive/` contains the calendar, unit conversion, and simulated weather generator. |
+| What the app is showing | `src/app.rs` runs each frame and applies page and settings changes. `src/selection.rs` keeps the city, its local date, and its selected edition together. |
+| The start page, top bar, or city search | `src/welcome.rs`, `src/masthead.rs`, and `src/search.rs`. |
+| The order or content of the city page | `src/dashboard.rs` assembles the panels in `src/dashboard/`. The chart's scales and labels are in `src/dashboard/temperature_chart/axes.rs`. |
+| The offline world map | `src/map.rs` builds the map card. `src/map/` handles the basemap, coordinates, and pan, zoom, and pins. |
+| Fonts, colors, buttons, and spacing | `src/theme.rs` and `src/theme/palette.rs` handle both modes. `src/layout.rs` holds shared layout helpers; `src/icons.rs` draws icons. |
+
+Screens read the current selection and return an `Action` when the user asks to change pages, dates, or settings. `Almanac::apply` handles those actions. Search and map widgets keep their own input state, such as the highlighted result or zoom level.
+
+### Working on the code
+
+- Use the default formatter and naming conventions from the [Rust Style Guide](https://doc.rust-lang.org/style-guide/). Run `cargo fmt --all` and `cargo clippy --locked --all-targets -- -D warnings`.
+- Keep tests beside the code they cover, such as `src/archive/tests.rs`. `src/app/tests/` drives navigation, weather views, and themes in a virtual window using `harness.rs`. Run them with `cargo test --locked`.
 
 ## Assets
 

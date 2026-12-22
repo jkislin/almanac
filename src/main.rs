@@ -1,7 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+//! Desktop entry point and native window settings.
+
+use almanac::Almanac;
 use eframe::egui::ViewportBuilder;
-use weather_almanac::Almanac;
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {

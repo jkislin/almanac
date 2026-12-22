@@ -2,16 +2,15 @@
 //! light/dark switch.
 
 use crate::{
-    action::Action,
+    app::Action,
     archive::Units,
     icons::{self, Icon},
-    layout::{self, MAX_CONTENT_WIDTH},
+    layout::{self, PAGE_SIDE_MARGIN},
     search::PlaceSearch,
-    theme::{self, Palette},
+    theme,
 };
 use eframe::egui::{
-    vec2, Align, Button, Context, Frame, Layout, Margin, Sense, Stroke, Theme, TopBottomPanel, Ui,
-    WidgetInfo, WidgetType,
+    vec2, Button, Context, Frame, Margin, Sense, Theme, TopBottomPanel, Ui, WidgetInfo, WidgetType,
 };
 
 /// Below this window width the search field moves to its own row under the brand.
@@ -24,88 +23,93 @@ const SEARCH_MAX_WIDTH: f32 = 340.0;
 /// own row.
 const BADGE_AND_SWITCH_ROOM: f32 = 179.0;
 
-/// Shows the bar. `viewing_city` is false on the start page, where Home, search and units are hidden.
-pub fn show(
+/// Shows the bar. City controls (Home, search and units) only appear with a city open.
+pub(crate) fn show(
     ctx: &Context,
     search: &mut PlaceSearch,
-    units: Units,
-    viewing_city: bool,
+    city_units: Option<Units>,
     focus_search: bool,
 ) -> Option<Action> {
-    let wide = ctx.screen_rect().width() >= WIDE_MIN_WIDTH;
-    let height = if viewing_city && !wide {
+    let search_below = city_units.is_some() && ctx.screen_rect().width() < WIDE_MIN_WIDTH;
+    let height = if search_below {
         HEIGHT_WITH_SEARCH_ROW
     } else {
         HEIGHT
     };
-    let colors = Palette::of(&ctx.style().visuals);
-    let theme = ctx.theme();
+    let style = ctx.style();
     TopBottomPanel::top("masthead")
         .exact_height(height)
         .show_separator_line(false)
         .frame(
             Frame::new()
-                .fill(colors.card)
-                .stroke(Stroke::new(1.0, colors.line))
-                .inner_margin(Margin::symmetric(19, 8)),
+                .fill(style.visuals.window_fill)
+                .stroke(style.visuals.window_stroke)
+                .inner_margin(Margin::symmetric(PAGE_SIDE_MARGIN, 8)),
         )
         .show(ctx, |ui| {
-            layout::centered(ui, MAX_CONTENT_WIDTH, |ui| {
-                let mut action = None;
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 10.0;
-                    brand(ui);
-                    if viewing_city
-                        && theme::chip(ui, "Home", false)
-                            .on_hover_text("Return to the start page")
-                            .clicked()
-                    {
-                        action = Some(Action::GoHome);
-                    }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if wide || !viewing_city {
-                            if let Some(chosen) = theme_toggle(ui, theme) {
-                                action = Some(Action::SetTheme(chosen));
-                            }
-                        }
-                        if viewing_city {
-                            if let Some(chosen) = unit_toggle(ui, units) {
-                                action = Some(Action::SetUnits(chosen));
-                            }
-                        }
-                        if wide || !viewing_city {
-                            demo_badge(ui);
-                        }
-                        if viewing_city && wide {
-                            let width = ui.available_width().min(SEARCH_MAX_WIDTH);
-                            if let Some(place) = search.show(ui, width, SEARCH_HEIGHT, focus_search)
-                            {
-                                action = Some(Action::OpenPlace(place));
-                            }
-                        }
-                    });
-                });
-                if viewing_city && !wide {
-                    // Home and the units fill the first row, so the badge and theme switch go
-                    // beside the search field on the second.
+            layout::centered_page(ui, |ui| {
+                let action = main_row(ui, city_units, search, search_below, focus_search);
+                if search_below {
                     ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        let width = ui.available_width() - BADGE_AND_SWITCH_ROOM;
-                        if let Some(place) = search.show(ui, width, SEARCH_HEIGHT, focus_search) {
-                            action = Some(Action::OpenPlace(place));
-                        }
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if let Some(chosen) = theme_toggle(ui, theme) {
-                                action = Some(Action::SetTheme(chosen));
-                            }
-                            demo_badge(ui);
-                        });
-                    });
+                    search_row(ui, search, focus_search).or(action)
+                } else {
+                    action
                 }
-                action
             })
         })
         .inner
+}
+
+fn main_row(
+    ui: &mut Ui,
+    city_units: Option<Units>,
+    search: &mut PlaceSearch,
+    search_below: bool,
+    focus_search: bool,
+) -> Option<Action> {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        brand(ui);
+        let home = city_units.is_some()
+            && theme::chip(ui, "Home", false)
+                .on_hover_text("Return to the start page")
+                .clicked();
+
+        let controls = layout::right_to_left(ui, |ui| {
+            let appearance = if search_below { None } else { theme_toggle(ui) };
+            let units = city_units.and_then(|units| unit_toggle(ui, units));
+            if !search_below {
+                demo_badge(ui);
+            }
+            let place = if city_units.is_some() && !search_below {
+                let width = ui.available_width().min(SEARCH_MAX_WIDTH);
+                search.show(ui, vec2(width, SEARCH_HEIGHT), focus_search)
+            } else {
+                None
+            };
+            place
+                .map(Action::OpenPlace)
+                .or(units.map(Action::SetUnits))
+                .or(appearance.map(Action::SetTheme))
+        });
+        controls.or(home.then_some(Action::GoHome))
+    })
+    .inner
+}
+
+/// The narrow-window row. Home and the units stay above it.
+fn search_row(ui: &mut Ui, search: &mut PlaceSearch, focus_search: bool) -> Option<Action> {
+    ui.horizontal(|ui| {
+        let width = ui.available_width() - BADGE_AND_SWITCH_ROOM;
+        let place = search.show(ui, vec2(width, SEARCH_HEIGHT), focus_search);
+        let appearance = layout::right_to_left(ui, |ui| {
+            let next_theme = theme_toggle(ui);
+            demo_badge(ui);
+            next_theme.map(Action::SetTheme)
+        });
+        appearance.or(place.map(Action::OpenPlace))
+    })
+    .inner
 }
 
 fn brand(ui: &mut Ui) {
@@ -118,14 +122,14 @@ fn brand(ui: &mut Ui) {
     ));
 }
 
-/// The °C and °F buttons. They are added right to left, so °C ends up on the far right.
+/// The °C and °F buttons in right-to-left layout order.
 fn unit_toggle(ui: &mut Ui, current: Units) -> Option<Units> {
     let mut chosen = None;
-    for (units, label, hint) in [
-        (Units::Metric, "°C", "Celsius and millimeters"),
-        (Units::Imperial, "°F", "Fahrenheit and inches"),
+    for (units, hint) in [
+        (Units::Metric, "Celsius and millimeters"),
+        (Units::Imperial, "Fahrenheit and inches"),
     ] {
-        if theme::chip(ui, label, current == units)
+        if theme::chip(ui, units.degree_unit(), current == units)
             .on_hover_text(hint)
             .clicked()
         {
@@ -136,8 +140,8 @@ fn unit_toggle(ui: &mut Ui, current: Units) -> Option<Units> {
 }
 
 /// The sun or moon button. It pictures the mode a click switches to.
-fn theme_toggle(ui: &mut Ui, current: Theme) -> Option<Theme> {
-    let (target, icon, label) = match current {
+fn theme_toggle(ui: &mut Ui) -> Option<Theme> {
+    let (target, icon, label) = match ui.ctx().theme() {
         Theme::Light => (Theme::Dark, Icon::Moon, "Switch to dark mode"),
         Theme::Dark => (Theme::Light, Icon::Sun, "Switch to light mode"),
     };

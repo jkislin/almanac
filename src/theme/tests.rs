@@ -94,7 +94,11 @@ fn both_themes_get_the_app_style_whatever_the_system_reports() {
             "{theme:?} buttons"
         );
         assert_eq!(visuals.dark_mode, theme == Theme::Dark, "{theme:?} flag");
-        assert_eq!(Palette::of(visuals).ink, palette.ink, "{theme:?} palette");
+        assert_eq!(
+            Palette::for_visuals(visuals).ink,
+            palette.ink,
+            "{theme:?} palette"
+        );
     }
     // Where the system can't say which it prefers, the app is light.
     assert_eq!(ctx.theme(), Theme::Light);

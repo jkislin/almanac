@@ -1,28 +1,35 @@
-//! The application: owns all state, runs one frame at a time and applies the actions screens return.
+//! Application state and frame loop. Screens describe what the user clicked with an [`Action`].
 
 use crate::{
-    action::Action,
     archive::Units,
     catalog::Place,
     dashboard,
-    layout::{self, MAX_CONTENT_WIDTH},
+    layout::{self, PAGE_SIDE_MARGIN},
     map::Atlas,
     masthead,
     search::PlaceSearch,
     selection::Selection,
-    theme::{self, Palette},
-    welcome,
+    theme, welcome,
 };
-use chrono::{DateTime, Utc};
-use eframe::egui::{
-    CentralPanel, Context, Frame, Key, Margin, Modifiers, ScrollArea, SystemTheme, Theme,
-    ViewportCommand,
-};
+use chrono::{DateTime, NaiveDate, Utc};
+use eframe::egui::{CentralPanel, Context, Frame, Key, Margin, Modifiers, ScrollArea, Theme, Ui};
 use std::time::Duration;
 
 #[cfg(test)]
 mod tests;
 
+/// A request from a screen to change the page, date, view, or display settings.
+pub(crate) enum Action {
+    GoHome,
+    /// Open a city on its current local day.
+    OpenPlace(&'static Place),
+    OpenDate(NaiveDate),
+    SetUnits(Units),
+    SetTheme(Theme),
+    ScrollToTop,
+}
+
+/// The Weather Almanac desktop application.
 pub struct Almanac {
     atlas: Atlas,
     search: PlaceSearch,
@@ -34,6 +41,7 @@ pub struct Almanac {
 }
 
 impl Almanac {
+    /// Creates the app and installs its fonts and styles into the eframe context.
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         Self::with_context(&cc.egui_ctx)
     }
@@ -58,14 +66,8 @@ impl Almanac {
         }
         let focus_search = ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::K));
 
-        let masthead_action = masthead::show(
-            ctx,
-            &mut self.search,
-            self.units,
-            self.selection.is_some(),
-            focus_search,
-        );
-        if let Some(action) = masthead_action {
+        let city_units = self.selection.as_ref().map(|_| self.units);
+        if let Some(action) = masthead::show(ctx, &mut self.search, city_units, focus_search) {
             self.apply(action, now, ctx);
         }
         if let Some(action) = self.show_page(ctx, focus_search) {
@@ -82,36 +84,22 @@ impl Almanac {
             scroll = scroll.vertical_scroll_offset(0.0);
         }
         let top_margin = if self.selection.is_some() { 10 } else { 18 };
-        let page_color = Palette::of(&ctx.style().visuals).paper;
+        let page_color = ctx.style().visuals.panel_fill;
+        let page_margin = Margin {
+            left: PAGE_SIDE_MARGIN,
+            right: PAGE_SIDE_MARGIN,
+            top: top_margin,
+            bottom: 18,
+        };
         CentralPanel::default()
             .frame(Frame::new().fill(page_color))
             .show(ctx, |ui| {
                 scroll
                     .show(ui, |ui| {
                         Frame::new()
-                            .inner_margin(Margin {
-                                left: 19,
-                                right: 19,
-                                top: top_margin,
-                                bottom: 18,
-                            })
+                            .inner_margin(page_margin)
                             .show(ui, |ui| {
-                                layout::centered(ui, MAX_CONTENT_WIDTH, |ui| {
-                                    match &self.selection {
-                                        Some(selection) => dashboard::show(
-                                            ui,
-                                            selection,
-                                            self.units,
-                                            &mut self.atlas,
-                                        ),
-                                        None => welcome::show(
-                                            ui,
-                                            &mut self.search,
-                                            &mut self.atlas,
-                                            focus_search,
-                                        ),
-                                    }
-                                })
+                                layout::centered_page(ui, |ui| self.page_contents(ui, focus_search))
                             })
                             .inner
                     })
@@ -120,42 +108,40 @@ impl Almanac {
             .inner
     }
 
-    /// The only place app state changes in response to the user.
+    fn page_contents(&mut self, ui: &mut Ui, focus_search: bool) -> Option<Action> {
+        match &self.selection {
+            Some(selection) => dashboard::show(ui, selection, self.units, &mut self.atlas),
+            None => welcome::show(ui, &mut self.search, &mut self.atlas, focus_search),
+        }
+    }
+
+    /// Handles changes to the current page or settings; widgets handle their own input state.
     fn apply(&mut self, action: Action, now: DateTime<Utc>, ctx: &Context) {
         match action {
-            Action::GoHome => self.go_home(ctx),
-            Action::OpenPlace(place) => self.open_place(place, now, ctx),
+            Action::GoHome => self.change_page(None, ctx),
+            Action::OpenPlace(place) => {
+                if let Some(selection) = Selection::open(place, now) {
+                    self.change_page(Some(selection), ctx);
+                }
+            }
             Action::OpenDate(date) => {
                 if let Some(selection) = &mut self.selection {
                     selection.set_date(date);
                 }
             }
             Action::SetUnits(units) => self.units = units,
-            Action::SetTheme(theme) => {
-                ctx.set_theme(theme);
-                // Keep the window's own title bar in step with the page.
-                ctx.send_viewport_cmd(ViewportCommand::SetTheme(match theme {
-                    Theme::Light => SystemTheme::Light,
-                    Theme::Dark => SystemTheme::Dark,
-                }));
-            }
+            Action::SetTheme(theme) => theme::set_window_theme(ctx, theme),
             Action::ScrollToTop => self.scroll_to_top = true,
         }
         ctx.request_repaint();
     }
 
-    fn open_place(&mut self, place: &'static Place, now: DateTime<Utc>, ctx: &Context) {
-        if let Some(selection) = Selection::open(place, now) {
-            self.selection = Some(selection);
-            self.atlas.focus_on(place);
-            self.search.clear(ctx);
-            self.scroll_to_top = true;
+    fn change_page(&mut self, selection: Option<Selection>, ctx: &Context) {
+        match &selection {
+            Some(city) => self.atlas.focus_on(city.place()),
+            None => self.atlas.reset_view(),
         }
-    }
-
-    fn go_home(&mut self, ctx: &Context) {
-        self.selection = None;
-        self.atlas.reset_view();
+        self.selection = selection;
         self.search.clear(ctx);
         self.scroll_to_top = true;
     }
@@ -167,6 +153,6 @@ impl eframe::App for Almanac {
     }
 
     fn clear_color(&self, visuals: &eframe::egui::Visuals) -> [f32; 4] {
-        Palette::of(visuals).paper.to_normalized_gamma_f32()
+        visuals.panel_fill.to_normalized_gamma_f32()
     }
 }

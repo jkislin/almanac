@@ -4,7 +4,7 @@ use crate::{app::Almanac, selection::Selection};
 use chrono::{DateTime, TimeZone, Utc};
 use eframe::egui::{
     accesskit::Role,
-    epaint::{CircleShape, ColorMode, RectShape},
+    epaint::{CircleShape, ColorMode, RectShape, TextShape},
     pos2, vec2, Color32, Context, Event, FullOutput, Key, Modifiers, PointerButton, Pos2, RawInput,
     Rect, Shape, Theme, Vec2,
 };
@@ -89,35 +89,33 @@ impl UiTest {
     }
 
     /// The centers of all visible painted text equal to `label`.
-    pub fn text_positions(&self, label: &str) -> impl Iterator<Item = Pos2> + '_ {
-        let label = label.to_owned();
-        self.output
-            .shapes
-            .iter()
-            .filter_map(move |shape| match &shape.shape {
-                Shape::Text(text) if text.galley.job.text == label => {
-                    let center = text.visual_bounding_rect().center();
-                    shape.clip_rect.contains(center).then_some(center)
-                }
-                _ => None,
-            })
+    pub fn text_positions<'a>(&'a self, label: &'a str) -> impl Iterator<Item = Pos2> + 'a {
+        self.visible_text()
+            .filter(move |(text, _)| text.galley.job.text == label)
+            .map(|(_, center)| center)
     }
 
     /// The font size and color of the visible text equal to `label` inside `bounds`.
     pub fn text_style_in(&self, label: &str, bounds: Rect) -> (f32, Color32) {
-        self.output
-            .shapes
-            .iter()
-            .find_map(|shape| match &shape.shape {
-                Shape::Text(text) if text.galley.job.text == label => {
-                    let center = text.visual_bounding_rect().center();
-                    let format = &text.galley.job.sections[0].format;
-                    (shape.clip_rect.contains(center) && bounds.contains(center))
-                        .then_some((format.font_id.size, format.color))
-                }
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("no visible text {label:?} inside {bounds:?}"))
+        let (text, _) = self
+            .visible_text()
+            .find(|(text, center)| text.galley.job.text == label && bounds.contains(*center))
+            .unwrap_or_else(|| panic!("no visible text {label:?} inside {bounds:?}"));
+        let format = &text.galley.job.sections[0].format;
+        (
+            format.font_id.size,
+            text.override_text_color.unwrap_or(format.color),
+        )
+    }
+
+    fn visible_text(&self) -> impl Iterator<Item = (&TextShape, Pos2)> {
+        self.output.shapes.iter().filter_map(|shape| {
+            let Shape::Text(text) = &shape.shape else {
+                return None;
+            };
+            let center = text.visual_bounding_rect().center();
+            shape.clip_rect.contains(center).then_some((text, center))
+        })
     }
 
     /// The smallest painted background at this point, such as a record card inside its group.

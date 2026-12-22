@@ -15,13 +15,16 @@ fn every_row_in_the_table_is_plausible() {
     let january = Utc.with_ymd_and_hms(2026, 1, 15, 12, 0, 0).unwrap();
     for place in PLACES {
         let name = place.qualified_name();
-        assert!((-90.0..=90.0).contains(&place.lat), "{name}: latitude");
-        assert!((-180.0..=180.0).contains(&place.lon), "{name}: longitude");
+        assert!((-90.0..=90.0).contains(&place.latitude), "{name}: latitude");
+        assert!(
+            (-180.0..=180.0).contains(&place.longitude),
+            "{name}: longitude"
+        );
 
-        let offset = january.with_timezone(&place.zone).offset().fix();
+        let offset = january.with_timezone(&place.time_zone).offset().fix();
         let clock_hours = offset.local_minus_utc() as f32 / 3600.0;
         assert!(
-            (clock_hours - place.lon / 15.0).abs() < 3.0,
+            (clock_hours - place.longitude / 15.0).abs() < 3.0,
             "{name}: time zone"
         );
 

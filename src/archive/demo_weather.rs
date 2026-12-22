@@ -11,12 +11,12 @@ use std::f64::consts::TAU;
 const GOLDEN_GAMMA: u64 = 0x9e37_79b9_7f4a_7c15;
 
 /// The simulated weather for `place` on `date`.
-pub fn generate(place: &Place, date: NaiveDate) -> Weather {
+pub(super) fn generate(place: &Place, date: NaiveDate) -> Weather {
     let mut random = Random::seeded(place.id, date);
     let climate = place.climate;
 
-    // The seasonal cycle peaks around the 203rd day of the year in the north and the 22nd in the south.
-    let peak_day = if place.lat < 0.0 { 22.0 } else { 203.0 };
+    // The seasonal cycle peaks around day 203 in the north and day 22 in the south.
+    let peak_day = if place.latitude < 0.0 { 22.0 } else { 203.0 };
     let day_of_year = f64::from(CalendarDay::from(date).day_of_year());
     let season = (TAU * (day_of_year - peak_day) / 366.0).cos();
 

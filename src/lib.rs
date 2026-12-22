@@ -1,8 +1,8 @@
 //! Weather Almanac: a desktop GUI for seeing how a day's weather compares with its history.
 //!
-//! The weather is simulated for now (see `archive`); the screens are `welcome` and `dashboard`.
+//! The binary in `main.rs` launches [`Almanac`]. The `archive` and `catalog` are
+//! independent of the UI; `welcome` and `dashboard` render the two pages.
 
-mod action;
 mod app;
 mod archive;
 mod catalog;

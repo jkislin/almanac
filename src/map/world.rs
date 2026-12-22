@@ -18,11 +18,12 @@ pub(super) struct Polygon {
 }
 
 impl Polygon {
-    fn new(rings: impl Iterator<Item = Vec<Pos2>>) -> Option<Self> {
+    fn from_rings(rings: impl Iterator<Item = Vec<Pos2>>) -> Option<Self> {
         let mut points = Vec::new();
         let mut boundaries = Vec::new();
         let mut bounds = Rect::NOTHING;
         for mut ring in rings {
+            // The input can repeat the first point to close the ring; earcut closes it itself.
             if ring.first() == ring.last() {
                 ring.pop();
             }
@@ -41,6 +42,7 @@ impl Polygon {
         if points.is_empty() {
             return None;
         }
+        // Earcut takes a flat x/y array and the starting point index for each hole.
         let xy: Vec<_> = points
             .iter()
             .flat_map(|p| [f64::from(p.x), f64::from(p.y)])
@@ -56,6 +58,7 @@ impl Polygon {
     }
 }
 
+/// Projected basemap layers, loaded once and reused as the user pans or zooms.
 pub(super) struct WorldMap {
     pub(super) land: Vec<Polygon>,
     pub(super) lakes: Vec<Polygon>,
@@ -72,12 +75,12 @@ impl WorldMap {
             borders: Vec::new(),
         };
         for line in MAP_DATA.lines() {
-            let Some((layer, shape)) = line.split_once(' ') else {
+            let Some((layer, coordinates)) = line.split_once(' ') else {
                 continue;
             };
-            let polygon = || Polygon::new(shape.split('|').map(parse_points));
+            let polygon = || Polygon::from_rings(coordinates.split('|').map(parse_points));
             match layer {
-                "B" => map.borders.push(parse_points(shape)),
+                "B" => map.borders.push(parse_points(coordinates)),
                 "L" => map.land.extend(polygon()),
                 "W" => map.lakes.extend(polygon()),
                 _ => {}
@@ -86,17 +89,20 @@ impl WorldMap {
         map
     }
 
-    pub(super) fn draw(&self, painter: &Painter, t: Transform, colors: &MapColors) {
-        painter.rect_filled(t.rect, 0, colors.water);
-        draw_polygons(painter, t, &self.land, colors.land, colors.coast);
-        draw_polygons(painter, t, &self.lakes, colors.water, colors.coast);
+    pub(super) fn draw(&self, painter: &Painter, transform: Transform, colors: &MapColors) {
+        painter.rect_filled(transform.rect, 0, colors.water);
+        draw_polygons(painter, transform, &self.land, colors.land, colors.coast);
+        draw_polygons(painter, transform, &self.lakes, colors.water, colors.coast);
         for border in self.borders.iter().filter(|border| border.len() > 1) {
             painter.add(egui::Shape::line(
-                border.iter().map(|&point| t.to_screen(point)).collect(),
+                border
+                    .iter()
+                    .map(|&point| transform.to_screen(point))
+                    .collect(),
                 Stroke::new(0.6, colors.borders),
             ));
         }
-        draw_graticule(painter, t, colors.grid);
+        draw_graticule(painter, transform, colors.grid);
     }
 }
 
@@ -104,30 +110,34 @@ impl WorldMap {
 fn parse_points(ring: &str) -> Vec<Pos2> {
     ring.split_whitespace()
         .filter_map(|point| {
-            let (lon, lat) = point.split_once(',')?;
-            Some(project(lon.parse().ok()?, lat.parse().ok()?))
+            let (longitude, latitude) = point.split_once(',')?;
+            Some(project(longitude.parse().ok()?, latitude.parse().ok()?))
         })
         .collect()
 }
 
-/// Fills the polygons on screen with one mesh, then draws a line in `outline` around each of their rings.
+/// Batches the visible polygon fills in one mesh, then draws the ring outlines.
 fn draw_polygons(
     painter: &Painter,
-    t: Transform,
+    transform: Transform,
     polygons: &[Polygon],
     fill: Color32,
     outline: Color32,
 ) {
     let on_screen: Vec<&Polygon> = polygons
         .iter()
-        .filter(|polygon| t.rect.intersects(t.rect_to_screen(polygon.bounds)))
+        .filter(|polygon| {
+            transform
+                .rect
+                .intersects(transform.rect_to_screen(polygon.bounds))
+        })
         .collect();
 
     let mut mesh = egui::Mesh::default();
     for polygon in &on_screen {
         let offset = mesh.vertices.len() as u32;
         for &point in &polygon.points {
-            mesh.colored_vertex(t.to_screen(point), fill);
+            mesh.colored_vertex(transform.to_screen(point), fill);
         }
         mesh.indices
             .extend(polygon.triangles.iter().map(|&i| offset + i as u32));
@@ -138,7 +148,7 @@ fn draw_polygons(
         for ring in &polygon.rings {
             let points = polygon.points[ring.clone()]
                 .iter()
-                .map(|&point| t.to_screen(point))
+                .map(|&point| transform.to_screen(point))
                 .collect();
             painter.add(egui::Shape::closed_line(points, Stroke::new(0.8, outline)));
         }

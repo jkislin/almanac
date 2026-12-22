@@ -1,17 +1,15 @@
 //! The app's colors in light and dark mode.
 
-use eframe::egui::{Color32, CornerRadius, Shadow, Stroke, Ui, Visuals};
+use eframe::egui::{Color32, CornerRadius, Shadow, Stroke, Theme, Ui, Visuals};
 
 /// The deep green behind the feature panels, and the text colors that sit on it. The panels look
 /// the same in light and dark mode, so these don't change with the theme.
-pub const FOREST: Color32 = Color32::from_rgb(26, 55, 44);
-pub const ON_FOREST: Color32 = Color32::from_rgb(250, 248, 232);
-pub const ON_FOREST_MUTED: Color32 = Color32::from_rgb(193, 211, 196);
+pub(crate) const FOREST: Color32 = Color32::from_rgb(26, 55, 44);
+pub(crate) const ON_FOREST: Color32 = Color32::from_rgb(250, 248, 232);
+pub(crate) const ON_FOREST_MUTED: Color32 = Color32::from_rgb(193, 211, 196);
 
 /// The colors that change between light and dark mode. Screens get the ones in use with [`colors`].
-pub struct Palette {
-    /// Whether egui should start from its own dark or light look.
-    dark: bool,
+pub(crate) struct Palette {
     /// The page behind everything.
     pub paper: Color32,
     /// Cards, the top bar and buttons.
@@ -34,11 +32,12 @@ pub struct Palette {
     pub cold_tint: Color32,
     pub wet_tint: Color32,
     /// The shadow under pop-ups.
-    pub shadow: Color32,
+    shadow: Color32,
     pub map: MapColors,
 }
 
-pub struct MapColors {
+/// Colors for the geographic layers and the map's labels.
+pub(crate) struct MapColors {
     pub water: Color32,
     pub land: Color32,
     pub coast: Color32,
@@ -51,7 +50,6 @@ pub struct MapColors {
 
 impl Palette {
     pub const LIGHT: Self = Self {
-        dark: false,
         paper: Color32::from_rgb(246, 245, 238),
         card: Color32::from_rgb(255, 254, 249),
         ink: Color32::from_rgb(30, 48, 38),
@@ -78,7 +76,6 @@ impl Palette {
 
     /// Near-black green surfaces with the same hues as the light theme, and brighter accents.
     pub const DARK: Self = Self {
-        dark: true,
         paper: Color32::from_rgb(16, 25, 21),
         card: Color32::from_rgb(23, 35, 29),
         ink: Color32::from_rgb(232, 238, 228),
@@ -104,11 +101,14 @@ impl Palette {
     };
 
     /// The palette for the theme `visuals` belong to.
-    pub fn of(visuals: &Visuals) -> &'static Self {
-        if visuals.dark_mode {
-            &Self::DARK
-        } else {
-            &Self::LIGHT
+    pub(super) fn for_visuals(visuals: &Visuals) -> &'static Self {
+        Self::for_theme(Theme::from_dark_mode(visuals.dark_mode))
+    }
+
+    fn for_theme(theme: Theme) -> &'static Self {
+        match theme {
+            Theme::Light => &Self::LIGHT,
+            Theme::Dark => &Self::DARK,
         }
     }
 
@@ -141,36 +141,37 @@ impl Palette {
     }
 
     /// egui's own colors and widget styles, taken from this palette.
-    pub(super) fn visuals(&self) -> Visuals {
-        let mut visuals = if self.dark {
-            Visuals::dark()
-        } else {
-            Visuals::light()
-        };
-        visuals.override_text_color = Some(self.ink);
-        visuals.panel_fill = self.paper;
-        visuals.window_fill = self.card;
-        visuals.window_stroke = Stroke::new(1.0, self.line);
+    pub(super) fn visuals(theme: Theme) -> Visuals {
+        let colors = Self::for_theme(theme);
+        let mut visuals = theme.default_visuals();
+        visuals.override_text_color = Some(colors.ink);
+        visuals.panel_fill = colors.paper;
+        visuals.window_fill = colors.card;
+        visuals.window_stroke = Stroke::new(1.0, colors.line);
         visuals.window_corner_radius = CornerRadius::same(10);
         visuals.popup_shadow = Shadow {
             offset: [0, 5],
             blur: 14,
             spread: 0,
-            color: self.shadow,
+            color: colors.shadow,
         };
-        visuals.selection.bg_fill = self.mint;
-        visuals.selection.stroke = Stroke::new(1.0, self.green);
+        visuals.selection.bg_fill = colors.mint;
+        visuals.selection.stroke = Stroke::new(1.0, colors.green);
         for (widget, background, border) in [
-            (&mut visuals.widgets.noninteractive, self.card, self.line),
-            (&mut visuals.widgets.inactive, self.card, self.line),
-            (&mut visuals.widgets.hovered, self.mint, self.green),
-            (&mut visuals.widgets.active, self.mint, self.green),
-            (&mut visuals.widgets.open, self.mint, self.green),
+            (
+                &mut visuals.widgets.noninteractive,
+                colors.card,
+                colors.line,
+            ),
+            (&mut visuals.widgets.inactive, colors.card, colors.line),
+            (&mut visuals.widgets.hovered, colors.mint, colors.green),
+            (&mut visuals.widgets.active, colors.mint, colors.green),
+            (&mut visuals.widgets.open, colors.mint, colors.green),
         ] {
             widget.bg_fill = background;
             widget.weak_bg_fill = background;
             widget.bg_stroke = Stroke::new(1.0, border);
-            widget.fg_stroke = Stroke::new(1.0, self.ink);
+            widget.fg_stroke = Stroke::new(1.0, colors.ink);
             widget.corner_radius = CornerRadius::same(7);
             widget.expansion = 0.0;
         }
@@ -179,6 +180,6 @@ impl Palette {
 }
 
 /// The colors of the theme `ui` is drawn in.
-pub fn colors(ui: &Ui) -> &'static Palette {
-    Palette::of(ui.visuals())
+pub(crate) fn colors(ui: &Ui) -> &'static Palette {
+    Palette::for_visuals(ui.visuals())
 }
