@@ -12,7 +12,7 @@ fn picking_a_year_inverts_the_horizontal_scale() {
 }
 
 #[test]
-fn a_single_edition_is_centered() {
+fn a_single_instance_is_centered() {
     let area = Rect::from_min_max(pos2(40.0, 20.0), pos2(640.0, 220.0));
     let axes = Axes::new(area, 1980..=1980, 0.0..=20.0);
     assert_eq!(axes.year_x(1980), area.center().x);

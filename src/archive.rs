@@ -27,29 +27,29 @@ pub(crate) struct Weather {
 
 /// The weather on one date.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Edition {
+pub(crate) struct Instance {
     pub(crate) date: NaiveDate,
     pub(crate) weather: Weather,
 }
 
-impl Edition {
+impl Instance {
     pub(crate) fn year(self) -> i32 {
         self.date.year()
     }
 }
 
-/// The extremes among a day's editions. When years tie, the most recent one holds the record.
+/// The extremes among a day's instances. When years tie, the most recent one holds the record.
 #[derive(Clone, Copy)]
 pub(crate) struct Records {
-    pub(crate) highest_high: Edition,
-    pub(crate) lowest_high: Edition,
-    pub(crate) highest_low: Edition,
-    pub(crate) lowest_low: Edition,
-    pub(crate) wettest: Edition,
+    pub(crate) highest_high: Instance,
+    pub(crate) lowest_high: Instance,
+    pub(crate) highest_low: Instance,
+    pub(crate) lowest_low: Instance,
+    pub(crate) wettest: Instance,
 }
 
 impl Records {
-    fn from_editions(newest: Edition, older: &[Edition]) -> Self {
+    fn from_instances(newest: Instance, older: &[Instance]) -> Self {
         let mut records = Self {
             highest_high: newest,
             lowest_high: newest,
@@ -58,129 +58,129 @@ impl Records {
             wettest: newest,
         };
         // Walk newest to oldest. A tie must not replace the record.
-        for &edition in older {
-            let weather = edition.weather;
+        for &instance in older {
+            let weather = instance.weather;
             if weather.high_c > records.highest_high.weather.high_c {
-                records.highest_high = edition;
+                records.highest_high = instance;
             }
             if weather.high_c < records.lowest_high.weather.high_c {
-                records.lowest_high = edition;
+                records.lowest_high = instance;
             }
             if weather.low_c > records.highest_low.weather.low_c {
-                records.highest_low = edition;
+                records.highest_low = instance;
             }
             if weather.low_c < records.lowest_low.weather.low_c {
-                records.lowest_low = edition;
+                records.lowest_low = instance;
             }
             if weather.precip_mm > records.wettest.weather.precip_mm {
-                records.wettest = edition;
+                records.wettest = instance;
             }
         }
         records
     }
 }
 
-/// Mean weather over the available editions in [`BASELINE_YEARS`].
+/// Mean weather over the available instances in [`BASELINE_YEARS`].
 #[derive(Clone, Copy)]
 pub(crate) struct Baseline {
     pub(crate) average: Weather,
-    pub(crate) edition_count: usize,
+    pub(crate) instance_count: usize,
 }
 
 impl Baseline {
-    fn from_editions(editions: &[Edition]) -> Option<Self> {
+    fn from_instances(instances: &[Instance]) -> Option<Self> {
         let mut total = Weather::default();
-        let mut edition_count = 0;
-        for edition in editions {
-            if BASELINE_YEARS.contains(&edition.year()) {
-                total.high_c += edition.weather.high_c;
-                total.low_c += edition.weather.low_c;
-                total.precip_mm += edition.weather.precip_mm;
-                edition_count += 1;
+        let mut instance_count = 0;
+        for instance in instances {
+            if BASELINE_YEARS.contains(&instance.year()) {
+                total.high_c += instance.weather.high_c;
+                total.low_c += instance.weather.low_c;
+                total.precip_mm += instance.weather.precip_mm;
+                instance_count += 1;
             }
         }
-        if edition_count == 0 {
+        if instance_count == 0 {
             return None;
         }
-        let count = edition_count as f64;
+        let count = instance_count as f64;
         Some(Self {
             average: Weather {
                 high_c: total.high_c / count,
                 low_c: total.low_c / count,
                 precip_mm: total.precip_mm / count,
             },
-            edition_count,
+            instance_count,
         })
     }
 }
 
-/// The nonempty archive for one city and calendar day. Missing years have no edition.
+/// The nonempty archive for one city and calendar day. Missing years have no instance.
 pub(crate) struct DayHistory {
-    editions: Vec<Edition>,
+    instances: Vec<Instance>,
     pub(crate) records: Records,
-    /// Absent if no edition falls in the baseline years.
+    /// Absent if no instance falls in the baseline years.
     pub(crate) baseline: Option<Baseline>,
 }
 
 impl DayHistory {
-    /// All editions of `day` up to `today`; `None` if there are none.
+    /// All instances of `day` up to `today`; `None` if there are none.
     pub(crate) fn new(place: &Place, day: CalendarDay, today: NaiveDate) -> Option<Self> {
-        let editions: Vec<Edition> = day
-            .editions(today)
-            .map(|date| Edition {
+        let instances: Vec<Instance> = day
+            .dates_through(today)
+            .map(|date| Instance {
                 date,
                 weather: demo_weather::generate(place, date),
             })
             .collect();
-        let (&newest, older) = editions.split_first()?;
-        let records = Records::from_editions(newest, older);
-        let baseline = Baseline::from_editions(&editions);
+        let (&newest, older) = instances.split_first()?;
+        let records = Records::from_instances(newest, older);
+        let baseline = Baseline::from_instances(&instances);
         Some(Self {
-            editions,
+            instances,
             records,
             baseline,
         })
     }
 
-    /// The available editions, newest first.
-    pub(crate) fn editions(&self) -> &[Edition] {
-        &self.editions
+    /// The available instances, newest first.
+    pub(crate) fn instances(&self) -> &[Instance] {
+        &self.instances
     }
 
     /// The oldest to newest year with data, including any gaps between them.
     pub(crate) fn years(&self) -> RangeInclusive<i32> {
         let oldest = self
-            .editions
+            .instances
             .last()
-            .expect("history has at least one edition");
-        oldest.year()..=self.editions[0].year()
+            .expect("history has at least one instance");
+        oldest.year()..=self.instances[0].year()
     }
 
     pub(crate) fn average(&self) -> Option<Weather> {
         self.baseline.map(|baseline| baseline.average)
     }
 
-    pub(crate) fn in_year(&self, year: i32) -> Option<Edition> {
-        self.editions
+    pub(crate) fn in_year(&self, year: i32) -> Option<Instance> {
+        self.instances
             .iter()
             .copied()
-            .find(|edition| edition.year() == year)
+            .find(|instance| instance.year() == year)
     }
 
-    /// The date of the nearest edition before `year`.
-    pub(crate) fn edition_before(&self, year: i32) -> Option<NaiveDate> {
-        self.editions
+    /// The date of the nearest instance before `year`.
+    pub(crate) fn instance_before(&self, year: i32) -> Option<NaiveDate> {
+        self.instances
             .iter()
-            .find(|edition| edition.year() < year)
-            .map(|edition| edition.date)
+            .find(|instance| instance.year() < year)
+            .map(|instance| instance.date)
     }
 
-    /// The date of the nearest edition after `year`.
-    pub(crate) fn edition_after(&self, year: i32) -> Option<NaiveDate> {
-        self.editions
+    /// The date of the nearest instance after `year`.
+    pub(crate) fn instance_after(&self, year: i32) -> Option<NaiveDate> {
+        self.instances
             .iter()
             .rev()
-            .find(|edition| edition.year() > year)
-            .map(|edition| edition.date)
+            .find(|instance| instance.year() > year)
+            .map(|instance| instance.date)
     }
 }

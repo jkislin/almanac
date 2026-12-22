@@ -5,7 +5,7 @@ use crate::{archive::Units, theme::Palette};
 use eframe::egui::{vec2, Modifiers, Theme};
 
 #[test]
-fn record_cards_open_the_edition_that_set_each_record() {
+fn record_cards_open_the_instance_that_set_each_record() {
     let mut ui = UiTest::tall(1280.0);
     ui.click("Seattle");
     let records = ui.selected().history().records;
@@ -163,23 +163,26 @@ fn the_comparison_is_inside_the_history_card_beside_or_below_the_plot() {
 }
 
 #[test]
-fn the_year_comparison_opens_editions_relative_to_the_selected_year() {
+fn the_year_comparison_centers_on_a_historical_year_and_opens_instances() {
     let mut ui = UiTest::new(1280.0, 810.0);
     ui.click("Seattle");
-    ui.click("Last year");
-    let target = ui.selected().history().in_year(2015).unwrap().date;
+    ui.click("10 years ago");
+    let target = ui.selected().history().in_year(2019).unwrap().date;
     ui.click("Temperature history ↓");
 
     let heading = ui.find("Compare years for Aug 16").unwrap();
     let comparison = ui.background_at(heading).rect;
-    for label in ["2025", "2024", "2015"] {
-        assert!(ui.text_positions(label).any(|at| comparison.contains(at)));
+    let rows = ["2019", "2018", "2017", "2016", "2015", "2014", "2013"].map(|year| {
+        ui.text_positions(year)
+            .find(|&at| comparison.contains(at))
+            .unwrap_or_else(|| panic!("missing comparison row for {year}"))
+    });
+    assert!(rows.windows(2).all(|pair| pair[0].y < pair[1].y));
+    assert_eq!(ui.background_at(rows[3]).fill, Palette::LIGHT.mint);
+    for outside in ["2020", "2012"] {
+        assert!(!ui.text_positions(outside).any(|at| comparison.contains(at)));
     }
-    let ten_years_earlier = ui
-        .text_positions("2015")
-        .find(|&at| comparison.contains(at))
-        .unwrap();
-    ui.click_at(ten_years_earlier);
+    ui.click_at(rows[0]);
     assert_eq!(ui.selected().date(), target);
     assert!(ui.find("Temperature history").is_some());
 }
@@ -195,7 +198,7 @@ fn the_day_comparison_shows_independent_high_and_low_departures() {
     for (button, units) in [("°F", Units::Imperial), ("°C", Units::Metric)] {
         ui.click(button);
         let selection = ui.selected();
-        let weather = selection.edition().weather;
+        let weather = selection.instance().weather;
         let average = selection.history().average().unwrap();
         let blurb = |name: &str, celsius_difference: f64| {
             let degrees = units.round_temperature_difference(celsius_difference);
@@ -223,19 +226,19 @@ fn the_day_comparison_shows_independent_high_and_low_departures() {
 fn temperature_history_plots_the_selected_day_in_both_units_and_opens_a_year() {
     let mut ui = UiTest::new(1280.0, 810.0);
     ui.click("Seattle");
-    let editions = ui.selected().history().editions();
-    let count = editions.len();
-    let first = *editions.last().unwrap();
-    let current = ui.selected().edition();
+    let instances = ui.selected().history().instances();
+    let count = instances.len();
+    let first = *instances.last().unwrap();
+    let current = ui.selected().instance();
 
     ui.click("Temperature history ↓");
     assert!(ui
-        .find(&format!("Seattle · August 16 · {count} archive editions"))
+        .find(&format!("Seattle · August 16 · {count} archive instances"))
         .is_some());
     assert!(ui.find("Daily high").is_some());
     assert!(ui.find("Daily low").is_some());
 
-    // Every edition has one marker on the daily-high line; hovering the first previews it.
+    // Every instance has one marker on the daily-high line; hovering the first previews it.
     let high_markers: Vec<_> = ui
         .circles(2.0)
         .into_iter()

@@ -1,7 +1,10 @@
-//! The history card's comparison of the selected year with one and ten years earlier.
+//! The history card's comparison of the selected year with its neighboring years.
+
+#[cfg(test)]
+mod tests;
 
 use crate::{
-    archive::{Edition, Units, Weather},
+    archive::{Instance, Units, Weather},
     dashboard::open_date_hint,
     layout,
     selection::Selection,
@@ -9,9 +12,11 @@ use crate::{
 };
 use chrono::NaiveDate;
 use eframe::egui::{Color32, Margin, Ui};
+use std::ops::RangeInclusive;
 
 /// Below this width the table uses short headings and hides the notes.
 const COMPACT_BELOW_WIDTH: f32 = 560.0;
+const YEARS_ON_EACH_SIDE: i32 = 3;
 
 /// The same five columns in both layouts, with shorter headers on narrow screens.
 struct TableLayout {
@@ -24,7 +29,7 @@ struct TableLayout {
 impl TableLayout {
     const WIDE: Self = Self {
         columns: [
-            ("EDITION", 0.28),
+            ("INSTANCE", 0.28),
             ("DAILY HIGH", 0.16),
             ("DAILY LOW", 0.16),
             ("PRECIPITATION", 0.20),
@@ -65,7 +70,7 @@ pub(super) fn show(ui: &mut Ui, selection: &Selection, units: Units) -> Option<N
     } else {
         TableLayout::WIDE
     };
-    let year = selection.edition().year();
+    let years = comparison_years(selection.instance().year(), selection.history().years());
     theme::card(ui)
         .inner_margin(Margin::symmetric(table.side_margin, 10))
         .show(ui, |ui| {
@@ -80,17 +85,21 @@ pub(super) fn show(ui: &mut Ui, selection: &Selection, units: Units) -> Option<N
                 }
             });
             let mut choice = None;
-            for (year, hint) in [
-                (year, "Selected"),
-                (year - 1, "1 year earlier"),
-                (year - 10, "10 years earlier"),
-            ] {
+            for year in years.rev() {
                 theme::rule(ui);
-                choice = row(ui, &table, selection, units, year, hint).or(choice);
+                choice = row(ui, &table, selection, units, year).or(choice);
             }
             choice
         })
         .inner
+}
+
+/// A window of up to seven calendar years, shifted inward at either end of the archive.
+fn comparison_years(selected_year: i32, archive_years: RangeInclusive<i32>) -> RangeInclusive<i32> {
+    let (&first, &last) = (archive_years.start(), archive_years.end());
+    let span = (2 * YEARS_ON_EACH_SIDE).min(last - first);
+    let start = (selected_year - YEARS_ON_EACH_SIDE).clamp(first, last - span);
+    start..=start + span
 }
 
 fn title(ui: &mut Ui, selection: &Selection, show_day_tag: bool) {
@@ -117,17 +126,17 @@ fn row(
     selection: &Selection,
     units: Units,
     year: i32,
-    hint: &str,
 ) -> Option<NaiveDate> {
     let colors = theme::colors(ui);
     let history = selection.history();
-    let edition = history.in_year(year);
-    let hint = table.show_notes.then_some(hint);
+    let instance = history.in_year(year);
+    let offset = year - selection.instance().year();
+    let note = table.show_notes.then(|| year_note(offset));
     table.row(ui, |columns| {
-        let opened = edition_cell(&mut columns[0], selection.date(), year, hint, edition);
-        match edition {
-            Some(edition) => {
-                let weather = edition.weather;
+        let opened = year_cell(&mut columns[0], year, instance, offset == 0, note);
+        match instance {
+            Some(instance) => {
+                let weather = instance.weather;
                 let cells = [
                     (units.format_temperature(weather.high_c), colors.ink),
                     (units.format_temperature(weather.low_c), colors.ink),
@@ -143,7 +152,7 @@ fn row(
                 for column in &mut columns[1..] {
                     column
                         .label(theme::text("—", theme::sans(12.0), colors.muted))
-                        .on_hover_text("No edition for this day in that year");
+                        .on_hover_text("No instance for this day in that year");
                 }
             }
         }
@@ -151,28 +160,38 @@ fn row(
     })
 }
 
-/// The row's first cell: the year as a button (or plain text when there is no edition) and a hint.
-fn edition_cell(
+fn year_note(offset: i32) -> String {
+    if offset == 0 {
+        return "Selected".to_owned();
+    }
+    let count = offset.abs();
+    let unit = if count == 1 { "year" } else { "years" };
+    let direction = if offset > 0 { "later" } else { "earlier" };
+    format!("{count} {unit} {direction}")
+}
+
+/// The year is a button only when there is an instance to open.
+fn year_cell(
     ui: &mut Ui,
-    selected_date: NaiveDate,
     year: i32,
-    hint: Option<&str>,
-    edition: Option<Edition>,
+    instance: Option<Instance>,
+    selected: bool,
+    note: Option<String>,
 ) -> Option<NaiveDate> {
     let muted = theme::colors(ui).muted;
     ui.horizontal_wrapped(|ui| {
-        let opened = match edition {
-            Some(edition) => theme::chip(ui, &year.to_string(), edition.date == selected_date)
-                .on_hover_text(open_date_hint(edition.date))
+        let opened = match instance {
+            Some(instance) => theme::chip(ui, &year.to_string(), selected)
+                .on_hover_text(open_date_hint(instance.date))
                 .clicked()
-                .then_some(edition.date),
+                .then_some(instance.date),
             None => {
                 ui.label(theme::text(year.to_string(), theme::strong(12.0), muted));
                 None
             }
         };
-        if let Some(hint) = hint {
-            ui.label(theme::text(hint, theme::sans(11.0), muted));
+        if let Some(note) = note {
+            ui.label(theme::text(note, theme::sans(11.0), muted));
         }
         opened
     })

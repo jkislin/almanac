@@ -1,8 +1,8 @@
-//! The record book and links to the editions that set each record.
+//! The record book and links to the instances that set each record.
 
 use super::open_date_hint;
 use crate::{
-    archive::{Edition, Units},
+    archive::{Instance, Units},
     icons::Icon,
     layout,
     selection::Selection,
@@ -34,16 +34,16 @@ pub(super) fn show(ui: &mut Ui, selection: &Selection, units: Units) -> Option<N
     ui.add_space(5.0);
 
     let records = selection.history().records;
-    let high_card = |label, edition: Edition, tone| RecordCard {
+    let high_card = |label, instance: Instance, tone| RecordCard {
         label,
-        date: edition.date,
-        value: units.format_temperature(edition.weather.high_c),
+        date: instance.date,
+        value: units.format_temperature(instance.weather.high_c),
         tone,
     };
-    let low_card = |label, edition: Edition, tone| RecordCard {
+    let low_card = |label, instance: Instance, tone| RecordCard {
         label,
-        date: edition.date,
-        value: units.format_temperature(edition.weather.low_c),
+        date: instance.date,
+        value: units.format_temperature(instance.weather.low_c),
         tone,
     };
     let groups = [
@@ -114,10 +114,10 @@ fn header(ui: &mut Ui, selection: &Selection) {
             layout::right_to_left(ui, |ui| {
                 ui.label(theme::text(
                     format!(
-                        "{}–{}  ·  {} editions",
+                        "{}–{}  ·  {} instances",
                         years.start(),
                         years.end(),
-                        history.editions().len()
+                        history.instances().len()
                     ),
                     theme::sans(12.0),
                     colors.muted,

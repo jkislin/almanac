@@ -19,10 +19,10 @@ The GUI uses [egui/eframe](https://github.com/emilk/egui) and needs a graphical 
 ## Explore the archive
 
 1. Search for a demo city, choose one of the suggested cities, or select a dot on the map. Use ↑/↓ and Enter in search, or use Ctrl/⌘+K to jump to the search box.
-2. The city opens on **today in that city’s time zone**.
-3. Change the month and day independently of the year. Use the year menu or arrows to switch between available editions without changing the calendar day; the arrows skip non-leap years for February 29. **Last year** and **10 years ago** count back from the city’s current year. The comparison table instead shows one and ten years **before the selected edition**.
-4. The record book sits directly above **Temperature history**. It pairs the highest daily high with the lowest daily low. The lowest daily high and highest daily low are the same size, in muted colors. The wettest day stays in its own group. Click a record’s year to open its edition.
-5. Choose **Temperature history** to see daily highs and lows for that same calendar day across the archive. Hover over the graph to read both temperatures, or click a year in the graph or comparison table to open it. The table sits to the right of the graph, or below it in a narrow window. Only years with an edition have plotted points.
+2. The city opens on **today in that city’s time zone**. An **instance** is one year’s entry for the selected city and calendar day.
+3. Change the month and day independently of the year. Use the year menu or arrows to switch between available instances without changing the calendar day; the arrows skip non-leap years for February 29. **Last year** and **10 years ago** count back from the city’s current year.
+4. The record book sits directly above **Temperature history**. It pairs the highest daily high with the lowest daily low. The lowest daily high and highest daily low are the same size, in muted colors. The wettest day stays in its own group. Click a record’s year to open its instance.
+5. Choose **Temperature history** to see daily highs and lows for that same calendar day across the archive. The comparison table shows up to seven years, with the selected year centered when possible. It sits to the right of the graph, or below it in a narrow window. Hover over the graph to read both temperatures, or click a year in the graph or table to open its instance. Years without an instance have no plotted point and show dashes in the table.
 
 The day comparison shows how far the daily high and daily low each differ from their own averages.
 
@@ -30,7 +30,7 @@ Use **Home** in the top bar to return to the start page and its world map. To tr
 
 The sun/moon button at the right of the top bar switches between light and dark mode. The app starts in your system’s mode and follows it until you choose one.
 
-The demo starts in 1980. The baseline is the average of available editions for the same calendar day in 1991–2020. A single day’s difference from average doesn’t establish a climate trend or identify its cause.
+The demo starts in 1980. The baseline is the average of available instances for the same calendar day in 1991–2020. A single day’s difference from average doesn’t establish a climate trend or identify its cause.
 
 ## Code layout
 
@@ -39,8 +39,8 @@ This is one Cargo package. `src/main.rs` opens the window; `src/lib.rs` exposes 
 | To change… | Start here |
 | --- | --- |
 | Cities, coordinates, aliases, and demo climate inputs | `src/catalog/places.rs`. Entries have named fields; keep their IDs stable because IDs seed the simulated weather. `src/catalog.rs` ranks search matches. |
-| Weather, records, or dates | `src/archive.rs` builds a history of same-calendar-day editions, records, and a baseline average. `src/archive/` contains the calendar, unit conversion, and simulated weather generator. |
-| What the app is showing | `src/app.rs` runs each frame and applies page and settings changes. `src/selection.rs` keeps the city, its local date, and its selected edition together. |
+| Weather, records, or dates | `src/archive.rs` builds a history of same-calendar-day instances, records, and a baseline average. `src/archive/` contains the calendar, unit conversion, and simulated weather generator. |
+| What the app is showing | `src/app.rs` runs each frame and applies page and settings changes. `src/selection.rs` keeps the city, its local date, and its selected instance together. |
 | The start page, top bar, or city search | `src/welcome.rs`, `src/masthead.rs`, and `src/search.rs`. |
 | The order or content of the city page | `src/dashboard.rs` assembles the panels in `src/dashboard/`. The chart's scales and labels are in `src/dashboard/temperature_chart/axes.rs`. |
 | The offline world map | `src/map.rs` builds the map card. `src/map/` handles the basemap, coordinates, and pan, zoom, and pins. |

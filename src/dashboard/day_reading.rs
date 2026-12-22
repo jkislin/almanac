@@ -1,4 +1,4 @@
-//! The dark "vs average" panel: the selected edition beside the day's average.
+//! The dark "vs average" panel: the selected instance beside the day's average.
 
 use crate::{
     archive::{Units, Weather, BASELINE_YEARS},
@@ -47,7 +47,7 @@ fn header(ui: &mut Ui, selection: &Selection) {
     let (first_year, last_year) = (BASELINE_YEARS.start(), BASELINE_YEARS.end());
     ui.horizontal_wrapped(|ui| {
         ui.label(theme::kicker(
-            format!("SELECTED EDITION  /  {}", selection.date().format("%Y")),
+            format!("SELECTED INSTANCE  /  {}", selection.date().format("%Y")),
             ON_FOREST_MUTED,
         ));
         let baseline = selection.history().baseline;
@@ -60,8 +60,8 @@ fn header(ui: &mut Ui, selection: &Selection) {
                     ON_FOREST_MUTED,
                 ))
                 .on_hover_text(format!(
-                    "Average of {} simulated editions from {first_year} through {last_year}",
-                    baseline.edition_count
+                    "Average of {} simulated instances from {first_year} through {last_year}",
+                    baseline.instance_count
                 ));
             });
         }
@@ -70,7 +70,7 @@ fn header(ui: &mut Ui, selection: &Selection) {
 
 /// "Today vs average" (or "This day vs average") with how far the high and low are from average.
 fn title(ui: &mut Ui, selection: &Selection, width: f32, compact: bool, units: Units) {
-    let weather = selection.edition().weather;
+    let weather = selection.instance().weather;
     let average = selection.history().average();
     let blurbs_beside_title = width >= BLURBS_BESIDE_TITLE_MIN_WIDTH;
     ui.horizontal(|ui| {
@@ -113,9 +113,9 @@ fn departure_blurbs(ui: &mut Ui, weather: Weather, average: Weather, units: Unit
     }
 }
 
-/// The edition's high, low and precipitation, each over the day's average.
+/// The instance's high, low and precipitation, each over the day's average.
 fn values(ui: &mut Ui, selection: &Selection, units: Units, compact: bool) {
-    let weather = selection.edition().weather;
+    let weather = selection.instance().weather;
     let average = selection.history().average();
     let columns = [
         (
@@ -155,13 +155,13 @@ fn values(ui: &mut Ui, selection: &Selection, units: Units, compact: bool) {
     });
 }
 
-/// A bar spanning the day's lowest to highest high, marking the average and the selected edition.
+/// A bar spanning the day's lowest to highest high, marking the average and the selected instance.
 fn high_range(ui: &mut Ui, selection: &Selection, units: Units) {
     let history = selection.history();
     let records = &history.records;
     let lowest = records.lowest_high.weather.high_c;
     let highest = records.highest_high.weather.high_c;
-    let selected = selection.edition().weather.high_c;
+    let selected = selection.instance().weather.high_c;
     let average = history.average().map(|average| average.high_c);
 
     ui.horizontal_wrapped(|ui| {

@@ -61,9 +61,11 @@ fn calendar_picker_and_year_arrows_keep_february_29() {
 
     // Years without a February 29 get no marker, so clicking where 2017 would be does nothing.
     ui.click("Temperature history ↓");
-    let count = ui.selected().history().editions().len();
+    let count = ui.selected().history().instances().len();
     assert!(ui
-        .find(&format!("Seattle · February 29 · {count} archive editions"))
+        .find(&format!(
+            "Seattle · February 29 · {count} archive instances"
+        ))
         .is_some());
     let first_label = ui.find("1980").unwrap();
     let last_label = ui.find("2024").unwrap();
@@ -72,6 +74,16 @@ fn calendar_picker_and_year_arrows_keep_february_29() {
         (2017.0 - 1980.0) / (2024.0 - 1980.0),
     );
     ui.click_at(pos2(year_2017_x, first_label.y - 100.0));
+    assert_eq!(ui.selected().date(), date(2016, 2, 29));
+
+    // The table keeps the non-leap year as a row, but has no instance to open.
+    let heading = ui.find("Compare years for Feb 29").unwrap();
+    let table = ui.background_at(heading).rect;
+    let non_leap_year = ui
+        .text_positions("2017")
+        .find(|&at| table.contains(at))
+        .unwrap();
+    ui.click_at(non_leap_year);
     assert_eq!(ui.selected().date(), date(2016, 2, 29));
 }
 

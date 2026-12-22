@@ -17,18 +17,18 @@ fn leap_day_uses_only_leap_years() {
     assert_eq!(day.in_year(2023), None);
 
     let history = DayHistory::new(place("New York"), day, today).unwrap();
-    assert_eq!(history.edition_before(2020), Some(date(2016, 2, 29)));
-    assert_eq!(history.edition_after(2016), Some(date(2020, 2, 29)));
-    assert!(history.edition_before(1980).is_none());
-    assert_eq!(history.baseline.unwrap().edition_count, 8);
+    assert_eq!(history.instance_before(2020), Some(date(2016, 2, 29)));
+    assert_eq!(history.instance_after(2016), Some(date(2020, 2, 29)));
+    assert!(history.instance_before(1980).is_none());
+    assert_eq!(history.baseline.unwrap().instance_count, 8);
 }
 
 #[test]
-fn editions_keep_the_month_and_day_and_skip_future_dates() {
+fn archive_dates_keep_the_month_and_day_and_skip_future_dates() {
     let today = date(2026, 5, 11);
     let day = CalendarDay::from(today);
-    assert_eq!(day.editions(today).next(), Some(today));
-    assert_eq!(day.editions(today).last(), Some(date(1980, 5, 11)));
+    assert_eq!(day.dates_through(today).next(), Some(today));
+    assert_eq!(day.dates_through(today).last(), Some(date(1980, 5, 11)));
     assert_eq!(day.resolve(2016, today), Some(date(2016, 5, 11)));
 
     let tomorrow = CalendarDay::new(5, 12).unwrap();
@@ -43,12 +43,12 @@ fn records_and_average_match_the_displayed_series() {
     let history = DayHistory::new(place, today.into(), today).unwrap();
 
     let baseline: Vec<_> = history
-        .editions()
+        .instances()
         .iter()
-        .filter(|edition| BASELINE_YEARS.contains(&edition.year()))
+        .filter(|instance| BASELINE_YEARS.contains(&instance.year()))
         .collect();
     let average_high = baseline.iter().map(|e| e.weather.high_c).sum::<f64>() / 30.0;
-    assert_eq!(history.baseline.unwrap().edition_count, 30);
+    assert_eq!(history.baseline.unwrap().instance_count, 30);
     assert_eq!(history.average().unwrap().high_c, average_high);
     assert_eq!(history.years(), 1980..=2026);
     assert_eq!(
@@ -57,8 +57,8 @@ fn records_and_average_match_the_displayed_series() {
     );
 
     let records = history.records;
-    for edition in history.editions() {
-        let weather = edition.weather;
+    for instance in history.instances() {
+        let weather = instance.weather;
         assert!(weather.high_c >= weather.low_c);
         assert!(
             (records.lowest_high.weather.high_c..=records.highest_high.weather.high_c)
@@ -76,7 +76,7 @@ fn records_and_average_match_the_displayed_series() {
 fn there_is_no_average_before_the_baseline_years_exist() {
     let today = date(1985, 6, 1);
     let history = DayHistory::new(place("New York"), today.into(), today).unwrap();
-    assert_eq!(history.editions().len(), 6);
+    assert_eq!(history.instances().len(), 6);
     assert!(history.baseline.is_none());
     assert!(history.average().is_none());
 }
@@ -85,8 +85,8 @@ fn there_is_no_average_before_the_baseline_years_exist() {
 fn each_temperature_record_points_to_the_correct_extreme_and_year() {
     let today = date(2026, 8, 17);
     let history = DayHistory::new(place("Saranac Lake, NY"), today.into(), today).unwrap();
-    let mut by_high = history.editions().to_vec();
-    let mut by_low = history.editions().to_vec();
+    let mut by_high = history.instances().to_vec();
+    let mut by_low = history.instances().to_vec();
     by_high.sort_by(|left, right| left.weather.high_c.total_cmp(&right.weather.high_c));
     by_low.sort_by(|left, right| left.weather.low_c.total_cmp(&right.weather.low_c));
 
@@ -98,21 +98,21 @@ fn each_temperature_record_points_to_the_correct_extreme_and_year() {
 }
 
 #[test]
-fn the_newest_edition_keeps_a_tied_record() {
+fn the_newest_instance_keeps_a_tied_record() {
     let weather = Weather {
         high_c: 20.0,
         low_c: 10.0,
         precip_mm: 0.0,
     };
-    let newest = Edition {
+    let newest = Instance {
         date: date(2026, 8, 17),
         weather,
     };
-    let older = Edition {
+    let older = Instance {
         date: date(2025, 8, 17),
         weather,
     };
-    let records = Records::from_editions(newest, &[older]);
+    let records = Records::from_instances(newest, &[older]);
     for record in [
         records.highest_high,
         records.lowest_high,

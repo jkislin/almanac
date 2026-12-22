@@ -9,7 +9,7 @@ use self::axes::Axes;
 use super::LEAP_DAY_NOTE;
 use crate::{
     app::Action,
-    archive::{Edition, Units},
+    archive::{Instance, Units},
     layout,
     selection::Selection,
     theme::{self, Palette},
@@ -31,7 +31,7 @@ const BACK_BUTTON_BESIDE_TITLE_MIN_WIDTH: f32 = 130.0;
 struct Series {
     name: &'static str,
     color: Color32,
-    celsius: fn(&Edition) -> f64,
+    celsius: fn(&Instance) -> f64,
     dashed: bool,
 }
 
@@ -42,13 +42,13 @@ impl Series {
             Self {
                 name: "Daily high",
                 color: colors.hot,
-                celsius: |edition| edition.weather.high_c,
+                celsius: |instance| instance.weather.high_c,
                 dashed: false,
             },
             Self {
                 name: "Daily low",
                 color: colors.cold,
-                celsius: |edition| edition.weather.low_c,
+                celsius: |instance| instance.weather.low_c,
                 dashed: true,
             },
         ]
@@ -87,10 +87,10 @@ pub(super) fn show(
         let back_to_top = title_row(ui);
         ui.label(theme::text(
             format!(
-                "{} · {} · {} archive editions",
+                "{} · {} · {} archive instances",
                 selection.place().city,
                 selection.date().format("%B %-d"),
-                selection.history().editions().len()
+                selection.history().instances().len()
             ),
             theme::sans(12.0),
             colors.muted,
@@ -139,7 +139,7 @@ fn plot_with_reading(
 ) -> Option<NaiveDate> {
     let colors = theme::colors(ui);
     let inspected = show_plot(ui, selection, units, series);
-    let reading = inspected.preview.unwrap_or(selection.edition());
+    let reading = inspected.preview.unwrap_or(selection.instance());
     ui.label(theme::text(
         format!(
             "{} year: {}  ·  High {}  ·  Low {}",
@@ -156,7 +156,7 @@ fn plot_with_reading(
         colors.ink,
     ));
     ui.label(theme::text(
-        "Hover for both temperatures. Click a year to open its edition.",
+        "Hover for both temperatures. Click a year to open its instance.",
         theme::sans(11.0),
         colors.muted,
     ));
@@ -193,14 +193,14 @@ fn title_row(ui: &mut Ui) -> bool {
 /// A pointer over a year can preview its weather and click to open it.
 #[derive(Default)]
 struct PlotPick {
-    preview: Option<Edition>,
+    preview: Option<Instance>,
     open_date: Option<NaiveDate>,
 }
 
 fn show_plot(ui: &mut Ui, selection: &Selection, units: Units, series: [&Series; 2]) -> PlotPick {
     let colors = theme::colors(ui);
     let history = selection.history();
-    let selected = selection.edition();
+    let selected = selection.instance();
     let width = ui.available_width();
     let height = if width >= TALL_PLOT_MIN_WIDTH {
         222.0
@@ -223,7 +223,7 @@ fn show_plot(ui: &mut Ui, selection: &Selection, units: Units, series: [&Series;
         response
             .interact_pointer_pos()
             .and_then(|point| history.in_year(axes.year_at(point.x)))
-            .map(|edition| edition.date)
+            .map(|instance| instance.date)
     } else {
         None
     };
@@ -247,7 +247,7 @@ fn show_plot(ui: &mut Ui, selection: &Selection, units: Units, series: [&Series;
             painter,
             &axes,
             series,
-            history.editions(),
+            history.instances(),
             [Some(selected), preview],
             units,
             colors.card,
@@ -259,7 +259,7 @@ fn show_plot(ui: &mut Ui, selection: &Selection, units: Units, series: [&Series;
             response.on_hover_cursor(CursorIcon::PointingHand);
         } else {
             response.on_hover_text(format!(
-                "No {} edition in {year}",
+                "No {} instance in {year}",
                 selected.date.format("%B %-d")
             ));
         }
@@ -267,38 +267,38 @@ fn show_plot(ui: &mut Ui, selection: &Selection, units: Units, series: [&Series;
     PlotPick { preview, open_date }
 }
 
-/// Draws one series with a marker per edition and rings for the highlighted ones.
+/// Draws one series with a marker per instance and rings for the highlighted ones.
 ///
-/// Lines connect recorded editions only. The year scale keeps the real spacing between them, and a
-/// year without an edition has no marker, value or click target.
+/// Lines connect recorded instances only. The year scale keeps the real spacing between them, and a
+/// year without an instance has no marker, value or click target.
 fn draw_series(
     painter: &Painter,
     axes: &Axes,
     series: &Series,
-    editions: &[Edition],
-    highlighted: [Option<Edition>; 2],
+    instances: &[Instance],
+    highlighted: [Option<Instance>; 2],
     units: Units,
     marker_fill: Color32,
 ) {
-    let point = |edition: &Edition| {
+    let point = |instance: &Instance| {
         pos2(
-            axes.year_x(edition.year()),
-            axes.temperature_y(units.convert_temperature((series.celsius)(edition))),
+            axes.year_x(instance.year()),
+            axes.temperature_y(units.convert_temperature((series.celsius)(instance))),
         )
     };
-    if editions.len() > 1 {
-        series.draw_line(painter, editions.iter().rev().map(point).collect());
+    if instances.len() > 1 {
+        series.draw_line(painter, instances.iter().rev().map(point).collect());
     }
-    for edition in editions {
-        let at = point(edition);
+    for instance in instances {
+        let at = point(instance);
         if series.dashed {
             painter.rect_filled(Rect::from_center_size(at, vec2(4.0, 4.0)), 0, series.color);
         } else {
             painter.circle_filled(at, 2.0, series.color);
         }
     }
-    for edition in highlighted.into_iter().flatten() {
-        let at = point(&edition);
+    for instance in highlighted.into_iter().flatten() {
+        let at = point(&instance);
         let stroke = Stroke::new(1.5, series.color);
         if series.dashed {
             painter.rect(

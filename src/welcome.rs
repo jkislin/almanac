@@ -32,7 +32,7 @@ const FEATURES: [Feature; 3] = [
         number: "01",
         icon: Icon::Up,
         heading: "The records",
-        detail: "Find the highest and lowest daily highs and lows, plus the wettest edition.",
+        detail: "Find the highest and lowest daily highs and lows, plus the wettest instance.",
     },
     Feature {
         number: "02",
@@ -45,7 +45,7 @@ const FEATURES: [Feature; 3] = [
         number: "03",
         icon: Icon::Clock,
         heading: "This day in other years",
-        detail: "Jump to another edition or chart the day’s highs and lows across the archive.",
+        detail: "Jump to another instance or chart the day’s highs and lows across the archive.",
     },
 ];
 

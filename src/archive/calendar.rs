@@ -1,4 +1,4 @@
-//! Calendar days (a month and day with no year) and the dated editions the archive holds for one.
+//! Calendar days (month and day without a year) and their valid dates in the archive.
 
 use chrono::{Datelike, NaiveDate};
 
@@ -36,17 +36,17 @@ impl CalendarDay {
 
     /// This day in every year from `FIRST_YEAR` to `today`'s, newest first. Years without the day
     /// (February 29) and dates still in the future are skipped.
-    pub(crate) fn editions(self, today: NaiveDate) -> impl Iterator<Item = NaiveDate> {
+    pub(crate) fn dates_through(self, today: NaiveDate) -> impl Iterator<Item = NaiveDate> {
         (FIRST_YEAR..=today.year())
             .rev()
             .filter_map(move |year| self.in_year(year).filter(|&date| date <= today))
     }
 
-    /// The latest edition on or before `preferred_year`, or the newest edition if none is that old.
+    /// The latest date on or before `preferred_year`, or the newest date if none is that old.
     pub(crate) fn resolve(self, preferred_year: i32, today: NaiveDate) -> Option<NaiveDate> {
-        self.editions(today)
+        self.dates_through(today)
             .find(|date| date.year() <= preferred_year)
-            .or_else(|| self.editions(today).next())
+            .or_else(|| self.dates_through(today).next())
     }
 }
 

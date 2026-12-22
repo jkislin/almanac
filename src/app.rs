@@ -61,7 +61,7 @@ impl Almanac {
     fn show(&mut self, ctx: &Context, now: DateTime<Utc>) {
         if let Some(selection) = &mut self.selection {
             selection.refresh_today(now);
-            // Keep Today's edition current even if the window is left idle.
+            // Keep Today's instance current even if the window is left idle.
             ctx.request_repaint_after(Duration::from_secs(30));
         }
         let focus_search = ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::K));

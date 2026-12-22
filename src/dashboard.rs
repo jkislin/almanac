@@ -26,7 +26,7 @@ const STACKED_MAP_HEIGHT: f32 = 230.0;
 const DATE_BESIDE_TITLE_MIN_WIDTH: f32 = 680.0;
 /// From this width the city name is set in a larger size.
 const LARGE_TITLE_MIN_WIDTH: f32 = 650.0;
-const LEAP_DAY_NOTE: &str = "Only leap years have a February 29 edition.";
+const LEAP_DAY_NOTE: &str = "Only leap years have a February 29 instance.";
 
 pub(crate) fn show(
     ui: &mut Ui,
@@ -137,7 +137,7 @@ fn date_heading(ui: &mut Ui, selection: &Selection) {
         if selection.is_today() {
             "Today at this location".to_owned()
         } else {
-            format!("{} edition", date.format("%A"))
+            format!("{} instance", date.format("%A"))
         },
         theme::sans(12.0),
         colors.muted,
@@ -151,7 +151,7 @@ fn open_date_hint(date: NaiveDate) -> String {
 fn method_note(ui: &mut Ui) {
     ui.label(theme::text(
         format!(
-            "Demo archive starts in {FIRST_YEAR}. Averages use simulated editions from {}–{}. \
+            "Demo archive starts in {FIRST_YEAR}. Averages use simulated instances from {}–{}. \
              A single day’s difference from average isn’t evidence of climate change.",
             BASELINE_YEARS.start(),
             BASELINE_YEARS.end()

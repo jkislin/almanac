@@ -1,7 +1,7 @@
-//! What the user is looking at: a city, today's date there, and one edition of its day history.
+//! What the user is looking at: a city, today's date there, and one instance of its day history.
 
 use crate::{
-    archive::{CalendarDay, DayHistory, Edition, FIRST_YEAR},
+    archive::{CalendarDay, DayHistory, Instance, FIRST_YEAR},
     catalog::Place,
 };
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
@@ -9,15 +9,15 @@ use chrono::{DateTime, Datelike, NaiveDate, Utc};
 #[cfg(test)]
 mod tests;
 
-/// The city page's state. Its selected edition always belongs to its day history.
+/// The city page's state. Its selected instance always belongs to its day history.
 pub(crate) struct Selection {
     place: &'static Place,
     /// Today's date in the city's time zone.
     today: NaiveDate,
-    /// Every edition of the selected calendar day.
+    /// Every instance of the selected calendar day.
     history: DayHistory,
-    /// The selected edition; always one of `history.editions`.
-    edition: Edition,
+    /// The selected instance; always one of `history.instances`.
+    instance: Instance,
 }
 
 impl Selection {
@@ -39,12 +39,12 @@ impl Selection {
         &self.history
     }
 
-    pub(crate) fn edition(&self) -> Edition {
-        self.edition
+    pub(crate) fn instance(&self) -> Instance {
+        self.instance
     }
 
     pub(crate) fn date(&self) -> NaiveDate {
-        self.edition.date
+        self.instance.date
     }
 
     pub(crate) fn calendar_day(&self) -> CalendarDay {
@@ -56,7 +56,7 @@ impl Selection {
     }
 
     /// Follows the clock past local midnight. If "today" was selected it stays selected; a
-    /// historical edition stays on the same year.
+    /// historical instance stays on the same year.
     pub(crate) fn refresh_today(&mut self, now: DateTime<Utc>) {
         let today = self.place.local_day(now);
         if today == self.today {
@@ -65,22 +65,22 @@ impl Selection {
         let date = if self.is_today() {
             Some(today)
         } else {
-            self.calendar_day().resolve(self.edition.year(), today)
+            self.calendar_day().resolve(self.instance.year(), today)
         };
         if let Some(refreshed) = date.and_then(|date| Self::for_date(self.place, date, today)) {
             *self = refreshed;
         }
     }
 
-    /// Selects another edition of this day, or another calendar day. Dates in the future or before
+    /// Selects another instance of this day, or another calendar day. Dates in the future or before
     /// the archive begins are ignored.
     pub(crate) fn set_date(&mut self, date: NaiveDate) {
         if date > self.today || date.year() < FIRST_YEAR || date == self.date() {
             return;
         }
         if CalendarDay::from(date) == self.calendar_day() {
-            if let Some(edition) = self.history.in_year(date.year()) {
-                self.edition = edition;
+            if let Some(instance) = self.history.in_year(date.year()) {
+                self.instance = instance;
             }
         } else if let Some(next) = Self::for_date(self.place, date, self.today) {
             *self = next;
@@ -89,12 +89,12 @@ impl Selection {
 
     fn for_date(place: &'static Place, date: NaiveDate, today: NaiveDate) -> Option<Self> {
         let history = DayHistory::new(place, date.into(), today)?;
-        let edition = history.in_year(date.year())?;
+        let instance = history.in_year(date.year())?;
         Some(Self {
             place,
             today,
             history,
-            edition,
+            instance,
         })
     }
 }

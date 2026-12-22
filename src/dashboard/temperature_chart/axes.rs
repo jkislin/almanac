@@ -47,7 +47,7 @@ impl Axes {
         lerp(self.area.bottom()..=self.area.top(), fraction as f32)
     }
 
-    /// The nearest year at this screen position, even if it has no edition.
+    /// The nearest year at this screen position, even if it has no instance.
     pub(super) fn year_at(&self, x: f32) -> i32 {
         let fraction = ((x - self.area.left()) / self.area.width()).clamp(0.0, 1.0);
         self.first_year + (fraction * (self.last_year - self.first_year) as f32).round() as i32

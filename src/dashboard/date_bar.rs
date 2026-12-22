@@ -43,7 +43,7 @@ const YEAR_MENU: GridMenu = GridMenu {
     row_gap: 3.0,
 };
 
-/// A date control can open an edition or jump to the temperature chart.
+/// A date control can open an instance or jump to the temperature chart.
 pub(super) enum Choice {
     OpenDate(NaiveDate),
     ShowHistory,
@@ -90,7 +90,7 @@ fn controls(ui: &mut Ui, selection: &Selection, single_row: bool) -> Option<Choi
         .or(show_history.then_some(Choice::ShowHistory))
 }
 
-/// Month and day menus. For a day missing in this year, prefer an earlier edition.
+/// Month and day menus. For a day missing in this year, prefer an earlier instance.
 fn calendar_day_row(ui: &mut Ui, date: NaiveDate, today: NaiveDate) -> Option<NaiveDate> {
     let colors = theme::colors(ui);
     ui.horizontal(|ui| {
@@ -131,10 +131,10 @@ fn calendar_day_row(ui: &mut Ui, date: NaiveDate, today: NaiveDate) -> Option<Na
     .inner
 }
 
-/// The ‹ and › buttons around a drop-down of every year that has an edition.
+/// The ‹ and › buttons around a drop-down of every year that has an instance.
 fn year_row(ui: &mut Ui, selection: &Selection) -> Option<NaiveDate> {
     let history = selection.history();
-    let year = selection.edition().year();
+    let year = selection.instance().year();
     let colors = theme::colors(ui);
     ui.horizontal(|ui| {
         ui.label(theme::kicker("YEAR", colors.muted));
@@ -142,23 +142,23 @@ fn year_row(ui: &mut Ui, selection: &Selection) -> Option<NaiveDate> {
             ui,
             "‹",
             "Previous available year",
-            history.edition_before(year),
+            history.instance_before(year),
             false,
         );
         let picked = YEAR_MENU.show(
             ui,
             year.to_string(),
             history
-                .editions()
+                .instances()
                 .iter()
-                .map(|edition| (edition.year().to_string(), edition.date)),
+                .map(|instance| (instance.year().to_string(), instance.date)),
             selection.date(),
         );
         let later = date_button(
             ui,
             "›",
             "Next available year",
-            history.edition_after(year),
+            history.instance_after(year),
             false,
         );
         earlier.or(picked).or(later)
@@ -209,11 +209,11 @@ fn years_back_shortcut(
     let target = selection
         .history()
         .in_year(target_year)
-        .map(|edition| edition.date);
+        .map(|instance| instance.date);
     let hint = match target {
         Some(date) => open_date_hint(date),
         None => format!(
-            "No {} edition in {target_year}",
+            "No {} instance in {target_year}",
             selection.calendar_day().short_label()
         ),
     };
