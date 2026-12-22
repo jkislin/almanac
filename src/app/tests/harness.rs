@@ -4,7 +4,7 @@ use crate::{app::Almanac, selection::Selection};
 use chrono::{DateTime, TimeZone, Utc};
 use eframe::egui::{
     accesskit::Role,
-    epaint::{CircleShape, ColorMode},
+    epaint::{CircleShape, ColorMode, RectShape},
     pos2, vec2, Color32, Context, Event, FullOutput, Key, Modifiers, PointerButton, Pos2, RawInput,
     Rect, Shape, Theme, Vec2,
 };
@@ -40,6 +40,12 @@ impl UiTest {
         test.frame(vec![], Modifiers::NONE);
         test.frame(vec![], Modifiers::NONE);
         test
+    }
+
+    /// Starts the app in a window tall enough to show a whole city page at this width, so tests can
+    /// look at its lower sections without scrolling.
+    pub fn tall(width: f32) -> Self {
+        Self::new(width, 2400.0)
     }
 
     /// Runs one frame with the given input events.
@@ -97,22 +103,38 @@ impl UiTest {
             })
     }
 
-    /// The font size of the visible text equal to `label` that is nearest to `anchor`.
-    pub fn font_size_near(&self, label: &str, anchor: Pos2) -> f32 {
+    /// The font size and color of the visible text equal to `label` inside `bounds`.
+    pub fn text_style_in(&self, label: &str, bounds: Rect) -> (f32, Color32) {
+        self.output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                Shape::Text(text) if text.galley.job.text == label => {
+                    let center = text.visual_bounding_rect().center();
+                    let format = &text.galley.job.sections[0].format;
+                    (shape.clip_rect.contains(center) && bounds.contains(center))
+                        .then_some((format.font_id.size, format.color))
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no visible text {label:?} inside {bounds:?}"))
+    }
+
+    /// The smallest painted background at this point, such as a record card inside its group.
+    pub fn background_at(&self, at: Pos2) -> &RectShape {
         self.output
             .shapes
             .iter()
             .filter_map(|shape| match &shape.shape {
-                Shape::Text(text) if text.galley.job.text == label => {
-                    let center = text.visual_bounding_rect().center();
-                    let size = text.galley.job.sections[0].format.font_id.size;
-                    shape.clip_rect.contains(center).then_some((center, size))
+                Shape::Rect(rect)
+                    if rect.fill != Color32::TRANSPARENT && rect.rect.contains(at) =>
+                {
+                    Some(rect)
                 }
                 _ => None,
             })
-            .min_by(|a, b| a.0.distance(anchor).total_cmp(&b.0.distance(anchor)))
-            .unwrap_or_else(|| panic!("no visible text {label:?}"))
-            .1
+            .min_by(|a, b| a.rect.area().total_cmp(&b.rect.area()))
+            .expect("a painted background")
     }
 
     /// All painted circles with the given radius.

@@ -32,8 +32,6 @@ pub fn show(ui: &mut Ui, selection: &Selection, units: Units, atlas: &mut Atlas)
     title(ui, selection);
     ui.add_space(4.0);
     let date_bar = date_bar::show(ui, selection);
-    ui.add_space(8.0);
-    let record_pick = record_book::show(ui, selection, units);
     ui.add_space(10.0);
 
     let (map_pick, comparison_pick) = if ui.available_width() >= TWO_COLUMNS_MIN_WIDTH {
@@ -57,6 +55,9 @@ pub fn show(ui: &mut Ui, selection: &Selection, units: Units, atlas: &mut Atlas)
         (map_pick, comparison_pick)
     };
 
+    // The records sit right above the history, which charts the same day year by year.
+    ui.add_space(14.0);
+    let record_pick = record_book::show(ui, selection, units);
     ui.add_space(12.0);
     let chart = temperature_chart::show(ui, selection, units);
     if date_bar.show_history {
@@ -69,7 +70,7 @@ pub fn show(ui: &mut Ui, selection: &Selection, units: Units, atlas: &mut Atlas)
         .or(comparison_pick)
         .or(chart.inner.open_date)
         .map(Action::OpenDate)
-        .or_else(|| chart.inner.back_to_records.then_some(Action::ScrollToTop))
+        .or_else(|| chart.inner.back_to_top.then_some(Action::ScrollToTop))
         .or_else(|| {
             // Clicking the pin of the city already open does nothing.
             map_pick

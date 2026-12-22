@@ -5,6 +5,8 @@ mod palette;
 mod tests;
 
 pub use palette::{colors, MapColors, Palette, FOREST, ON_FOREST, ON_FOREST_MUTED};
+#[cfg(test)]
+pub(crate) use tests::contrast_ratio;
 
 use eframe::egui::{
     self, vec2, Button, Color32, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin,
@@ -109,11 +111,17 @@ pub fn card(ui: &Ui) -> Frame {
 
 /// A small button; highlighted when `selected`.
 pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
+    let ink = colors(ui).ink;
+    colored_chip(ui, label, selected, ink)
+}
+
+/// A [`chip`] with a custom text color when it isn't selected.
+pub fn colored_chip(ui: &mut Ui, label: &str, selected: bool, color: Color32) -> Response {
     let colors = colors(ui);
     let mut button = Button::new(text(
         label,
         strong(12.0),
-        if selected { colors.green } else { colors.ink },
+        if selected { colors.green } else { color },
     ));
     if selected {
         button = button

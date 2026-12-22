@@ -23,7 +23,7 @@ fn gui_searches_from_the_masthead_and_jumps_to_the_same_day() {
     ui.click("Seattle");
     assert_eq!(ui.selected().place.id, "sea");
     assert_eq!(ui.selected().date(), ui.selected().today);
-    assert!(ui.find("The record book").is_some());
+    assert!(ui.find("Today vs average").is_some());
     assert!(ui.find("10 years earlier").is_some());
 
     ui.click("10 years ago");
@@ -116,7 +116,7 @@ fn masthead_stays_visible_when_the_window_is_narrow() {
     assert!(ui.find("Search a demo city…").is_some());
     assert!(ui.find("SIMULATED DATA").is_some());
     assert!(ui.find("Weather Almanac").unwrap().y < 57.0);
-    assert!(ui.find("HIGHEST DAILY LOW").is_some());
+    assert!(ui.find("CALENDAR DAY").is_some());
 
     // Home and the units keep their room in the first row; the theme switch sits under them, beside
     // the data badge.
@@ -146,7 +146,7 @@ fn home_returns_to_the_start_page_and_a_new_city_opens_today() {
     assert!(ui.find("Explore the map").is_some());
     assert!(ui.find("Search a demo city…").is_some());
     assert!(ui.find("Saranac Lake, New York, United States").is_none());
-    assert!(ui.find("The record book").is_none());
+    assert!(ui.find("Today vs average").is_none());
 
     ui.search_for("Saranac Lake, NY");
     assert!(ui.find("Saranac Lake, New York, United States").is_some());
@@ -159,12 +159,15 @@ fn home_returns_to_the_start_page_and_a_new_city_opens_today() {
 
 #[test]
 fn record_cards_open_the_edition_that_set_each_record() {
-    let mut ui = UiTest::new(1280.0, 810.0);
+    let mut ui = UiTest::tall(1280.0);
     ui.click("Seattle");
     let records = ui.selected().history.records;
     for (label, record) in [
+        ("HIGHEST DAILY HIGH", records.highest_high),
+        ("LOWEST DAILY LOW", records.lowest_low),
         ("LOWEST DAILY HIGH", records.lowest_high),
         ("HIGHEST DAILY LOW", records.highest_low),
+        ("WETTEST DAY", records.wettest),
     ] {
         let heading = ui.find(label).unwrap();
         let link = ui
@@ -172,51 +175,112 @@ fn record_cards_open_the_edition_that_set_each_record() {
             .min_by(|a, b| a.distance(heading).total_cmp(&b.distance(heading)))
             .unwrap();
         ui.click_at(link);
-        assert_eq!(ui.selected().date(), record.date);
+        assert_eq!(ui.selected().date(), record.date, "{label}");
     }
 }
 
 #[test]
-fn temperature_records_stay_in_vertical_pairs_at_wide_and_narrow_widths() {
-    for (width, height) in [(1280.0, 810.0), (440.0, 700.0)] {
-        let mut ui = UiTest::new(width, height);
+fn temperature_records_pair_the_highest_high_with_the_lowest_low() {
+    for width in [1280.0, 440.0] {
+        let mut ui = UiTest::tall(width);
         ui.click("Seattle");
-        let highs = ui.find("DAILY HIGHS").unwrap();
-        let lows = ui.find("DAILY LOWS").unwrap();
+        // A pair's heading is spelled out in a roomy box and shortened in a narrow one.
+        let extremes = ui
+            .find("HOTTEST DAY & COLDEST NIGHT")
+            .or_else(|| ui.find("HOTTEST & COLDEST"))
+            .unwrap();
+        let others = ui
+            .find("COOLEST DAY & WARMEST NIGHT")
+            .or_else(|| ui.find("COOLEST & WARMEST"))
+            .unwrap();
+        let highest_high = ui.find("HIGHEST DAILY HIGH").unwrap();
+        let lowest_low = ui.find("LOWEST DAILY LOW").unwrap();
+        let lowest_high = ui.find("LOWEST DAILY HIGH").unwrap();
+        let highest_low = ui.find("HIGHEST DAILY LOW").unwrap();
 
-        // Each group lists its two records one above the other, under its own heading.
-        for (group, upper, lower) in [
-            (highs, "HIGHEST DAILY HIGH", "LOWEST DAILY HIGH"),
-            (lows, "HIGHEST DAILY LOW", "LOWEST DAILY LOW"),
+        // Highest high with lowest low, and lowest high with highest low: each pair lists its two
+        // records one above the other, under its own heading, and the pairs sit side by side.
+        for (heading, upper, lower) in [
+            (extremes, highest_high, lowest_low),
+            (others, lowest_high, highest_low),
         ] {
-            let upper = ui.find(upper).unwrap();
-            let lower = ui.find(lower).unwrap();
-            assert!(group.y < upper.y && upper.y < lower.y);
+            assert!(heading.y < upper.y && upper.y < lower.y);
             assert!((upper.x - lower.x).abs() < 22.0);
         }
-        assert!(lows.x > highs.x + 100.0);
-
-        // The highest high and lowest low are set larger than their opposites.
-        let records = ui.selected().history.records;
-        for (label, leading, trailing) in [
-            (
-                "HIGHEST DAILY HIGH",
-                records.highest_high.weather.high_c,
-                records.lowest_high.weather.high_c,
-            ),
-            (
-                "LOWEST DAILY LOW",
-                records.lowest_low.weather.low_c,
-                records.highest_low.weather.low_c,
-            ),
-        ] {
-            let anchor = ui.find(label).unwrap();
-            let size = |celsius| ui.font_size_near(&Units::Imperial.temp(celsius), anchor);
-            assert!(size(leading) > size(trailing));
-        }
+        assert!(others.x > extremes.x + 100.0);
 
         let wettest = ui.find("WETTEST DAY").unwrap();
-        assert!(wettest.x > lows.x || wettest.y > ui.find("LOWEST DAILY LOW").unwrap().y);
+        assert!(wettest.x > others.x || wettest.y > highest_low.y);
+    }
+}
+
+#[test]
+fn temperature_record_cards_match_in_size_but_the_second_pair_is_muted() {
+    for (mode, palette) in [
+        (Theme::Light, &Palette::LIGHT),
+        (Theme::Dark, &Palette::DARK),
+    ] {
+        for width in [1280.0, 1000.0, 440.0] {
+            let mut ui = UiTest::tall(width);
+            ui.system_theme = Some(mode);
+            ui.frame(vec![], Modifiers::NONE);
+            ui.click("Seattle");
+            let records = ui.selected().history.records;
+            let cards = [
+                ("HIGHEST DAILY HIGH", records.highest_high.weather.high_c),
+                ("LOWEST DAILY LOW", records.lowest_low.weather.low_c),
+                ("LOWEST DAILY HIGH", records.lowest_high.weather.high_c),
+                ("HIGHEST DAILY LOW", records.highest_low.weather.low_c),
+            ];
+            let styles = cards.map(|(label, celsius)| {
+                let at = ui.find(label).unwrap();
+                let background = ui.background_at(at);
+                let (size, color) =
+                    ui.text_style_in(&Units::Imperial.temp(celsius), background.rect);
+                (size, color, background.rect.size(), background.fill)
+            });
+            let (size, _, card, _) = styles[0];
+            for (record_size, _, card_size, _) in styles {
+                assert_eq!(record_size, size, "temperature text at {width}px");
+                // The two columns can round to different pixels.
+                assert!((card_size - card).length() <= 1.0, "card size at {width}px");
+            }
+            let [hot, cold, cool, warm] = styles.map(|(_, color, _, tint)| (color, tint));
+            assert_eq!(hot, (palette.hot, palette.hot_tint));
+            assert_eq!(cold, (palette.cold, palette.cold_tint));
+            for (secondary, primary) in [(cool, cold), (warm, hot)] {
+                assert_ne!(secondary.0, primary.0, "muted text");
+                assert_ne!(secondary.1, primary.1, "muted background");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_record_book_sits_right_above_the_temperature_history() {
+    for width in [1280.0, 440.0] {
+        let mut ui = UiTest::tall(width);
+        ui.click("Seattle");
+        let y = |label: &str| {
+            ui.find(label)
+                .unwrap_or_else(|| panic!("no {label:?} at {width}px"))
+                .y
+        };
+
+        // Down the page: the date controls, the day's details and the map, then the records, then
+        // the history.
+        for earlier in [
+            "CALENDAR DAY",
+            "Today vs average",
+            "Compare editions for Aug 16",
+            "LOCATION ATLAS",
+        ] {
+            assert!(y(earlier) < y("The record book"), "{earlier} at {width}px");
+        }
+        assert!(y("The record book") < y("WETTEST DAY"));
+        assert!(y("WETTEST DAY") < y("YEAR BY YEAR"));
+        // Only the end of the last record card is left between them.
+        assert!(y("YEAR BY YEAR") - y("WETTEST DAY") < 150.0, "at {width}px");
     }
 }
 
@@ -307,8 +371,8 @@ fn temperature_history_plots_the_selected_day_in_both_units_and_opens_a_year() {
     assert!(ui.text_positions("°C").count() >= 2);
     assert!(ui.find(&selected_reading).is_some());
 
-    ui.click("Back to records ↑");
-    assert!(ui.find("The record book").is_some());
+    ui.click("Back to top ↑");
+    assert!(ui.find("CALENDAR DAY").is_some());
     ui.click("Today");
     assert_eq!(ui.selected().date(), current.date);
 }

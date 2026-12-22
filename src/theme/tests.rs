@@ -2,7 +2,7 @@ use super::{install, Palette, FOREST, ON_FOREST, ON_FOREST_MUTED};
 use eframe::egui::{Color32, Context, Theme};
 
 /// The WCAG contrast ratio of two colors: 1 for identical colors, 21 for black on white.
-fn contrast(a: Color32, b: Color32) -> f32 {
+pub(crate) fn contrast_ratio(a: Color32, b: Color32) -> f32 {
     fn luminance(color: Color32) -> f32 {
         let linear = |channel: u8| {
             let value = f32::from(channel) / 255.0;
@@ -39,7 +39,7 @@ fn text_is_legible_in_both_themes() {
             ("cool on the chart", palette.cold, palette.paper),
         ];
         for (what, text, background) in text_on_background {
-            let ratio = contrast(text, background);
+            let ratio = contrast_ratio(text, background);
             assert!(
                 ratio >= 4.5,
                 "{name} theme: {what} has contrast {ratio:.1}, below 4.5"
@@ -51,7 +51,7 @@ fn text_is_legible_in_both_themes() {
 #[test]
 fn the_forest_panels_keep_their_text_legible() {
     for text in [ON_FOREST, ON_FOREST_MUTED] {
-        assert!(contrast(text, FOREST) >= 4.5);
+        assert!(contrast_ratio(text, FOREST) >= 4.5);
     }
 }
 
@@ -60,18 +60,18 @@ fn the_map_can_be_read_in_both_themes() {
     for (name, palette) in [("light", &Palette::LIGHT), ("dark", &Palette::DARK)] {
         let map = &palette.map;
         // The ocean names are faint on purpose, but not illegible.
-        let names = contrast(map.ocean_names, map.water);
+        let names = contrast_ratio(map.ocean_names, map.water);
         assert!(
             names >= 4.0,
             "{name} theme: ocean names have contrast {names:.1}"
         );
         // Land stands out from water, and the map from the card around it.
         assert!(
-            contrast(map.land, map.water) >= 1.15,
+            contrast_ratio(map.land, map.water) >= 1.15,
             "{name} theme: land vs water"
         );
         assert!(
-            contrast(map.water, palette.card) >= 1.1,
+            contrast_ratio(map.water, palette.card) >= 1.1,
             "{name} theme: map vs card"
         );
     }

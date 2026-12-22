@@ -13,7 +13,7 @@ use eframe::egui::{
 
 /// From this width the plot is taller.
 const TALL_PLOT_MIN_WIDTH: f32 = 620.0;
-/// From this width the "Back to records" button sits beside the title.
+/// From this width the "Back to top" button sits beside the title.
 const BACK_BUTTON_BESIDE_TITLE_MIN_WIDTH: f32 = 130.0;
 
 /// One line on the chart. The low is dashed with square markers so the two read apart without color.
@@ -66,8 +66,8 @@ impl Series {
 pub struct Clicks {
     /// A year's edition to open.
     pub open_date: Option<NaiveDate>,
-    /// The "Back to records" button.
-    pub back_to_records: bool,
+    /// The "Back to top" button.
+    pub back_to_top: bool,
 }
 
 pub fn show(ui: &mut Ui, selection: &Selection, units: Units) -> InnerResponse<Clicks> {
@@ -79,7 +79,7 @@ pub fn show(ui: &mut Ui, selection: &Selection, units: Units) -> InnerResponse<C
         .show(ui, |ui| {
             ui.set_width(width - 34.0);
             ui.label(theme::kicker("YEAR BY YEAR", colors.green));
-            let back_to_records = title_row(ui);
+            let back_to_top = title_row(ui);
             ui.label(theme::text(
                 format!(
                     "{} · {} · {} archive editions",
@@ -129,12 +129,12 @@ pub fn show(ui: &mut Ui, selection: &Selection, units: Units) -> InnerResponse<C
             }
             Clicks {
                 open_date: inspected.opened,
-                back_to_records,
+                back_to_top,
             }
         })
 }
 
-/// The heading and the "Back to records" button; returns whether the button was clicked.
+/// The heading and the "Back to top" button; returns whether the button was clicked.
 fn title_row(ui: &mut Ui) -> bool {
     let ink = theme::colors(ui).ink;
     ui.horizontal_wrapped(|ui| {
@@ -145,8 +145,8 @@ fn title_row(ui: &mut Ui) -> bool {
             ink,
         ));
         let back = |ui: &mut Ui| {
-            theme::chip(ui, "Back to records ↑", false)
-                .on_hover_text("Return to the date controls and record book")
+            theme::chip(ui, "Back to top ↑", false)
+                .on_hover_text("Return to the date controls and the day's details")
                 .clicked()
         };
         if ui.available_width() >= BACK_BUTTON_BESIDE_TITLE_MIN_WIDTH {

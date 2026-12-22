@@ -12,16 +12,17 @@ cargo run --locked
 
 The GUI uses [egui/eframe](https://github.com/emilk/egui) and needs a graphical desktop. For tests, use `cargo test --locked`.
 
-![Weather Almanac dashboard for Saranac Lake, showing grouped temperature records, the selected day versus average, previous years, and a location map](docs/dashboard.png)
+![Weather Almanac dashboard for Saranac Lake, showing the selected day versus average, previous years, and a location map](docs/dashboard.png)
 
-[Temperature history preview](docs/temperature-history.png)
+[Record book and temperature history preview](docs/temperature-history.png)
 
 ## Explore the archive
 
 1. Search for a demo city, choose one of the suggested cities, or select a dot on the map. Use ↑/↓ and Enter in search, or use Ctrl/⌘+K to jump to the search box.
-2. The city opens on **today in that city’s time zone**. The record book stacks the highest and lowest records within separate **Daily highs** and **Daily lows** groups, with the wettest day in its own group. Click a record’s year to open its edition.
+2. The city opens on **today in that city’s time zone**.
 3. Change the month and day independently of the year. Use the year menu or arrows to switch between available editions without changing the calendar day; the arrows skip non-leap years for February 29. **Last year** and **10 years ago** count back from the city’s current year. The comparison table instead shows one and ten years **before the selected edition**.
-4. Choose **Temperature history** to see daily highs and lows for that same calendar day across the archive. Hover to read both temperatures or click a year to open it. Only years with an edition have plotted points.
+4. The record book sits directly above **Temperature history**. It pairs the highest daily high with the lowest daily low. The lowest daily high and highest daily low are the same size, in muted colors. The wettest day stays in its own group. Click a record’s year to open its edition.
+5. Choose **Temperature history** to see daily highs and lows for that same calendar day across the archive. Hover to read both temperatures or click a year to open it. Only years with an edition have plotted points.
 
 The day comparison shows how far the daily high and daily low each differ from their own averages.
 
