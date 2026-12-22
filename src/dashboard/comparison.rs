@@ -97,7 +97,7 @@ fn title(ui: &mut Ui, selection: &Selection) {
     let day = CalendarDay::from(selection.date());
     ui.horizontal_wrapped(|ui| {
         ui.label(theme::text(
-            format!("Compare editions for {}", day.short_label()),
+            format!("Compare years for {}", day.short_label()),
             theme::display(23.0),
             colors.ink,
         ));

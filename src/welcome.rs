@@ -106,7 +106,7 @@ fn intro_card(
             });
             ui.add_space(10.0);
             ui.label(theme::text(
-                "Weather has\na memory.",
+                "Is this weather\nnormal?",
                 theme::display(if width > 490.0 { 65.0 } else { 53.0 }),
                 ON_FOREST,
             ));
