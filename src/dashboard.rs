@@ -1,6 +1,5 @@
 //! The city page, assembled from the panels in `dashboard/`.
 
-mod comparison;
 mod date_bar;
 mod day_reading;
 mod record_book;
@@ -39,7 +38,7 @@ pub(crate) fn show(
     ui.add_space(4.0);
     let date_control = date_bar::show(ui, selection);
     ui.add_space(10.0);
-    let (comparison_pick, map_pick) = details(ui, selection, units, atlas);
+    let map_pick = day_and_map(ui, selection, units, atlas);
 
     ui.add_space(14.0);
     let record_pick = record_book::show(ui, selection, units);
@@ -53,7 +52,6 @@ pub(crate) fn show(
     };
     date_pick
         .or(record_pick)
-        .or(comparison_pick)
         .map(Action::OpenDate)
         .or(chart_action)
         .or_else(|| {
@@ -64,31 +62,23 @@ pub(crate) fn show(
         })
 }
 
-/// The selected day's details and map, side by side or stacked on narrow screens.
-fn details(
+/// The selected day's reading and map, side by side or stacked on narrow screens.
+fn day_and_map(
     ui: &mut Ui,
     selection: &Selection,
     units: Units,
     atlas: &mut Atlas,
-) -> (Option<NaiveDate>, Option<&'static Place>) {
+) -> Option<&'static Place> {
     if ui.available_width() >= TWO_COLUMNS_MIN_WIDTH {
         layout::columns(ui, &[0.623, 0.377], 14.0, |columns| {
-            let date = edition_details(&mut columns[0], selection, units);
-            let place = location_panel(&mut columns[1], atlas, selection.place(), SIDE_MAP_HEIGHT);
-            (date, place)
+            day_reading::show(&mut columns[0], selection, units);
+            location_panel(&mut columns[1], atlas, selection.place(), SIDE_MAP_HEIGHT)
         })
     } else {
-        let date = edition_details(ui, selection, units);
+        day_reading::show(ui, selection, units);
         ui.add_space(12.0);
-        let place = location_panel(ui, atlas, selection.place(), STACKED_MAP_HEIGHT);
-        (date, place)
+        location_panel(ui, atlas, selection.place(), STACKED_MAP_HEIGHT)
     }
-}
-
-fn edition_details(ui: &mut Ui, selection: &Selection, units: Units) -> Option<NaiveDate> {
-    day_reading::show(ui, selection, units);
-    ui.add_space(12.0);
-    comparison::show(ui, selection, units)
 }
 
 fn location_panel(

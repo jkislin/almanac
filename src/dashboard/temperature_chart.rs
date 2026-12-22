@@ -1,6 +1,7 @@
-//! The year-by-year chart of one calendar day's high and low temperatures.
+//! The temperature history card: the year-by-year plot and the year comparison table.
 
 mod axes;
+mod comparison;
 #[cfg(test)]
 mod tests;
 
@@ -21,6 +22,8 @@ use eframe::egui::{
 
 /// From this width the plot is taller.
 const TALL_PLOT_MIN_WIDTH: f32 = 620.0;
+/// Keep both the plot and the five-column comparison readable before putting them side by side.
+const SIDE_BY_SIDE_MIN_WIDTH: f32 = 900.0;
 /// From this width the "Back to top" button sits beside the title.
 const BACK_BUTTON_BESIDE_TITLE_MIN_WIDTH: f32 = 130.0;
 
@@ -99,33 +102,7 @@ pub(super) fn show(
             low.legend(ui);
         });
 
-        let inspected = show_plot(ui, selection, units, [&high, &low]);
-        let reading = inspected.preview.unwrap_or(selection.edition());
-        ui.label(theme::text(
-            format!(
-                "{} year: {}  ·  High {}  ·  Low {}",
-                if reading.date == selection.date() {
-                    "Selected"
-                } else {
-                    "Preview"
-                },
-                reading.year(),
-                units.format_temperature(reading.weather.high_c),
-                units.format_temperature(reading.weather.low_c)
-            ),
-            theme::strong(11.5),
-            colors.ink,
-        ));
-        ui.label(theme::text(
-            "Hover for both temperatures. Click a year to open its edition.",
-            theme::sans(11.0),
-            colors.muted,
-        ));
-        if selection.calendar_day().is_leap_day() {
-            ui.label(theme::text(LEAP_DAY_NOTE, theme::sans(11.0), colors.muted));
-        }
-        inspected
-            .open_date
+        plot_and_comparison(ui, selection, units, [&high, &low])
             .map(Action::OpenDate)
             .or(back_to_top.then_some(Action::ScrollToTop))
     });
@@ -133,6 +110,60 @@ pub(super) fn show(
         chart.response.scroll_to_me(Some(Align::Min));
     }
     chart.inner
+}
+
+fn plot_and_comparison(
+    ui: &mut Ui,
+    selection: &Selection,
+    units: Units,
+    series: [&Series; 2],
+) -> Option<NaiveDate> {
+    if ui.available_width() >= SIDE_BY_SIDE_MIN_WIDTH {
+        layout::columns(ui, &[0.64, 0.36], 16.0, |columns| {
+            let plot_pick = plot_with_reading(&mut columns[0], selection, units, series);
+            let comparison_pick = comparison::show(&mut columns[1], selection, units);
+            comparison_pick.or(plot_pick)
+        })
+    } else {
+        let plot_pick = plot_with_reading(ui, selection, units, series);
+        ui.add_space(12.0);
+        comparison::show(ui, selection, units).or(plot_pick)
+    }
+}
+
+fn plot_with_reading(
+    ui: &mut Ui,
+    selection: &Selection,
+    units: Units,
+    series: [&Series; 2],
+) -> Option<NaiveDate> {
+    let colors = theme::colors(ui);
+    let inspected = show_plot(ui, selection, units, series);
+    let reading = inspected.preview.unwrap_or(selection.edition());
+    ui.label(theme::text(
+        format!(
+            "{} year: {}  ·  High {}  ·  Low {}",
+            if reading.date == selection.date() {
+                "Selected"
+            } else {
+                "Preview"
+            },
+            reading.year(),
+            units.format_temperature(reading.weather.high_c),
+            units.format_temperature(reading.weather.low_c)
+        ),
+        theme::strong(11.5),
+        colors.ink,
+    ));
+    ui.label(theme::text(
+        "Hover for both temperatures. Click a year to open its edition.",
+        theme::sans(11.0),
+        colors.muted,
+    ));
+    if selection.calendar_day().is_leap_day() {
+        ui.label(theme::text(LEAP_DAY_NOTE, theme::sans(11.0), colors.muted));
+    }
+    inspected.open_date
 }
 
 /// The heading and the "Back to top" button; returns whether the button was clicked.

@@ -107,7 +107,7 @@ fn temperature_record_cards_match_in_size_but_the_second_pair_is_muted() {
 
 #[test]
 fn the_record_book_sits_right_above_the_temperature_history() {
-    for (width, comparison_column) in [(1280.0, "HIGH VS. AVG."), (440.0, "HIGH Δ")] {
+    for width in [1280.0, 440.0] {
         let mut ui = UiTest::tall(width);
         ui.click("Seattle");
         let y = |label: &str| {
@@ -118,12 +118,7 @@ fn the_record_book_sits_right_above_the_temperature_history() {
 
         // Down the page: the date controls, the day's details and the map, then the records, then
         // the history.
-        for earlier in [
-            "CALENDAR DAY",
-            "Today vs average",
-            comparison_column,
-            "LOCATION ATLAS",
-        ] {
+        for earlier in ["CALENDAR DAY", "Today vs average", "LOCATION ATLAS"] {
             assert!(y(earlier) < y("The record book"), "{earlier} at {width}px");
         }
         assert!(y("The record book") < y("WETTEST DAY"));
@@ -131,6 +126,62 @@ fn the_record_book_sits_right_above_the_temperature_history() {
         // Only the end of the last record card is left between them.
         assert!(y("YEAR BY YEAR") - y("WETTEST DAY") < 150.0, "at {width}px");
     }
+}
+
+#[test]
+fn the_comparison_is_inside_the_history_card_beside_or_below_the_plot() {
+    for (width, beside_plot, show_notes) in [
+        (1280.0, true, false),
+        (1000.0, true, false),
+        (800.0, false, true),
+        (440.0, false, false),
+    ] {
+        let mut ui = UiTest::tall(width);
+        ui.click("Seattle");
+        let title = ui.find("Temperature history").unwrap();
+        let heading = ui.find("Compare years for Aug 16").unwrap();
+        let history_card = ui.background_at(title).rect;
+        let comparison_card = ui.background_at(heading).rect;
+        let marker = ui
+            .circles(2.0)
+            .into_iter()
+            .find(|circle| circle.fill == Palette::LIGHT.hot)
+            .unwrap();
+        let plot = ui.background_at(marker.center).rect;
+
+        assert_ne!(comparison_card, history_card);
+        assert!(history_card.contains_rect(comparison_card), "at {width}px");
+        assert!(history_card.contains_rect(plot), "at {width}px");
+        assert_eq!(ui.find("SAME CALENDAR DAY").is_some(), show_notes);
+        if beside_plot {
+            assert!(comparison_card.left() > plot.right(), "at {width}px");
+            assert!(comparison_card.y_range().intersects(plot.y_range()));
+        } else {
+            assert!(comparison_card.top() > plot.bottom(), "at {width}px");
+        }
+    }
+}
+
+#[test]
+fn the_year_comparison_opens_editions_relative_to_the_selected_year() {
+    let mut ui = UiTest::new(1280.0, 810.0);
+    ui.click("Seattle");
+    ui.click("Last year");
+    let target = ui.selected().history().in_year(2015).unwrap().date;
+    ui.click("Temperature history ↓");
+
+    let heading = ui.find("Compare years for Aug 16").unwrap();
+    let comparison = ui.background_at(heading).rect;
+    for label in ["2025", "2024", "2015"] {
+        assert!(ui.text_positions(label).any(|at| comparison.contains(at)));
+    }
+    let ten_years_earlier = ui
+        .text_positions("2015")
+        .find(|&at| comparison.contains(at))
+        .unwrap();
+    ui.click_at(ten_years_earlier);
+    assert_eq!(ui.selected().date(), target);
+    assert!(ui.find("Temperature history").is_some());
 }
 
 #[test]

@@ -20,7 +20,6 @@ fn gui_searches_from_the_masthead_and_jumps_to_the_same_day() {
     assert_eq!(ui.selected().place().id, "sea");
     assert!(ui.selected().is_today());
     assert!(ui.find("Today vs average").is_some());
-    assert!(ui.find("10 years earlier").is_some());
 
     ui.click("10 years ago");
     assert_eq!(ui.selected().date(), date(2016, 8, 16));

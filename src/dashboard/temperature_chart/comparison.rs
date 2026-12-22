@@ -1,8 +1,8 @@
-//! The table comparing the selected edition with the editions one and ten years before it.
+//! The history card's comparison of the selected year with one and ten years earlier.
 
-use super::open_date_hint;
 use crate::{
     archive::{Edition, Units, Weather},
+    dashboard::open_date_hint,
     layout,
     selection::Selection,
     theme::{self, Palette},
@@ -10,17 +10,15 @@ use crate::{
 use chrono::NaiveDate;
 use eframe::egui::{Color32, Margin, Ui};
 
-/// Below this width the table uses short headings and drops the row hints.
+/// Below this width the table uses short headings and hides the notes.
 const COMPACT_BELOW_WIDTH: f32 = 560.0;
-/// From this width the title has the "same calendar day" tag beside it.
-const TITLE_TAG_MIN_WIDTH: f32 = 162.0;
 
 /// The same five columns in both layouts, with shorter headers on narrow screens.
 struct TableLayout {
     columns: [(&'static str, f32); 5],
     gap: f32,
     side_margin: i8,
-    show_year_notes: bool,
+    show_notes: bool,
 }
 
 impl TableLayout {
@@ -34,7 +32,7 @@ impl TableLayout {
         ],
         gap: 8.0,
         side_margin: 18,
-        show_year_notes: true,
+        show_notes: true,
     };
 
     const COMPACT: Self = Self {
@@ -47,7 +45,7 @@ impl TableLayout {
         ],
         gap: 4.0,
         side_margin: 10,
-        show_year_notes: false,
+        show_notes: false,
     };
 
     fn row<R>(&self, ui: &mut Ui, cells: impl FnOnce(&mut [Ui]) -> R) -> R {
@@ -73,7 +71,7 @@ pub(super) fn show(ui: &mut Ui, selection: &Selection, units: Units) -> Option<N
         .show(ui, |ui| {
             ui.spacing_mut().interact_size.y = 21.0;
             ui.spacing_mut().item_spacing.y = 3.0;
-            title(ui, selection);
+            title(ui, selection, table.show_notes);
             ui.add_space(4.0);
             theme::rule(ui);
             table.row(ui, |columns| {
@@ -95,7 +93,7 @@ pub(super) fn show(ui: &mut Ui, selection: &Selection, units: Units) -> Option<N
         .inner
 }
 
-fn title(ui: &mut Ui, selection: &Selection) {
+fn title(ui: &mut Ui, selection: &Selection, show_day_tag: bool) {
     let colors = theme::colors(ui);
     let day = selection.calendar_day();
     ui.horizontal_wrapped(|ui| {
@@ -104,7 +102,7 @@ fn title(ui: &mut Ui, selection: &Selection) {
             theme::display(23.0),
             colors.ink,
         ));
-        if ui.available_width() > TITLE_TAG_MIN_WIDTH {
+        if show_day_tag {
             layout::right_to_left(ui, |ui| {
                 ui.label(theme::kicker("SAME CALENDAR DAY", colors.green));
             });
@@ -124,7 +122,7 @@ fn row(
     let colors = theme::colors(ui);
     let history = selection.history();
     let edition = history.in_year(year);
-    let hint = table.show_year_notes.then_some(hint);
+    let hint = table.show_notes.then_some(hint);
     table.row(ui, |columns| {
         let opened = edition_cell(&mut columns[0], selection.date(), year, hint, edition);
         match edition {

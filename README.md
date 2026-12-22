@@ -12,7 +12,7 @@ cargo run --locked
 
 The GUI uses [egui/eframe](https://github.com/emilk/egui) and needs a graphical desktop. For tests, use `cargo test --locked`.
 
-![Weather Almanac dashboard for Saranac Lake, showing the selected day versus average, previous years, and a location map](docs/dashboard.png)
+![Weather Almanac dashboard for Saranac Lake, showing the selected day versus average and the location map](docs/dashboard.png)
 
 [Record book and temperature history preview](docs/temperature-history.png)
 
@@ -22,7 +22,7 @@ The GUI uses [egui/eframe](https://github.com/emilk/egui) and needs a graphical 
 2. The city opens on **today in that city’s time zone**.
 3. Change the month and day independently of the year. Use the year menu or arrows to switch between available editions without changing the calendar day; the arrows skip non-leap years for February 29. **Last year** and **10 years ago** count back from the city’s current year. The comparison table instead shows one and ten years **before the selected edition**.
 4. The record book sits directly above **Temperature history**. It pairs the highest daily high with the lowest daily low. The lowest daily high and highest daily low are the same size, in muted colors. The wettest day stays in its own group. Click a record’s year to open its edition.
-5. Choose **Temperature history** to see daily highs and lows for that same calendar day across the archive. Hover to read both temperatures or click a year to open it. Only years with an edition have plotted points.
+5. Choose **Temperature history** to see daily highs and lows for that same calendar day across the archive. Hover over the graph to read both temperatures, or click a year in the graph or comparison table to open it. The table sits to the right of the graph, or below it in a narrow window. Only years with an edition have plotted points.
 
 The day comparison shows how far the daily high and daily low each differ from their own averages.
 
