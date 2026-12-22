@@ -11,7 +11,7 @@ use crate::{
     app::Action,
     archive::{Instance, Units},
     layout,
-    selection::Selection,
+    selection::ArchiveDay,
     theme::{self, Palette},
 };
 use chrono::NaiveDate;
@@ -75,7 +75,7 @@ impl Series {
 
 pub(super) fn show(
     ui: &mut Ui,
-    selection: &Selection,
+    selection: &ArchiveDay<'_>,
     units: Units,
     jump_to_chart: bool,
 ) -> Option<Action> {
@@ -88,7 +88,7 @@ pub(super) fn show(
             format!(
                 "{} · {} archive instances",
                 selection.date().format("%B %-d"),
-                selection.history().instances().len()
+                selection.history.instances().len()
             ),
             theme::sans(12.0),
             colors.muted,
@@ -112,7 +112,7 @@ pub(super) fn show(
 
 fn plot_and_comparison(
     ui: &mut Ui,
-    selection: &Selection,
+    selection: &ArchiveDay<'_>,
     units: Units,
     series: [&Series; 2],
 ) -> Option<NaiveDate> {
@@ -131,13 +131,13 @@ fn plot_and_comparison(
 
 fn plot_with_reading(
     ui: &mut Ui,
-    selection: &Selection,
+    selection: &ArchiveDay<'_>,
     units: Units,
     series: [&Series; 2],
 ) -> Option<NaiveDate> {
     let colors = theme::colors(ui);
     let inspected = show_plot(ui, selection, units, series);
-    let reading = inspected.preview.unwrap_or(selection.instance());
+    let reading = inspected.preview.unwrap_or(selection.instance);
     ui.label(theme::text(
         format!(
             "{} year: {}  ·  High {}  ·  Low {}",
@@ -195,10 +195,15 @@ struct PlotPick {
     open_date: Option<NaiveDate>,
 }
 
-fn show_plot(ui: &mut Ui, selection: &Selection, units: Units, series: [&Series; 2]) -> PlotPick {
+fn show_plot(
+    ui: &mut Ui,
+    selection: &ArchiveDay<'_>,
+    units: Units,
+    series: [&Series; 2],
+) -> PlotPick {
     let colors = theme::colors(ui);
-    let history = selection.history();
-    let selected = selection.instance();
+    let history = selection.history;
+    let selected = selection.instance;
     let width = ui.available_width();
     let height = if width >= TALL_PLOT_MIN_WIDTH {
         222.0

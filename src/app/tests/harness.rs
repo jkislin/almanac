@@ -1,6 +1,9 @@
 //! A headless driver for the app: feeds egui scripted input and reads back what was painted.
 
-use crate::{app::Alnomac, selection::Selection};
+use crate::{
+    app::Alnomac,
+    selection::{ArchiveDay, Selection},
+};
 use chrono::{DateTime, TimeZone, Utc};
 use eframe::egui::{
     accesskit::Role,
@@ -42,10 +45,16 @@ impl UiTest {
         test
     }
 
-    /// Starts the app in a window tall enough to show a whole city page at this width, so tests can
-    /// look at its lower sections without scrolling.
-    pub fn tall(width: f32) -> Self {
-        Self::new(width, 2400.0)
+    /// Starts the app and chooses the populated, offline archive.
+    pub fn demo(width: f32, height: f32) -> Self {
+        let mut test = Self::new(width, height);
+        test.click("Demo data");
+        test
+    }
+
+    /// Tall enough to inspect the whole demo city page without scrolling.
+    pub fn tall_demo(width: f32) -> Self {
+        Self::demo(width, 2400.0)
     }
 
     /// Runs one frame with the given input events.
@@ -230,5 +239,11 @@ impl UiTest {
     /// The open city. Panics on the start page.
     pub fn selected(&self) -> &Selection {
         self.app.selection.as_ref().expect("a city is open")
+    }
+
+    pub fn archive_day(&self) -> ArchiveDay<'_> {
+        self.selected()
+            .archive_day()
+            .expect("archive data are available")
     }
 }

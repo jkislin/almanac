@@ -1,8 +1,9 @@
-//! The built-in demo cities and the search over them.
+//! The built-in cities and the search over them.
 //!
 //! This is a small searchable set of locations, not a geocoding service. Each city's climate
 //! numbers are illustrative inputs to the simulated weather, not measurements.
 
+use crate::archive::DataMode;
 use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::Tz;
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
@@ -62,12 +63,25 @@ impl Place {
     }
 }
 
-/// The cities offered as one-click suggestions on the start page.
+/// Places in the U.S. pilot. Inclusion here doesn't imply that readings are available yet.
+const REAL_CITY_IDS: [&str; 5] = ["nyc", "sea", "san", "ord", "mia"];
 const FEATURED_IDS: [&str; 5] = ["nyc", "sea", "lon", "syd", "tyo"];
 
-pub(crate) fn featured() -> impl Iterator<Item = &'static Place> {
-    FEATURED_IDS
-        .iter()
+pub(crate) fn includes(mode: DataMode, place: &Place) -> bool {
+    mode == DataMode::Demo || REAL_CITY_IDS.contains(&place.id)
+}
+
+pub(crate) fn cities(mode: DataMode) -> impl Iterator<Item = &'static Place> {
+    PLACES.iter().filter(move |place| includes(mode, place))
+}
+
+/// Home suggests the entire real-data pilot, or a few cities from the demo catalog.
+pub(crate) fn featured(mode: DataMode) -> impl Iterator<Item = &'static Place> {
+    let ids: &[&str] = match mode {
+        DataMode::Real => &REAL_CITY_IDS,
+        DataMode::Demo => &FEATURED_IDS,
+    };
+    ids.iter()
         .filter_map(|id| PLACES.iter().find(|place| place.id == *id))
 }
 
@@ -118,14 +132,13 @@ fn relevance(place: &Place, query: &str) -> Option<Relevance> {
     contains_all_words.then_some(Relevance::ContainsAllWords)
 }
 
-/// Cities matching `query`, best match first; every city for an empty query.
-pub(crate) fn search(query: &str) -> Vec<&'static Place> {
+/// Cities matching `query` in this mode, best match first; every eligible city for an empty query.
+pub(crate) fn search(query: &str, mode: DataMode) -> Vec<&'static Place> {
     let query = normalize(query);
     if query.is_empty() {
-        return PLACES.iter().collect();
+        return cities(mode).collect();
     }
-    let mut ranked_matches: Vec<_> = PLACES
-        .iter()
+    let mut ranked_matches: Vec<_> = cities(mode)
         .filter_map(|place| relevance(place, &query).map(|rank| (rank, place)))
         .collect();
     // The sort is stable, so equally relevant cities keep their order in the table.

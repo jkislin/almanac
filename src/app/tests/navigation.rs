@@ -11,7 +11,7 @@ fn date(year: i32, month: u32, day: u32) -> NaiveDate {
 
 #[test]
 fn gui_searches_from_the_masthead_and_jumps_to_the_same_day() {
-    let mut ui = UiTest::new(1280.0, 810.0);
+    let mut ui = UiTest::demo(1280.0, 810.0);
     assert!(ui.find("Alnomac").is_some());
     assert!(ui.find("Explore the map").is_some());
     assert!(ui.find("LOCATION ATLAS").is_none());
@@ -42,7 +42,7 @@ fn gui_searches_from_the_masthead_and_jumps_to_the_same_day() {
 
 #[test]
 fn the_page_header_shows_the_city_beside_its_region_and_only_the_date() {
-    let mut ui = UiTest::new(1280.0, 810.0);
+    let mut ui = UiTest::demo(1280.0, 810.0);
     ui.click("Seattle");
     let city = ui.find("Seattle").unwrap();
     let region = ui.find("WASHINGTON, UNITED STATES").unwrap();
@@ -61,7 +61,7 @@ fn the_page_header_shows_the_city_beside_its_region_and_only_the_date() {
 
 #[test]
 fn a_long_region_wraps_below_its_city_in_a_narrow_window() {
-    let mut ui = UiTest::new(440.0, 560.0);
+    let mut ui = UiTest::demo(440.0, 560.0);
     ui.search_for("Washington DC");
     ui.key(Key::Enter, Modifiers::NONE);
 
@@ -74,7 +74,7 @@ fn a_long_region_wraps_below_its_city_in_a_narrow_window() {
 
 #[test]
 fn calendar_picker_and_year_arrows_keep_february_29() {
-    let mut ui = UiTest::new(1280.0, 810.0);
+    let mut ui = UiTest::demo(1280.0, 810.0);
     ui.click("Seattle");
     ui.click("Aug");
     ui.click("Feb");
@@ -94,7 +94,7 @@ fn calendar_picker_and_year_arrows_keep_february_29() {
 
     // Years without a February 29 get no marker, so clicking where 2017 would be does nothing.
     ui.click("Temperature history ↓");
-    let count = ui.selected().history().instances().len();
+    let count = ui.archive_day().history.instances().len();
     assert!(ui
         .find(&format!("February 29 · {count} archive instances"))
         .is_some());
@@ -120,7 +120,7 @@ fn calendar_picker_and_year_arrows_keep_february_29() {
 
 #[test]
 fn map_pins_open_their_city_on_the_local_day() {
-    let mut ui = UiTest::new(1280.0, 810.0);
+    let mut ui = UiTest::demo(1280.0, 810.0);
     // Auckland's pin is the easternmost in the default world view.
     let auckland = ui
         .circles(3.1)
@@ -135,7 +135,7 @@ fn map_pins_open_their_city_on_the_local_day() {
 
 #[test]
 fn clicking_the_open_citys_own_pin_keeps_the_selected_day() {
-    let mut ui = UiTest::new(1280.0, 810.0);
+    let mut ui = UiTest::demo(1280.0, 810.0);
     ui.click("Seattle");
     ui.click("10 years ago");
     let seattle_pin = ui.circles(8.6).first().expect("highlighted pin").center;
@@ -146,34 +146,34 @@ fn clicking_the_open_citys_own_pin_keeps_the_selected_day() {
 
 #[test]
 fn masthead_stays_visible_when_the_window_is_narrow() {
-    let mut ui = UiTest::new(440.0, 560.0);
+    let mut ui = UiTest::demo(440.0, 560.0);
     ui.key(Key::K, Modifiers::COMMAND);
     assert!(ui.find("New York, New York, United States").is_some());
     ui.key(Key::Enter, Modifiers::NONE);
     assert!(ui.find("Alnomac").is_some());
-    assert!(ui.find("Search a demo city…").is_some());
-    assert!(ui.find("SIMULATED DATA").is_some());
+    assert!(ui.find("Find a city…").is_some());
+    assert!(ui.find("Demo data").is_some());
     assert!(ui.find("Alnomac").unwrap().y < 57.0);
     assert!(ui.find("CALENDAR DAY").is_some());
 
     // Home and the units keep their room in the first row; the theme switch sits under them, beside
-    // the data badge.
+    // the data mode switch.
     let toggle = ui.find_button("Switch to dark mode").expect("theme switch");
     assert!(toggle.y > ui.find("Alnomac").unwrap().y + 30.0);
     assert!(toggle.x < 440.0 - 19.0);
-    assert!(ui.find("SIMULATED DATA").unwrap().x < toggle.x - 60.0);
+    assert!(ui.find("Demo data").unwrap().x < toggle.x);
     assert!(ui.find("°F").unwrap().x - ui.find("Home").unwrap().x > 75.0);
 
     ui.click("Temperature history ↓");
     assert!(ui.find("Temperature history").is_some());
     ui.click("Home");
-    assert!(ui.find("Search a demo city…").is_some());
+    assert!(ui.find("Find a city…").is_some());
     assert!(ui.app.selection.is_none());
 }
 
 #[test]
 fn home_returns_to_the_start_page_and_a_new_city_opens_today() {
-    let mut ui = UiTest::new(1280.0, 810.0);
+    let mut ui = UiTest::demo(1280.0, 810.0);
     ui.click("Seattle");
     ui.click("10 years ago");
     ui.click("°C");
@@ -182,7 +182,7 @@ fn home_returns_to_the_start_page_and_a_new_city_opens_today() {
 
     assert!(ui.app.selection.is_none());
     assert!(ui.find("Explore the map").is_some());
-    assert!(ui.find("Search a demo city…").is_some());
+    assert!(ui.find("Find a city…").is_some());
     assert!(ui.find("Saranac Lake, New York, United States").is_none());
     assert!(ui.find("Today vs average").is_none());
 

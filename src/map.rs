@@ -8,7 +8,8 @@ mod world;
 mod tests;
 
 use crate::{
-    catalog::{Place, PLACES},
+    archive::DataMode,
+    catalog::{self, Place},
     layout, theme,
 };
 use eframe::egui::{Frame, Margin, Ui};
@@ -45,15 +46,16 @@ impl Atlas {
         ui: &mut Ui,
         selected: Option<&Place>,
         map_height: f32,
+        mode: DataMode,
     ) -> Option<&'static Place> {
         // Inset the untitled city map so it clears the card's rounded corners.
         let frame = theme::card(ui).inner_margin(if selected.is_some() { 6 } else { 0 });
         layout::full_width_frame(ui, frame, |ui| {
             if selected.is_none() {
                 let header = Frame::new().inner_margin(Margin::symmetric(15, 9));
-                layout::full_width_frame(ui, header, home_header);
+                layout::full_width_frame(ui, header, |ui| home_header(ui, mode));
             }
-            let picked = self.view.show(ui, &self.world, map_height, selected);
+            let picked = self.view.show(ui, &self.world, map_height, selected, mode);
             let margin = if selected.is_some() {
                 Margin::symmetric(7, 5)
             } else {
@@ -68,8 +70,9 @@ impl Atlas {
     }
 }
 
-fn home_header(ui: &mut Ui) {
+fn home_header(ui: &mut Ui, mode: DataMode) {
     let colors = theme::colors(ui);
+    let count = catalog::cities(mode).count();
     ui.horizontal(|ui| {
         ui.label(theme::text(
             "Explore the map",
@@ -79,7 +82,7 @@ fn home_header(ui: &mut Ui) {
         layout::right_to_left(ui, |ui| {
             theme::badge(
                 ui,
-                theme::kicker(format!("{} DEMO CITIES", PLACES.len()), colors.green),
+                theme::kicker(format!("{count} CITIES"), colors.green),
                 colors.mint,
             );
         });

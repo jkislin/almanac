@@ -5,7 +5,8 @@ use super::{
     world::WorldMap,
 };
 use crate::{
-    catalog::{Place, PLACES},
+    archive::DataMode,
+    catalog::{self, Place},
     icons::Icon,
     theme::{self, Palette, FOREST, ON_FOREST},
 };
@@ -101,6 +102,7 @@ impl MapView {
         world: &WorldMap,
         height: f32,
         selected: Option<&Place>,
+        mode: DataMode,
     ) -> Option<&'static Place> {
         let (rect, response) =
             ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click_and_drag());
@@ -122,11 +124,11 @@ impl MapView {
             response
                 .interact_pointer_pos()
                 .or(pointer)
-                .and_then(|at| nearest_pin(transform, at))
+                .and_then(|at| nearest_pin(transform, at, mode))
         } else {
             None
         };
-        paint_pins(&painter, transform, colors, selected, hovered);
+        paint_pins(&painter, transform, colors, selected, hovered, mode);
         paint_compass(&painter, rect, colors);
         set_cursor(ui.ctx(), &response, hovered.is_some());
         self.zoom_buttons(ui, &painter, response.id, rect);
@@ -190,9 +192,8 @@ fn pin_position(transform: Transform, place: &Place) -> Pos2 {
 }
 
 /// The closest visible pin within the pointer's hit radius.
-fn nearest_pin(transform: Transform, pointer: Pos2) -> Option<&'static Place> {
-    PLACES
-        .iter()
+fn nearest_pin(transform: Transform, pointer: Pos2, mode: DataMode) -> Option<&'static Place> {
+    catalog::cities(mode)
         .filter_map(|place| {
             let pin = pin_position(transform, place);
             let distance = pin.distance(pointer);
@@ -209,8 +210,9 @@ fn paint_pins(
     colors: &Palette,
     selected: Option<&Place>,
     hovered: Option<&Place>,
+    mode: DataMode,
 ) {
-    for place in PLACES {
+    for place in catalog::cities(mode) {
         let at = pin_position(t, place);
         if t.rect.contains(at) {
             painter.circle(at, 3.1, colors.green, Stroke::new(0.9, colors.card));

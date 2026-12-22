@@ -1,6 +1,7 @@
 //! The city search box: a text field with a dropdown of matching cities.
 
 use crate::{
+    archive::DataMode,
     catalog::{self, Place},
     icons::Icon,
     theme,
@@ -68,7 +69,13 @@ impl PlaceSearch {
     }
 
     /// Shows the box. `focus` moves the keyboard focus into it. Returns the city the user chose.
-    pub(crate) fn show(&mut self, ui: &mut Ui, size: Vec2, focus: bool) -> Option<&'static Place> {
+    pub(crate) fn show(
+        &mut self,
+        ui: &mut Ui,
+        size: Vec2,
+        mode: DataMode,
+        focus: bool,
+    ) -> Option<&'static Place> {
         let id = field_id();
         let popup_id = id.with("results");
         let colors = theme::colors(ui);
@@ -115,7 +122,7 @@ impl PlaceSearch {
             return None;
         }
 
-        let matches = catalog::search(&self.query);
+        let matches = catalog::search(&self.query, mode);
         self.highlighted = self
             .highlighted
             .saturating_add_signed(keys.move_highlight)
@@ -126,7 +133,7 @@ impl PlaceSearch {
             }
         }
         let anchor = field.response.with_new_rect(rect);
-        self.show_results(ui, &anchor, &matches, keys.move_highlight != 0)
+        self.show_results(ui, &anchor, &matches, mode, keys.move_highlight != 0)
     }
 
     /// The magnifier, the text edit and the clear button, drawn inside `rect`.
@@ -155,11 +162,7 @@ impl PlaceSearch {
                 .frame(false)
                 .margin(Margin::ZERO)
                 .font(theme::sans(14.0))
-                .hint_text(theme::text(
-                    "Search a demo city…",
-                    theme::sans(14.0),
-                    colors.muted,
-                ))
+                .hint_text(theme::text("Find a city…", theme::sans(14.0), colors.muted))
                 .desired_width(input_rect.width())
                 .min_size(input_rect.size())
                 .vertical_align(Align::Center)
@@ -190,6 +193,7 @@ impl PlaceSearch {
         ui: &mut Ui,
         anchor: &Response,
         matches: &[&'static Place],
+        mode: DataMode,
         scroll_to_highlight: bool,
     ) -> Option<&'static Place> {
         let screen = ui.ctx().screen_rect();
@@ -212,19 +216,22 @@ impl PlaceSearch {
                 let colors = theme::colors(ui);
                 if matches.is_empty() {
                     ui.label(theme::text(
-                        "No demo city matches that search.",
+                        "No city matches that search.",
                         theme::strong(13.0),
                         colors.ink,
                     ));
                     ui.label(theme::text(
-                        "Try a city, region, or country.",
+                        match mode {
+                            DataMode::Real => "Choose Demo data to search the full city list.",
+                            DataMode::Demo => "Try a city, region, or country.",
+                        },
                         theme::sans(12.0),
                         colors.muted,
                     ));
                     return None;
                 }
                 let heading = if self.query.trim().is_empty() {
-                    "DEMO LOCATIONS"
+                    "LOCATIONS"
                 } else {
                     "MATCHING LOCATIONS"
                 };

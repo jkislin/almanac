@@ -6,7 +6,7 @@ fn date(year: i32, month: u32, day: u32) -> NaiveDate {
 }
 
 fn place(name: &str) -> &'static Place {
-    catalog::search(name)[0]
+    catalog::search(name, DataMode::Demo)[0]
 }
 
 #[test]

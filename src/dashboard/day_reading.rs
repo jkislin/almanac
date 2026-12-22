@@ -6,7 +6,7 @@ use self::range_track::RangeScale;
 use crate::{
     archive::{Instance, TemperatureBaseline, Units, Weather, BASELINE_YEARS},
     layout,
-    selection::Selection,
+    selection::ArchiveDay,
     theme::{self, FOREST, ON_FOREST, ON_FOREST_MUTED},
 };
 use eframe::egui::{
@@ -26,7 +26,7 @@ const COOLER: Color32 = Color32::from_rgb(186, 222, 242);
 const BLURB_BACKGROUND: Color32 = Color32::from_rgb(53, 82, 68);
 const GOLD: Color32 = Color32::from_rgb(246, 199, 127);
 
-pub(super) fn show(ui: &mut Ui, selection: &Selection, units: Units) {
+pub(super) fn show(ui: &mut Ui, selection: &ArchiveDay<'_>, units: Units) {
     let compact = ui.available_width() < COMPACT_BELOW_WIDTH;
     let side_padding = if compact { 14 } else { 19 };
     let frame = Frame::new()
@@ -42,7 +42,7 @@ pub(super) fn show(ui: &mut Ui, selection: &Selection, units: Units) {
     });
 }
 
-fn header(ui: &mut Ui, selection: &Selection, compact: bool) {
+fn header(ui: &mut Ui, selection: &ArchiveDay<'_>, compact: bool) {
     let (first_year, last_year) = (BASELINE_YEARS.start(), BASELINE_YEARS.end());
     ui.horizontal(|ui| {
         ui.label(theme::text(
@@ -54,7 +54,7 @@ fn header(ui: &mut Ui, selection: &Selection, compact: bool) {
             theme::display(if compact { 25.0 } else { 30.0 }),
             ON_FOREST,
         ));
-        let baseline = selection.history().baseline;
+        let baseline = selection.history.baseline;
         if let Some(baseline) = baseline.filter(|_| ui.available_width() >= BASELINE_NOTE_MIN_WIDTH)
         {
             layout::right_to_left(ui, |ui| {
@@ -87,10 +87,10 @@ fn departure_blurb(ui: &mut Ui, difference: f64, units: Units) {
     );
 }
 
-fn temperature_rows(ui: &mut Ui, selection: &Selection, units: Units) {
-    let history = selection.history();
+fn temperature_rows(ui: &mut Ui, selection: &ArchiveDay<'_>, units: Units) {
+    let history = selection.history;
     let records = &history.records;
-    let selected = selection.instance().weather;
+    let selected = selection.instance.weather;
     let baseline = history.baseline;
     let inline = ui.available_width() >= INLINE_RANGE_MIN_WIDTH;
     let highs = TemperatureRange {

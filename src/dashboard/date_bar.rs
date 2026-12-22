@@ -5,7 +5,7 @@ use crate::{
     archive::{max_days_in_month, CalendarDay},
     icons::Icon,
     layout,
-    selection::Selection,
+    selection::ArchiveDay,
     theme,
 };
 use chrono::{Datelike, NaiveDate};
@@ -49,7 +49,7 @@ pub(super) enum Choice {
     ShowHistory,
 }
 
-pub(super) fn show(ui: &mut Ui, selection: &Selection) -> Option<Choice> {
+pub(super) fn show(ui: &mut Ui, selection: &ArchiveDay<'_>) -> Option<Choice> {
     let single_row = ui.available_width() >= SINGLE_ROW_MIN_WIDTH;
     let frame = theme::card(ui).inner_margin(Margin::symmetric(13, 7));
     layout::full_width_frame(ui, frame, |ui| {
@@ -71,8 +71,8 @@ pub(super) fn show(ui: &mut Ui, selection: &Selection) -> Option<Choice> {
     .inner
 }
 
-fn controls(ui: &mut Ui, selection: &Selection, single_row: bool) -> Option<Choice> {
-    let day = calendar_day_row(ui, selection.date(), selection.today());
+fn controls(ui: &mut Ui, selection: &ArchiveDay<'_>, single_row: bool) -> Option<Choice> {
+    let day = calendar_day_row(ui, selection.date(), selection.today);
     let year = year_row(ui, selection);
     if single_row {
         ui.add_space(8.0);
@@ -132,9 +132,9 @@ fn calendar_day_row(ui: &mut Ui, date: NaiveDate, today: NaiveDate) -> Option<Na
 }
 
 /// The ‹ and › buttons around a drop-down of every year that has an instance.
-fn year_row(ui: &mut Ui, selection: &Selection) -> Option<NaiveDate> {
-    let history = selection.history();
-    let year = selection.instance().year();
+fn year_row(ui: &mut Ui, selection: &ArchiveDay<'_>) -> Option<NaiveDate> {
+    let history = selection.history;
+    let year = selection.instance.year();
     let colors = theme::colors(ui);
     ui.horizontal(|ui| {
         ui.label(theme::kicker("YEAR", colors.muted));
@@ -184,8 +184,8 @@ fn date_button(
 }
 
 /// "Today", "Last year" and "10 years ago".
-fn shortcuts(ui: &mut Ui, selection: &Selection) -> Option<NaiveDate> {
-    let today = selection.today();
+fn shortcuts(ui: &mut Ui, selection: &ArchiveDay<'_>) -> Option<NaiveDate> {
+    let today = selection.today;
     ui.horizontal(|ui| {
         let to_today = theme::chip(ui, "Today", selection.is_today())
             .on_hover_text("Return to the current day in this city")
@@ -201,13 +201,13 @@ fn shortcuts(ui: &mut Ui, selection: &Selection) -> Option<NaiveDate> {
 /// Opens the same calendar day `years_back` years before the current local year.
 fn years_back_shortcut(
     ui: &mut Ui,
-    selection: &Selection,
+    selection: &ArchiveDay<'_>,
     label: &str,
     years_back: i32,
 ) -> Option<NaiveDate> {
-    let target_year = selection.today().year() - years_back;
+    let target_year = selection.today.year() - years_back;
     let target = selection
-        .history()
+        .history
         .in_year(target_year)
         .map(|instance| instance.date);
     let hint = match target {

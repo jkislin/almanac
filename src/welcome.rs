@@ -2,6 +2,7 @@
 
 use crate::{
     app::Action,
+    archive::DataMode,
     catalog::{self, Place},
     icons::Icon,
     layout,
@@ -10,7 +11,7 @@ use crate::{
     theme::{self, FOREST, ON_FOREST, ON_FOREST_MUTED},
     APP_NAME,
 };
-use eframe::egui::{vec2, Color32, Frame, Margin, Sense, Ui};
+use eframe::egui::{vec2, Frame, Margin, Sense, Ui};
 
 /// From this width the intro card and the map sit side by side; narrower, they stack.
 const SIDE_BY_SIDE_MIN_WIDTH: f32 = 890.0;
@@ -18,7 +19,6 @@ const SIDE_BY_SIDE_MIN_WIDTH: f32 = 890.0;
 const FEATURE_ROW_MIN_WIDTH: f32 = 700.0;
 /// Side by side, the intro card stretches to about the height of the map card.
 const INTRO_HEIGHT_BESIDE_MAP: f32 = 457.0;
-const SUN: Color32 = Color32::from_rgb(237, 195, 130);
 
 /// A short description of one feature, drawn below the intro and map.
 struct Feature {
@@ -53,18 +53,19 @@ pub(crate) fn show(
     ui: &mut Ui,
     search: &mut PlaceSearch,
     atlas: &mut Atlas,
+    mode: DataMode,
     focus_search: bool,
 ) -> Option<Action> {
     let place = if ui.available_width() >= SIDE_BY_SIDE_MIN_WIDTH {
         layout::columns(ui, &[0.465, 0.535], 16.0, |columns| {
-            let from_search = intro_card(&mut columns[0], search, focus_search, true);
-            let from_map = atlas.card(&mut columns[1], None, 316.0);
+            let from_search = intro_card(&mut columns[0], search, mode, focus_search, true);
+            let from_map = atlas.card(&mut columns[1], None, 316.0, mode);
             from_search.or(from_map)
         })
     } else {
-        let from_search = intro_card(ui, search, focus_search, false);
+        let from_search = intro_card(ui, search, mode, focus_search, false);
         ui.add_space(12.0);
-        let from_map = atlas.card(ui, None, 245.0);
+        let from_map = atlas.card(ui, None, 245.0, mode);
         from_search.or(from_map)
     };
 
@@ -78,7 +79,7 @@ pub(crate) fn show(
     feature_cards(ui);
     ui.add_space(10.0);
     ui.label(theme::text(
-        "Prototype only. All weather readings, averages, and records are simulated.",
+        "Demo readings, averages, and records are simulated.",
         theme::sans(11.5),
         colors.muted,
     ));
@@ -89,6 +90,7 @@ pub(crate) fn show(
 fn intro_card(
     ui: &mut Ui,
     search: &mut PlaceSearch,
+    mode: DataMode,
     focus_search: bool,
     beside_map: bool,
 ) -> Option<&'static Place> {
@@ -102,11 +104,6 @@ fn intro_card(
         if beside_map {
             ui.set_min_height(INTRO_HEIGHT_BESIDE_MAP - frame.total_margin().sum().y);
         }
-        ui.horizontal(|ui| {
-            let (dot, _) = ui.allocate_exact_size(vec2(10.0, 15.0), Sense::hover());
-            ui.painter().circle_filled(dot.center(), 3.1, SUN);
-            ui.label(theme::kicker("THE DAILY WEATHER ARCHIVE", ON_FOREST_MUTED));
-        });
         ui.add_space(10.0);
         ui.label(theme::text(
             "Is this weather\nnormal?",
@@ -123,11 +120,11 @@ fn intro_card(
         ui.add_space(18.0);
         ui.label(theme::kicker("START WITH A LOCATION", ON_FOREST));
         let search_size = vec2(ui.available_width(), 47.0);
-        let mut choice = search.show(ui, search_size, focus_search);
+        let mut choice = search.show(ui, search_size, mode, focus_search);
         ui.add_space(7.0);
         ui.horizontal_wrapped(|ui| {
             ui.label(theme::text("Try", theme::strong(12.0), ON_FOREST_MUTED));
-            for place in catalog::featured() {
+            for place in catalog::featured(mode) {
                 if theme::chip(ui, place.city, false).clicked() {
                     choice = Some(place);
                 }

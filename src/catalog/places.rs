@@ -1,4 +1,4 @@
-//! The offline demo cities, in search-list order. Climate inputs are illustrative.
+//! The built-in cities, in search-list order. Demo climate inputs are illustrative.
 //!
 //! The generator assumes a midsummer temperature peak. Cities whose warm season
 //! falls at another time, like Dakar and Addis Ababa, use a small seasonal swing.
@@ -140,6 +140,22 @@ pub(crate) static PLACES: &[Place] = &[
             seasonal_swing_c: 5.5,
             daily_range_c: 9.0,
             wet_day_chance: 0.13,
+        },
+    },
+    Place {
+        id: "san",
+        city: "San Diego",
+        region: Some("California"),
+        country: "United States",
+        aliases: &["CA", "USA"],
+        latitude: 32.72,
+        longitude: -117.16,
+        time_zone: America::Los_Angeles,
+        climate: Climate {
+            mean_high_c: 22.0,
+            seasonal_swing_c: 3.5,
+            daily_range_c: 7.0,
+            wet_day_chance: 0.12,
         },
     },
     Place {

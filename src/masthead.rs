@@ -1,33 +1,32 @@
-//! The bar across the top of every page: brand, Home, city search, data notice, unit toggle and
+//! The bar across the top of every page: brand, Home, city search, data mode, unit toggle and
 //! light/dark switch.
 
 use crate::{
     app::Action,
-    archive::Units,
+    archive::{DataMode, Units},
     icons::{self, Icon},
     layout::{self, PAGE_SIDE_MARGIN},
     search::PlaceSearch,
     theme, APP_NAME,
 };
 use eframe::egui::{
-    vec2, Button, Context, Frame, Margin, Sense, Theme, TopBottomPanel, Ui, WidgetInfo, WidgetType,
+    pos2, vec2, Button, Context, Frame, Margin, Sense, Theme, TopBottomPanel, Ui, WidgetInfo,
+    WidgetType,
 };
 
 /// Below this window width the search field moves to its own row under the brand.
-const WIDE_MIN_WIDTH: f32 = 720.0;
+const WIDE_MIN_WIDTH: f32 = 760.0;
 const HEIGHT: f32 = 54.0;
 const HEIGHT_WITH_SEARCH_ROW: f32 = 98.0;
 const SEARCH_HEIGHT: f32 = 36.0;
 const SEARCH_MAX_WIDTH: f32 = 340.0;
-/// Room the data badge and the theme switch take beside the search field when the field has its
-/// own row.
-const BADGE_AND_SWITCH_ROOM: f32 = 179.0;
 
 /// Shows the bar. City controls (Home, search and units) only appear with a city open.
 pub(crate) fn show(
     ctx: &Context,
     search: &mut PlaceSearch,
     city_units: Option<Units>,
+    data_mode: DataMode,
     focus_search: bool,
 ) -> Option<Action> {
     let search_below = city_units.is_some() && ctx.screen_rect().width() < WIDE_MIN_WIDTH;
@@ -48,10 +47,17 @@ pub(crate) fn show(
         )
         .show(ctx, |ui| {
             layout::centered_page(ui, |ui| {
-                let action = main_row(ui, city_units, search, search_below, focus_search);
+                let action = main_row(
+                    ui,
+                    city_units,
+                    data_mode,
+                    search,
+                    search_below,
+                    focus_search,
+                );
                 if search_below {
                     ui.add_space(4.0);
-                    search_row(ui, search, focus_search).or(action)
+                    search_row(ui, search, data_mode, focus_search).or(action)
                 } else {
                     action
                 }
@@ -63,6 +69,7 @@ pub(crate) fn show(
 fn main_row(
     ui: &mut Ui,
     city_units: Option<Units>,
+    data_mode: DataMode,
     search: &mut PlaceSearch,
     search_below: bool,
     focus_search: bool,
@@ -78,17 +85,20 @@ fn main_row(
         let controls = layout::right_to_left(ui, |ui| {
             let appearance = if search_below { None } else { theme_toggle(ui) };
             let units = city_units.and_then(|units| unit_toggle(ui, units));
-            if !search_below {
-                demo_badge(ui);
-            }
+            let mode = if search_below {
+                None
+            } else {
+                data_mode_toggle(ui, data_mode)
+            };
             let place = if city_units.is_some() && !search_below {
                 let width = ui.available_width().min(SEARCH_MAX_WIDTH);
-                search.show(ui, vec2(width, SEARCH_HEIGHT), focus_search)
+                search.show(ui, vec2(width, SEARCH_HEIGHT), data_mode, focus_search)
             } else {
                 None
             };
             place
                 .map(Action::OpenPlace)
+                .or(mode)
                 .or(units.map(Action::SetUnits))
                 .or(appearance.map(Action::SetTheme))
         });
@@ -98,16 +108,24 @@ fn main_row(
 }
 
 /// The narrow-window row. Home and the units stay above it.
-fn search_row(ui: &mut Ui, search: &mut PlaceSearch, focus_search: bool) -> Option<Action> {
+fn search_row(
+    ui: &mut Ui,
+    search: &mut PlaceSearch,
+    data_mode: DataMode,
+    focus_search: bool,
+) -> Option<Action> {
     ui.horizontal(|ui| {
-        let width = ui.available_width() - BADGE_AND_SWITCH_ROOM;
-        let place = search.show(ui, vec2(width, SEARCH_HEIGHT), focus_search);
-        let appearance = layout::right_to_left(ui, |ui| {
-            let next_theme = theme_toggle(ui);
-            demo_badge(ui);
-            next_theme.map(Action::SetTheme)
-        });
-        appearance.or(place.map(Action::OpenPlace))
+        ui.spacing_mut().item_spacing.x = 10.0;
+        layout::right_to_left(ui, |ui| {
+            let appearance = theme_toggle(ui).map(Action::SetTheme);
+            let mode = data_mode_toggle(ui, data_mode);
+            let width = ui.available_width();
+            search
+                .show(ui, vec2(width, SEARCH_HEIGHT), data_mode, focus_search)
+                .map(Action::OpenPlace)
+                .or(mode)
+                .or(appearance)
+        })
     })
     .inner
 }
@@ -157,11 +175,62 @@ fn theme_toggle(ui: &mut Ui) -> Option<Theme> {
     response.on_hover_text(label).clicked().then_some(target)
 }
 
-fn demo_badge(ui: &mut Ui) {
+/// A session-wide choice. The reading panels never silently fall back to demo weather.
+fn data_mode_toggle(ui: &mut Ui, current: DataMode) -> Option<Action> {
+    let demo = current == DataMode::Demo;
+    let demo_button =
+        theme::chip(ui, "Demo data", demo).on_hover_text("Use simulated weather data");
+    demo_button
+        .widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, demo, "Demo data"));
+    let real_clicked = real_data_button(ui, !demo);
+    if demo && real_clicked {
+        Some(Action::SetDataMode(DataMode::Real))
+    } else if !demo && demo_button.clicked() {
+        Some(Action::SetDataMode(DataMode::Demo))
+    } else {
+        None
+    }
+}
+
+fn real_data_button(ui: &mut Ui, selected: bool) -> bool {
+    const HELP: &str = "NOAA and NWS data aren’t connected yet. Choose Demo data for simulated weather and the full city list.";
+
     let colors = theme::colors(ui);
-    theme::badge(
-        ui,
-        theme::kicker("SIMULATED DATA", colors.green),
-        colors.mint,
+    let title_color = if selected { colors.green } else { colors.ink };
+    let painter = ui.painter();
+    let title = painter.layout_no_wrap("Real data".to_owned(), theme::strong(12.0), title_color);
+    let status = painter.layout_no_wrap("Unavailable".to_owned(), theme::sans(10.0), colors.hot);
+
+    // Fit the status inside the existing button, so neither the masthead nor its neighbors shift.
+    let width = title.size().x.max(status.size().x) + 2.0 * ui.spacing().button_padding.x;
+    let response = ui.add(
+        Button::new("")
+            .min_size(vec2(width, ui.spacing().interact_size.y))
+            .selected(selected)
+            .corner_radius(7),
     );
+    response.widget_info(|| {
+        let label = if selected {
+            "Real data unavailable"
+        } else {
+            "Real data"
+        };
+        WidgetInfo::selected(WidgetType::SelectableLabel, true, selected, label)
+    });
+
+    let painter = ui.painter();
+    let center = response.rect.center();
+    let title_height = title.size().y;
+    let status_height = if selected { status.size().y } else { 0.0 };
+    let top = center.y - (title_height + status_height) / 2.0;
+    let text_left = |width| center.x - width / 2.0;
+    painter.galley(pos2(text_left(title.size().x), top), title, title_color);
+    if selected {
+        painter.galley(
+            pos2(text_left(status.size().x), top + title_height),
+            status,
+            colors.hot,
+        );
+    }
+    response.on_hover_text(HELP).clicked()
 }

@@ -1,8 +1,8 @@
 //! Application state and frame loop. Screens describe what the user clicked with an [`Action`].
 
 use crate::{
-    archive::Units,
-    catalog::Place,
+    archive::{DataMode, Units},
+    catalog::{self, Place},
     dashboard,
     layout::{self, PAGE_SIDE_MARGIN},
     map::Atlas,
@@ -24,6 +24,7 @@ pub(crate) enum Action {
     /// Open a city on its current local day.
     OpenPlace(&'static Place),
     OpenDate(NaiveDate),
+    SetDataMode(DataMode),
     SetUnits(Units),
     SetTheme(Theme),
     ScrollToTop,
@@ -35,6 +36,7 @@ pub struct Alnomac {
     search: PlaceSearch,
     /// The city being viewed; `None` on the start page.
     selection: Option<Selection>,
+    data_mode: DataMode,
     units: Units,
     /// Set when the next frame should start with the page scrolled to the top.
     scroll_to_top: bool,
@@ -52,6 +54,7 @@ impl Alnomac {
             atlas: Atlas::new(),
             search: PlaceSearch::default(),
             selection: None,
+            data_mode: DataMode::default(),
             units: Units::default(),
             scroll_to_top: false,
         }
@@ -60,14 +63,20 @@ impl Alnomac {
     /// Runs one frame. The clock is passed in so tests can control it.
     fn show(&mut self, ctx: &Context, now: DateTime<Utc>) {
         if let Some(selection) = &mut self.selection {
-            selection.refresh_today(now);
-            // Keep Today's instance current even if the window is left idle.
+            selection.refresh_today(now, self.data_mode);
+            // Keep the city's local date current even if the window is left idle.
             ctx.request_repaint_after(Duration::from_secs(30));
         }
         let focus_search = ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::K));
 
         let city_units = self.selection.as_ref().map(|_| self.units);
-        if let Some(action) = masthead::show(ctx, &mut self.search, city_units, focus_search) {
+        if let Some(action) = masthead::show(
+            ctx,
+            &mut self.search,
+            city_units,
+            self.data_mode,
+            focus_search,
+        ) {
             self.apply(action, now, ctx);
         }
         if let Some(action) = self.show_page(ctx, focus_search) {
@@ -110,8 +119,16 @@ impl Alnomac {
 
     fn page_contents(&mut self, ui: &mut Ui, focus_search: bool) -> Option<Action> {
         match &self.selection {
-            Some(selection) => dashboard::show(ui, selection, self.units, &mut self.atlas),
-            None => welcome::show(ui, &mut self.search, &mut self.atlas, focus_search),
+            Some(selection) => {
+                dashboard::show(ui, selection, self.units, &mut self.atlas, self.data_mode)
+            }
+            None => welcome::show(
+                ui,
+                &mut self.search,
+                &mut self.atlas,
+                self.data_mode,
+                focus_search,
+            ),
         }
     }
 
@@ -120,20 +137,40 @@ impl Alnomac {
         match action {
             Action::GoHome => self.change_page(None, ctx),
             Action::OpenPlace(place) => {
-                if let Some(selection) = Selection::open(place, now) {
-                    self.change_page(Some(selection), ctx);
+                if catalog::includes(self.data_mode, place) {
+                    self.change_page(Some(Selection::open(place, now, self.data_mode)), ctx);
                 }
             }
             Action::OpenDate(date) => {
                 if let Some(selection) = &mut self.selection {
-                    selection.set_date(date);
+                    selection.set_date(date, self.data_mode);
                 }
+            }
+            Action::SetDataMode(mode) => {
+                self.set_data_mode(mode, ctx);
             }
             Action::SetUnits(units) => self.units = units,
             Action::SetTheme(theme) => theme::set_window_theme(ctx, theme),
             Action::ScrollToTop => self.scroll_to_top = true,
         }
         ctx.request_repaint();
+    }
+
+    fn set_data_mode(&mut self, mode: DataMode, ctx: &Context) {
+        self.data_mode = mode;
+        if self
+            .selection
+            .as_ref()
+            .is_some_and(|selection| !catalog::includes(mode, selection.place()))
+        {
+            // Return to the city picker if this city isn't in the new mode's catalog.
+            self.change_page(None, ctx);
+        } else {
+            if let Some(selection) = &mut self.selection {
+                selection.update_history(mode);
+            }
+            self.scroll_to_top = true;
+        }
     }
 
     fn change_page(&mut self, selection: Option<Selection>, ctx: &Context) {

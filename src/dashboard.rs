@@ -6,11 +6,11 @@ mod temperature_chart;
 
 use crate::{
     app::Action,
-    archive::{Units, BASELINE_YEARS, FIRST_YEAR},
+    archive::{DataMode, Units, BASELINE_YEARS, FIRST_YEAR},
     catalog::Place,
     layout,
     map::Atlas,
-    selection::Selection,
+    selection::{ArchiveDay, Selection},
     theme,
 };
 use chrono::NaiveDate;
@@ -32,16 +32,29 @@ pub(crate) fn show(
     selection: &Selection,
     units: Units,
     atlas: &mut Atlas,
+    mode: DataMode,
 ) -> Option<Action> {
+    let place = selection.place();
+    let open_city = |picked: Option<&'static Place>| {
+        // Clicking the pin of the city already open does nothing.
+        picked
+            .filter(|other| other.id != place.id)
+            .map(Action::OpenPlace)
+    };
     title(ui, selection);
     ui.add_space(4.0);
-    let date_control = date_bar::show(ui, selection);
+
+    let Some(day) = selection.archive_day() else {
+        // The map and city remain useful even when there are no readings to chart.
+        return open_city(atlas.card(ui, Some(place), STACKED_MAP_HEIGHT, mode));
+    };
+    let date_control = date_bar::show(ui, &day);
     ui.add_space(10.0);
-    let map_pick = day_and_map(ui, selection, units, atlas);
+    let map_pick = day_and_map(ui, place, &day, units, atlas, mode);
 
     ui.add_space(14.0);
     let jump_to_chart = matches!(date_control, Some(date_bar::Choice::ShowHistory));
-    let chart_action = temperature_chart::show(ui, selection, units, jump_to_chart);
+    let chart_action = temperature_chart::show(ui, &day, units, jump_to_chart);
 
     let date_pick = match date_control {
         Some(date_bar::Choice::OpenDate(date)) => Some(date),
@@ -50,30 +63,27 @@ pub(crate) fn show(
     date_pick
         .map(Action::OpenDate)
         .or(chart_action)
-        .or_else(|| {
-            // Clicking the pin of the city already open does nothing.
-            map_pick
-                .filter(|other| other.id != selection.place().id)
-                .map(Action::OpenPlace)
-        })
+        .or_else(|| open_city(map_pick))
 }
 
 /// The selected day's reading and map, side by side or stacked on narrow screens.
 fn day_and_map(
     ui: &mut Ui,
-    selection: &Selection,
+    place: &Place,
+    day: &ArchiveDay<'_>,
     units: Units,
     atlas: &mut Atlas,
+    mode: DataMode,
 ) -> Option<&'static Place> {
     if ui.available_width() >= TWO_COLUMNS_MIN_WIDTH {
         layout::columns(ui, &[0.623, 0.377], 14.0, |columns| {
-            day_reading::show(&mut columns[0], selection, units);
-            location_panel(&mut columns[1], atlas, selection.place(), SIDE_MAP_HEIGHT)
+            day_reading::show(&mut columns[0], day, units);
+            location_panel(&mut columns[1], atlas, place, SIDE_MAP_HEIGHT, mode)
         })
     } else {
-        day_reading::show(ui, selection, units);
+        day_reading::show(ui, day, units);
         ui.add_space(12.0);
-        location_panel(ui, atlas, selection.place(), STACKED_MAP_HEIGHT)
+        location_panel(ui, atlas, place, STACKED_MAP_HEIGHT, mode)
     }
 }
 
@@ -82,8 +92,9 @@ fn location_panel(
     atlas: &mut Atlas,
     place: &Place,
     map_height: f32,
+    mode: DataMode,
 ) -> Option<&'static Place> {
-    let picked = atlas.card(ui, Some(place), map_height);
+    let picked = atlas.card(ui, Some(place), map_height, mode);
     ui.add_space(9.0);
     method_note(ui);
     picked

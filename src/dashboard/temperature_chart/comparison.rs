@@ -7,7 +7,7 @@ use crate::{
     archive::{Instance, Units, Weather},
     dashboard::open_date_hint,
     layout,
-    selection::Selection,
+    selection::ArchiveDay,
     theme::{self, Palette},
 };
 use chrono::NaiveDate;
@@ -63,14 +63,14 @@ impl TableLayout {
     }
 }
 
-pub(super) fn show(ui: &mut Ui, selection: &Selection, units: Units) -> Option<NaiveDate> {
+pub(super) fn show(ui: &mut Ui, selection: &ArchiveDay<'_>, units: Units) -> Option<NaiveDate> {
     let colors = theme::colors(ui);
     let table = if ui.available_width() < COMPACT_BELOW_WIDTH {
         TableLayout::COMPACT
     } else {
         TableLayout::WIDE
     };
-    let years = comparison_years(selection.instance().year(), selection.history().years());
+    let years = comparison_years(selection.instance.year(), selection.history.years());
     theme::card(ui)
         .inner_margin(Margin::symmetric(table.side_margin, 10))
         .show(ui, |ui| {
@@ -102,7 +102,7 @@ fn comparison_years(selected_year: i32, archive_years: RangeInclusive<i32>) -> R
     start..=start + span
 }
 
-fn title(ui: &mut Ui, selection: &Selection, show_day_tag: bool) {
+fn title(ui: &mut Ui, selection: &ArchiveDay<'_>, show_day_tag: bool) {
     let colors = theme::colors(ui);
     let day = selection.calendar_day();
     ui.horizontal_wrapped(|ui| {
@@ -123,14 +123,14 @@ fn title(ui: &mut Ui, selection: &Selection, show_day_tag: bool) {
 fn row(
     ui: &mut Ui,
     table: &TableLayout,
-    selection: &Selection,
+    selection: &ArchiveDay<'_>,
     units: Units,
     year: i32,
 ) -> Option<NaiveDate> {
     let colors = theme::colors(ui);
-    let history = selection.history();
+    let history = selection.history;
     let instance = history.in_year(year);
-    let offset = year - selection.instance().year();
+    let offset = year - selection.instance.year();
     let note = table.show_notes.then(|| year_note(offset));
     table.row(ui, |columns| {
         let opened = year_cell(&mut columns[0], year, instance, offset == 0, note);

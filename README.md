@@ -41,13 +41,15 @@ cargo run --locked
 
 The GUI uses [egui/eframe](https://github.com/emilk/egui) and needs a graphical desktop. For tests, use `cargo test --locked`.
 
-![Alnomac’s full New York location view in dark mode, including the day comparison, map, temperature history, and year table](docs/dashboard.png)
+Alnomac starts in **Real data** mode with five pilot cities: New York, Seattle, San Diego, Chicago, and Miami. NOAA and NWS aren't connected yet, so choose **Demo data** in the top bar for the full city list and the simulated archive shown below. The switch is available on Home and every city page.
+
+![Alnomac’s full New York location view in dark mode with simulated data, including the day comparison, map, temperature history, and year table](docs/dashboard.png)
 
 ## Explore the data
 
 ### Data
 
-The current data start in 1980. I may add more years later. 
+The demo archive starts in 1980. I may add more years later.
 - The averages and standard deviations use the available instances for the same calendar day in 1991–2020. 
 - __Note:__ A single day’s difference from average doesn’t establish a climate trend or identify its cause.
 
@@ -77,7 +79,7 @@ This is one Cargo package.
 | --- | --- |
 | Cities, coordinates, aliases, and demo climate inputs | `src/catalog/places.rs`. Entries have named fields; keep their IDs stable because IDs seed the simulated weather. `src/catalog.rs` ranks search matches. |
 | Weather, records, or dates | `src/archive.rs` builds a history of same-calendar-day instances, records, and a baseline average. `src/archive/` contains the calendar, unit conversion, and simulated weather generator. |
-| What the app is showing | `src/app.rs` runs each frame and applies page and settings changes. `src/selection.rs` keeps the city, its local date, and its selected instance together. |
+| What the app is showing | `src/app.rs` runs each frame and applies page and settings changes. `src/selection.rs` tracks the city and date even when no instance is available. |
 | The start page, top bar, or city search | `src/welcome.rs`, `src/masthead.rs`, and `src/search.rs`. |
 | The order or content of the city page | `src/dashboard.rs` assembles the panels in `src/dashboard/`. The chart's scales and labels are in `src/dashboard/temperature_chart/axes.rs`. |
 | The offline world map | `src/map.rs` builds the map card. `src/map/` handles the basemap, coordinates, and pan, zoom, and pins. |

@@ -14,6 +14,14 @@ use crate::catalog::Place;
 use chrono::{Datelike, NaiveDate};
 use std::ops::RangeInclusive;
 
+/// Which weather data the app should show. Demo data are always a deliberate choice.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum DataMode {
+    #[default]
+    Real,
+    Demo,
+}
+
 /// The years averaged to say what a day is usually like.
 pub(crate) const BASELINE_YEARS: RangeInclusive<i32> = 1991..=2020;
 

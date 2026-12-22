@@ -6,7 +6,7 @@ use eframe::egui::{lerp, vec2, Mesh, Shape};
 
 #[test]
 fn the_location_map_shows_coordinates_in_the_footer_instead_of_a_title() {
-    let mut ui = UiTest::tall(1280.0);
+    let mut ui = UiTest::tall_demo(1280.0);
     ui.click("Seattle");
     let coordinates = ui.find("47.61° N  ·  122.33° W").unwrap();
     let card = ui.background_at(coordinates).rect;
@@ -27,7 +27,7 @@ fn the_location_map_shows_coordinates_in_the_footer_instead_of_a_title() {
 #[test]
 fn the_compact_day_card_and_map_keep_the_history_close() {
     for width in [940.0, 1000.0, 1280.0] {
-        let mut ui = UiTest::tall(width);
+        let mut ui = UiTest::tall_demo(width);
         ui.click("Seattle");
         let reading = ui.background_at(ui.find("Today vs average").unwrap()).rect;
         let map = ui
@@ -60,7 +60,7 @@ fn the_compact_day_card_and_map_keep_the_history_close() {
 #[test]
 fn the_day_comparison_shows_both_ranges_and_their_record_years() {
     for (width, units) in [(1280.0, Units::Imperial), (440.0, Units::Metric)] {
-        let mut ui = UiTest::tall(width);
+        let mut ui = UiTest::tall_demo(width);
         ui.click("Seattle");
         ui.click("10 years ago");
         ui.click(units.degree_unit());
@@ -72,7 +72,7 @@ fn the_day_comparison_shows_both_ranges_and_their_record_years() {
         let low_heading = ui.find("LOW").unwrap();
         assert!(ui.find("HIGHS ACROSS THE ARCHIVE").is_none());
         assert!(ui.find("LOWS ACROSS THE ARCHIVE").is_none());
-        let records = ui.selected().history().records;
+        let records = ui.archive_day().history.records;
         let endpoint = |celsius, year| {
             let label = format!("{} ({year})", units.format_temperature(celsius));
             ui.find(&label)
@@ -108,7 +108,7 @@ fn the_day_comparison_shows_both_ranges_and_their_record_years() {
 
 #[test]
 fn the_archive_ranges_share_a_palette_but_position_the_green_band_at_their_own_notches() {
-    let mut ui = UiTest::tall(440.0);
+    let mut ui = UiTest::tall_demo(440.0);
     ui.click("Seattle");
     let panel = ui.background_at(ui.find("Today vs average").unwrap()).rect;
     for key in ["±1 SD", "Avg.", "Selected"] {
@@ -145,7 +145,7 @@ fn the_archive_ranges_share_a_palette_but_position_the_green_band_at_their_own_n
     assert_eq!(colors(highs), colors(lows));
     assert_eq!(colors(highs).len(), 7);
 
-    let history = ui.selected().history();
+    let history = ui.archive_day().history;
     let baseline = history.baseline.unwrap();
     let records = &history.records;
     for (track, stats, min, max) in [
@@ -214,13 +214,13 @@ fn the_archive_ranges_share_a_palette_but_position_the_green_band_at_their_own_n
 
 #[test]
 fn precipitation_is_shown_in_the_year_table_but_not_in_the_day_card() {
-    let mut ui = UiTest::tall(1280.0);
+    let mut ui = UiTest::tall_demo(1280.0);
     ui.click("Seattle");
     let day = ui.background_at(ui.find("Today vs average").unwrap()).rect;
     let table = ui
         .background_at(ui.find("Compare years for Aug 16").unwrap())
         .rect;
-    let value = Units::Imperial.format_precipitation(ui.selected().instance().weather.precip_mm);
+    let value = Units::Imperial.format_precipitation(ui.archive_day().instance.weather.precip_mm);
     for label in ["PRECIPITATION", "PRECIP.", &value] {
         assert!(!ui.text_positions(label).any(|at| day.contains(at)));
     }
@@ -237,7 +237,7 @@ fn the_comparison_is_inside_the_history_card_beside_or_below_the_plot() {
         (800.0, false, true),
         (440.0, false, false),
     ] {
-        let mut ui = UiTest::tall(width);
+        let mut ui = UiTest::tall_demo(width);
         ui.click("Seattle");
         let title = ui.find("Temperature history").unwrap();
         let heading = ui.find("Compare years for Aug 16").unwrap();
@@ -265,10 +265,10 @@ fn the_comparison_is_inside_the_history_card_beside_or_below_the_plot() {
 
 #[test]
 fn the_year_comparison_centers_on_a_historical_year_and_opens_instances() {
-    let mut ui = UiTest::new(1280.0, 810.0);
+    let mut ui = UiTest::demo(1280.0, 810.0);
     ui.click("Seattle");
     ui.click("10 years ago");
-    let target = ui.selected().history().in_year(2019).unwrap().date;
+    let target = ui.archive_day().history.in_year(2019).unwrap().date;
     ui.click("Temperature history ↓");
 
     let heading = ui.find("Compare years for Aug 16").unwrap();
@@ -290,7 +290,7 @@ fn the_year_comparison_centers_on_a_historical_year_and_opens_instances() {
 
 #[test]
 fn the_day_comparison_shows_independent_high_and_low_departures() {
-    let mut ui = UiTest::new(1280.0, 810.0);
+    let mut ui = UiTest::demo(1280.0, 810.0);
     ui.click("Seattle");
     assert!(ui.find("Today vs average").is_some());
     ui.click("10 years ago");
@@ -298,9 +298,9 @@ fn the_day_comparison_shows_independent_high_and_low_departures() {
 
     for (button, units) in [("°F", Units::Imperial), ("°C", Units::Metric)] {
         ui.click(button);
-        let selection = ui.selected();
-        let weather = selection.instance().weather;
-        let average = selection.history().average().unwrap();
+        let day = ui.archive_day();
+        let weather = day.instance.weather;
+        let average = day.history.average().unwrap();
         let blurb = |celsius_difference: f64| {
             let degrees = units.round_temperature_difference(celsius_difference);
             if degrees == 0 {
@@ -326,12 +326,13 @@ fn the_day_comparison_shows_independent_high_and_low_departures() {
 
 #[test]
 fn temperature_history_plots_the_selected_day_in_both_units_and_opens_a_year() {
-    let mut ui = UiTest::new(1280.0, 810.0);
+    let mut ui = UiTest::demo(1280.0, 810.0);
     ui.click("Seattle");
-    let instances = ui.selected().history().instances();
+    let day = ui.archive_day();
+    let instances = day.history.instances();
     let count = instances.len();
     let first = *instances.last().unwrap();
-    let current = ui.selected().instance();
+    let current = day.instance;
 
     ui.click("Temperature history ↓");
     assert!(ui
