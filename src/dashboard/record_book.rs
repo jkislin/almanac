@@ -5,7 +5,7 @@ use crate::{
     icons::Icon,
     layout,
     selection::Selection,
-    theme::{self, COLD, GREEN, HOT, INK, MINT, MUTED, WET},
+    theme::{self, Palette},
 };
 use chrono::{Datelike, NaiveDate};
 use eframe::egui::{vec2, Align, Color32, Frame, Layout, Margin, Sense, Ui};
@@ -42,13 +42,22 @@ pub fn show(ui: &mut Ui, selection: &Selection, units: Units) -> Option<NaiveDat
 }
 
 fn header(ui: &mut Ui, selection: &Selection) {
+    let colors = theme::colors(ui);
     let history = &selection.history;
     let day = CalendarDay::from(selection.date()).short_label();
     let width = ui.available_width();
     ui.horizontal(|ui| {
-        ui.label(theme::text("The record book", theme::display(29.0), INK));
+        ui.label(theme::text(
+            "The record book",
+            theme::display(29.0),
+            colors.ink,
+        ));
         ui.add_space(5.0);
-        theme::badge(ui, theme::kicker(day.to_uppercase(), GREEN), MINT);
+        theme::badge(
+            ui,
+            theme::kicker(day.to_uppercase(), colors.green),
+            colors.mint,
+        );
         if width >= YEARS_NOTE_MIN_WIDTH {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(theme::text(
@@ -59,7 +68,7 @@ fn header(ui: &mut Ui, selection: &Selection) {
                         history.editions.len()
                     ),
                     theme::sans(12.0),
-                    MUTED,
+                    colors.muted,
                 ));
             });
         }
@@ -152,12 +161,13 @@ fn group_row(
 }
 
 fn group_card(ui: &mut Ui, group: &Group, selected: NaiveDate) -> Option<NaiveDate> {
+    let colors = theme::colors(ui);
     let width = ui.available_width();
-    theme::card()
+    theme::card(ui)
         .inner_margin(Margin::symmetric(8, 6))
         .show(ui, |ui| {
             ui.set_width(width - 18.0);
-            ui.label(theme::kicker(group.title, GREEN));
+            ui.label(theme::kicker(group.title, colors.green));
             group
                 .cards
                 .iter()
@@ -175,19 +185,19 @@ enum Tone {
 }
 
 impl Tone {
-    fn color(self) -> Color32 {
+    fn color(self, colors: &Palette) -> Color32 {
         match self {
-            Self::Hot => HOT,
-            Self::Cold => COLD,
-            Self::Wet => WET,
+            Self::Hot => colors.hot,
+            Self::Cold => colors.cold,
+            Self::Wet => colors.wet,
         }
     }
 
-    fn tint(self) -> Color32 {
+    fn tint(self, colors: &Palette) -> Color32 {
         match self {
-            Self::Hot => Color32::from_rgb(248, 235, 226),
-            Self::Cold => Color32::from_rgb(232, 240, 245),
-            Self::Wet => Color32::from_rgb(232, 241, 228),
+            Self::Hot => colors.hot_tint,
+            Self::Cold => colors.cold_tint,
+            Self::Wet => colors.wet_tint,
         }
     }
 
@@ -251,9 +261,10 @@ struct RecordCard {
 impl RecordCard {
     /// Shows the card. Returns the record's date if its year link was clicked.
     fn show(&self, ui: &mut Ui, selected: NaiveDate) -> Option<NaiveDate> {
+        let colors = theme::colors(ui);
         let width = ui.available_width();
         let one_line = width >= ONE_LINE_CARD_MIN_WIDTH;
-        let color = self.tone.color();
+        let color = self.tone.color(colors);
         let year = self.edition.date.year();
         let link_text = if width >= SPELLED_OUT_LINK_MIN_WIDTH {
             format!("Set in {year} ↗")
@@ -281,7 +292,7 @@ impl RecordCard {
         };
 
         let clicked = Frame::new()
-            .fill(self.tone.tint())
+            .fill(self.tone.tint(colors))
             .corner_radius(8)
             .inner_margin(Margin::symmetric(8, self.prominence.vertical_padding()))
             .show(ui, |ui| {

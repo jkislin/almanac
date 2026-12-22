@@ -4,7 +4,7 @@ use crate::{
     archive::{Units, Weather, BASELINE_YEARS},
     layout,
     selection::Selection,
-    theme::{self, DARK, LIGHT, LIGHT_MUTED},
+    theme::{self, FOREST, ON_FOREST, ON_FOREST_MUTED},
 };
 use eframe::egui::{
     lerp, pos2, vec2, Align, Align2, Color32, Frame, Layout, Margin, Sense, Stroke, Ui,
@@ -29,7 +29,7 @@ pub fn show(ui: &mut Ui, selection: &Selection, units: Units) {
     let compact = width < COMPACT_BELOW_WIDTH;
     let pad = if compact { 14 } else { 19 };
     Frame::new()
-        .fill(DARK)
+        .fill(FOREST)
         .corner_radius(12)
         .inner_margin(Margin::symmetric(pad, 10))
         .show(ui, |ui| {
@@ -50,14 +50,14 @@ fn header(ui: &mut Ui, selection: &Selection) {
     ui.horizontal_wrapped(|ui| {
         ui.label(theme::kicker(
             format!("SELECTED EDITION  /  {}", selection.date().format("%Y")),
-            LIGHT_MUTED,
+            ON_FOREST_MUTED,
         ));
         if ui.available_width() >= BASELINE_NOTE_MIN_WIDTH && selection.history.average.is_some() {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(theme::text(
                     format!("{}–{} baseline", years.0, years.1),
                     theme::sans(11.0),
-                    LIGHT_MUTED,
+                    ON_FOREST_MUTED,
                 ))
                 .on_hover_text(format!(
                     "Average of {} simulated editions from {} through {}",
@@ -83,7 +83,7 @@ fn title(ui: &mut Ui, selection: &Selection, width: f32, compact: bool, units: U
                 "This day vs average"
             },
             theme::display(if compact { 25.0 } else { 30.0 }),
-            LIGHT,
+            ON_FOREST,
         ));
         if let Some(average) = average.filter(|_| blurbs_beside_title) {
             departure_blurbs(ui, weather, average, units);
@@ -105,7 +105,7 @@ fn departure_blurbs(ui: &mut Ui, weather: Weather, average: Weather, units: Unit
         let (label, color) = match degrees.cmp(&0) {
             std::cmp::Ordering::Greater => (format!("{name} {degrees}{unit} warmer"), WARMER),
             std::cmp::Ordering::Less => (format!("{name} {}{unit} cooler", degrees.abs()), COOLER),
-            std::cmp::Ordering::Equal => (format!("{name} near average"), LIGHT_MUTED),
+            std::cmp::Ordering::Equal => (format!("{name} near average"), ON_FOREST_MUTED),
         };
         theme::badge(
             ui,
@@ -141,15 +141,15 @@ fn values(ui: &mut Ui, selection: &Selection, units: Units, compact: bool) {
             cell.label(theme::text(
                 label,
                 theme::strong(if compact { 9.0 } else { 10.5 }),
-                LIGHT_MUTED,
+                ON_FOREST_MUTED,
             ));
             cell.label(theme::text(
                 value,
                 theme::display(if compact { 26.0 } else { 36.0 }),
-                LIGHT,
+                ON_FOREST,
             ));
             let note = average.map_or("No average".to_owned(), |text| format!("Avg. {text}"));
-            cell.label(theme::text(note, theme::sans(11.5), LIGHT_MUTED));
+            cell.label(theme::text(note, theme::sans(11.5), ON_FOREST_MUTED));
         }
     });
 }
@@ -163,12 +163,12 @@ fn high_range(ui: &mut Ui, selection: &Selection, units: Units) {
     let average = selection.history.average.map(|average| average.high_c);
 
     ui.horizontal_wrapped(|ui| {
-        ui.label(theme::kicker("HIGHS ACROSS THE ARCHIVE", LIGHT_MUTED));
+        ui.label(theme::kicker("HIGHS ACROSS THE ARCHIVE", ON_FOREST_MUTED));
         if ui.available_width() >= RANGE_KEY_MIN_WIDTH {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 key_item(ui, "Selected", GOLD, Mark::Dot);
                 if average.is_some() {
-                    key_item(ui, "Avg.", LIGHT_MUTED, Mark::Tick);
+                    key_item(ui, "Avg.", ON_FOREST_MUTED, Mark::Tick);
                 }
             });
         }
@@ -192,11 +192,11 @@ fn high_range(ui: &mut Ui, selection: &Selection, units: Units) {
         let tick = position(average);
         ui.painter().line_segment(
             [tick - vec2(0.0, 6.0), tick + vec2(0.0, 6.0)],
-            Stroke::new(2.0, LIGHT_MUTED),
+            Stroke::new(2.0, ON_FOREST_MUTED),
         );
     }
     ui.painter()
-        .circle(position(selected), 5.7, GOLD, Stroke::new(1.0, DARK));
+        .circle(position(selected), 5.7, GOLD, Stroke::new(1.0, FOREST));
 
     let (labels, _) = ui.allocate_exact_size(vec2(ui.available_width(), 15.0), Sense::hover());
     ui.painter().text(
@@ -204,14 +204,14 @@ fn high_range(ui: &mut Ui, selection: &Selection, units: Units) {
         Align2::LEFT_CENTER,
         format!("{} lowest high", units.temp(lowest)),
         theme::sans(10.5),
-        LIGHT_MUTED,
+        ON_FOREST_MUTED,
     );
     ui.painter().text(
         labels.right_center(),
         Align2::RIGHT_CENTER,
         format!("{} highest high", units.temp(highest)),
         theme::sans(10.5),
-        LIGHT_MUTED,
+        ON_FOREST_MUTED,
     );
 }
 

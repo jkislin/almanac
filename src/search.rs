@@ -3,7 +3,7 @@
 use crate::{
     catalog::{self, Place},
     icons::Icon,
-    theme::{self, CARD, GREEN, INK, LINE, MINT, MUTED},
+    theme,
 };
 use eframe::egui::{
     popup::{popup_above_or_below_widget, PopupCloseBehavior},
@@ -75,6 +75,7 @@ impl PlaceSearch {
     ) -> Option<&'static Place> {
         let id = field_id();
         let popup_id = id.with("results");
+        let colors = theme::colors(ui);
         let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         if focus {
             ui.scroll_to_rect(rect, None);
@@ -93,13 +94,13 @@ impl PlaceSearch {
         ui.painter().rect(
             rect,
             8,
-            CARD,
+            colors.card,
             Stroke::new(
                 1.0,
                 if focused || popup_was_open {
-                    GREEN
+                    colors.green
                 } else {
-                    LINE
+                    colors.line
                 },
             ),
             StrokeKind::Inside,
@@ -141,11 +142,12 @@ impl PlaceSearch {
     /// The magnifier, the text edit and the clear button, drawn inside `rect`.
     fn show_field(&mut self, ui: &mut Ui, rect: Rect) -> Field {
         let id = field_id();
+        let colors = theme::colors(ui);
         let magnifier_rect = Rect::from_min_size(rect.min, vec2(ICON_WIDTH, rect.height()));
         let magnifier = ui.interact(magnifier_rect, id.with("icon"), Sense::click());
         magnifier
             .widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "Focus city search"));
-        Icon::Search.paint(ui.painter(), magnifier_rect.center(), 21.0, MUTED);
+        Icon::Search.paint(ui.painter(), magnifier_rect.center(), 21.0, colors.muted);
 
         let input_rect = Rect::from_min_max(
             rect.min + vec2(ICON_WIDTH, 2.0),
@@ -163,7 +165,11 @@ impl PlaceSearch {
                 .frame(false)
                 .margin(Margin::ZERO)
                 .font(theme::sans(14.0))
-                .hint_text(theme::text("Search a demo city…", theme::sans(14.0), MUTED))
+                .hint_text(theme::text(
+                    "Search a demo city…",
+                    theme::sans(14.0),
+                    colors.muted,
+                ))
                 .desired_width(input_rect.width())
                 .min_size(input_rect.size())
                 .vertical_align(Align::Center)
@@ -215,16 +221,17 @@ impl PlaceSearch {
             PopupCloseBehavior::CloseOnClickOutside,
             |ui| {
                 ui.spacing_mut().item_spacing.y = 3.0;
+                let colors = theme::colors(ui);
                 if matches.is_empty() {
                     ui.label(theme::text(
                         "No demo city matches that search.",
                         theme::strong(13.0),
-                        INK,
+                        colors.ink,
                     ));
                     ui.label(theme::text(
                         "Try a city, region, or country.",
                         theme::sans(12.0),
-                        MUTED,
+                        colors.muted,
                     ));
                     return None;
                 }
@@ -233,7 +240,7 @@ impl PlaceSearch {
                 } else {
                     "MATCHING LOCATIONS"
                 };
-                ui.label(theme::kicker(heading, MUTED));
+                ui.label(theme::kicker(heading, colors.muted));
                 self.show_match_list(ui, matches, list_height, step)
             },
         )
@@ -251,6 +258,7 @@ impl PlaceSearch {
             .max_height(max_height)
             .auto_shrink([false, true])
             .show(ui, |ui| {
+                let colors = theme::colors(ui);
                 let mut choice = None;
                 for (index, &place) in matches.iter().enumerate() {
                     let label = if place.city == place.country {
@@ -258,7 +266,7 @@ impl PlaceSearch {
                     } else {
                         place.qualified_name()
                     };
-                    let button = Button::new(theme::text(label, theme::sans(13.0), INK))
+                    let button = Button::new(theme::text(label, theme::sans(13.0), colors.ink))
                         .selected(index == self.highlighted)
                         .corner_radius(6)
                         .truncate();
@@ -278,6 +286,7 @@ impl PlaceSearch {
 
 /// The "×" inside the field's right edge; returns whether it was clicked.
 fn clear_button(ui: &mut Ui, field_rect: Rect) -> bool {
+    let colors = theme::colors(ui);
     let rect = Rect::from_center_size(
         field_rect.right_center() - vec2(15.0, 0.0),
         vec2(26.0, 26.0),
@@ -285,8 +294,8 @@ fn clear_button(ui: &mut Ui, field_rect: Rect) -> bool {
     let response = ui.interact(rect, field_id().with("clear"), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "Clear city search"));
     if response.hovered() || response.has_focus() {
-        ui.painter().rect_filled(rect, 5, MINT);
+        ui.painter().rect_filled(rect, 5, colors.mint);
     }
-    Icon::Close.paint(ui.painter(), rect.center(), 17.0, MUTED);
+    Icon::Close.paint(ui.painter(), rect.center(), 17.0, colors.muted);
     response.on_hover_text("Clear search").clicked()
 }

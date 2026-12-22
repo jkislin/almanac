@@ -4,9 +4,10 @@
 mod harness;
 
 use self::harness::UiTest;
-use crate::{archive::Units, theme};
+use crate::{archive::Units, theme::Palette};
 use chrono::{Datelike, NaiveDate};
-use eframe::egui::{lerp, pos2, vec2, Key, Modifiers};
+use eframe::egui::{lerp, pos2, vec2, Color32, Key, Modifiers, Theme};
+use std::collections::HashSet;
 
 fn date(year: i32, month: u32, day: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(year, month, day).unwrap()
@@ -116,6 +117,14 @@ fn masthead_stays_visible_when_the_window_is_narrow() {
     assert!(ui.find("SIMULATED DATA").is_some());
     assert!(ui.find("Weather Almanac").unwrap().y < 57.0);
     assert!(ui.find("HIGHEST DAILY LOW").is_some());
+
+    // Home and the units keep their room in the first row; the theme switch sits under them, beside
+    // the data badge.
+    let toggle = ui.find_button("Switch to dark mode").expect("theme switch");
+    assert!(toggle.y > ui.find("Weather Almanac").unwrap().y + 30.0);
+    assert!(toggle.x < 440.0 - 19.0);
+    assert!(ui.find("SIMULATED DATA").unwrap().x < toggle.x - 60.0);
+    assert!(ui.find("°F").unwrap().x - ui.find("Home").unwrap().x > 75.0);
 
     ui.click("Temperature history ↓");
     assert!(ui.find("Temperature history").is_some());
@@ -266,7 +275,7 @@ fn temperature_history_plots_the_selected_day_in_both_units_and_opens_a_year() {
     let high_markers: Vec<_> = ui
         .circles(2.0)
         .into_iter()
-        .filter(|marker| marker.fill == theme::HOT)
+        .filter(|marker| marker.fill == Palette::LIGHT.hot)
         .collect();
     assert_eq!(high_markers.len(), count);
     let first_marker = high_markers
@@ -302,4 +311,95 @@ fn temperature_history_plots_the_selected_day_in_both_units_and_opens_a_year() {
     assert!(ui.find("The record book").is_some());
     ui.click("Today");
     assert_eq!(ui.selected().date(), current.date);
+}
+
+#[test]
+fn the_masthead_switches_between_light_and_dark_mode() {
+    let mut ui = UiTest::new(1280.0, 810.0);
+    assert_eq!(ui.theme(), Theme::Light);
+
+    // The start page has the switch too, and the choice survives opening a city.
+    ui.click_button("Switch to dark mode");
+    assert_eq!(ui.theme(), Theme::Dark);
+    assert!(ui.find_button("Switch to dark mode").is_none());
+    ui.click("Seattle");
+    assert_eq!(ui.theme(), Theme::Dark);
+
+    ui.click_button("Switch to light mode");
+    assert_eq!(ui.theme(), Theme::Light);
+    assert!(ui.find_button("Switch to dark mode").is_some());
+}
+
+#[test]
+fn the_app_follows_the_system_theme_until_the_user_chooses_one() {
+    let mut ui = UiTest::new(1280.0, 810.0);
+    for system in [Theme::Dark, Theme::Light, Theme::Dark] {
+        ui.system_theme = Some(system);
+        ui.frame(vec![], Modifiers::NONE);
+        assert_eq!(ui.theme(), system);
+    }
+
+    // Once the user picks a mode, what the system says no longer matters.
+    ui.click_button("Switch to light mode");
+    assert_eq!(ui.theme(), Theme::Light);
+    for system in [Theme::Light, Theme::Dark] {
+        ui.system_theme = Some(system);
+        ui.frame(vec![], Modifiers::NONE);
+        assert_eq!(ui.theme(), Theme::Light);
+    }
+}
+
+/// Visits the start page, the search results, a city page with a calendar menu open, and the
+/// chart, collecting every color painted along the way.
+fn colors_painted_on_a_tour(ui: &mut UiTest) -> HashSet<Color32> {
+    let mut colors = ui.painted_colors();
+    ui.search_for("Port");
+    colors.extend(ui.painted_colors());
+    ui.key(Key::Escape, Modifiers::NONE);
+    ui.click("Seattle");
+    colors.extend(ui.painted_colors());
+    ui.click("Aug");
+    colors.extend(ui.painted_colors());
+    ui.click("Feb");
+    ui.click("Temperature history ↓");
+    colors.extend(ui.painted_colors());
+    colors
+}
+
+#[test]
+fn each_theme_paints_only_its_own_colors() {
+    for (theme, own, other) in [
+        (Theme::Light, &Palette::LIGHT, &Palette::DARK),
+        (Theme::Dark, &Palette::DARK, &Palette::LIGHT),
+    ] {
+        for (width, height) in [(1280.0, 810.0), (440.0, 700.0)] {
+            let mut ui = UiTest::new(width, height);
+            ui.system_theme = Some(theme);
+            ui.frame(vec![], Modifiers::NONE);
+            let painted = colors_painted_on_a_tour(&mut ui);
+
+            // The tour really did paint with this theme's colors...
+            for color in [
+                own.paper,
+                own.card,
+                own.ink,
+                own.green,
+                own.hot,
+                own.map.land,
+            ] {
+                assert!(
+                    painted.contains(&color),
+                    "{theme:?} at {width}px never painted {color:?}"
+                );
+            }
+            // ...and with none that belong only to the other theme.
+            let own_colors = own.all();
+            for color in other.all().into_iter().filter(|c| !own_colors.contains(c)) {
+                assert!(
+                    !painted.contains(&color),
+                    "{theme:?} at {width}px painted {color:?}, a color of the other theme"
+                );
+            }
+        }
+    }
 }

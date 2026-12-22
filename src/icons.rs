@@ -1,6 +1,6 @@
 //! Small line icons and the brand mark, drawn with egui's painter so no image files are needed.
 
-use crate::theme::{DARK, LIGHT, LIGHT_MUTED};
+use crate::theme::{FOREST, ON_FOREST, ON_FOREST_MUTED};
 use eframe::egui::{self, vec2, Color32, Painter, Pos2, Rect, Stroke};
 
 #[derive(Clone, Copy)]
@@ -16,6 +16,8 @@ pub enum Icon {
     Minus,
     Fit,
     Close,
+    Sun,
+    Moon,
 }
 
 impl Icon {
@@ -103,17 +105,41 @@ impl Icon {
                 line(-4.0, -4.0, 4.0, 4.0);
                 line(4.0, -4.0, -4.0, 4.0);
             }
+            Self::Sun => {
+                painter.circle_stroke(center, 3.6 * scale, stroke);
+                for ray in 0..8 {
+                    let angle = ray as f32 * std::f32::consts::FRAC_PI_4;
+                    let (sin, cos) = angle.sin_cos();
+                    line(5.9 * cos, 5.9 * sin, 8.1 * cos, 8.1 * sin);
+                }
+            }
+            Self::Moon => {
+                // A crescent: the far side of a circle, closed by the bite another circle takes
+                // out of it. The angles (in degrees, y pointing down) are where the circles meet.
+                let arc =
+                    |(x, y): (f32, f32), radius: f32, from: f32, to: f32| -> Vec<(f32, f32)> {
+                        (0..=16)
+                            .map(|step| {
+                                let angle = (from + (to - from) * step as f32 / 16.0).to_radians();
+                                (x + radius * angle.cos(), y + radius * angle.sin())
+                            })
+                            .collect()
+                    };
+                let mut outline = arc((0.0, 0.0), 7.0, 12.2, 257.8);
+                outline.extend(arc((2.4, -2.4), 5.9, 228.8, 41.2));
+                path(&outline);
+            }
         }
     }
 }
 
 /// The app's logo: a compass star on a dark tile.
 pub fn brand_mark(painter: &Painter, rect: Rect) {
-    painter.rect_filled(rect, 9, DARK);
+    painter.rect_filled(rect, 9, FOREST);
     let center = rect.center();
     let r = rect.width() * 0.29;
     let p = |x: f32, y: f32| center + vec2(x, y) * r;
-    painter.circle_stroke(center, r, Stroke::new(0.8, LIGHT_MUTED));
+    painter.circle_stroke(center, r, Stroke::new(0.8, ON_FOREST_MUTED));
     painter.add(egui::Shape::convex_polygon(
         vec![
             p(0.0, -0.93),
@@ -125,8 +151,8 @@ pub fn brand_mark(painter: &Painter, rect: Rect) {
             p(-0.9, 0.0),
             p(-0.25, -0.17),
         ],
-        LIGHT,
+        ON_FOREST,
         Stroke::NONE,
     ));
-    painter.circle_filled(center, 1.6, DARK);
+    painter.circle_filled(center, 1.6, FOREST);
 }

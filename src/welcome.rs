@@ -7,7 +7,7 @@ use crate::{
     layout,
     map::Atlas,
     search::PlaceSearch,
-    theme::{self, DARK, GREEN, INK, LIGHT, LIGHT_MUTED, MINT, MUTED},
+    theme::{self, FOREST, ON_FOREST, ON_FOREST_MUTED},
 };
 use eframe::egui::{vec2, Color32, Frame, Margin, Sense, Ui};
 
@@ -66,15 +66,16 @@ pub fn show(
         from_search.or(from_map)
     };
 
+    let colors = theme::colors(ui);
     ui.add_space(19.0);
-    ui.label(theme::kicker("INSIDE THE ALMANAC", GREEN));
+    ui.label(theme::kicker("INSIDE THE ALMANAC", colors.green));
     ui.add_space(2.0);
     feature_cards(ui);
     ui.add_space(10.0);
     ui.label(theme::text(
         "Prototype only. All weather readings, averages, and records are simulated.",
         theme::sans(11.5),
-        MUTED,
+        colors.muted,
     ));
     place.map(Action::OpenPlace)
 }
@@ -89,7 +90,7 @@ fn intro_card(
     let width = ui.available_width();
     let pad = if width > 455.0 { 28 } else { 19 };
     Frame::new()
-        .fill(DARK)
+        .fill(FOREST)
         .corner_radius(13)
         .inner_margin(Margin::same(pad))
         .show(ui, |ui| {
@@ -101,27 +102,27 @@ fn intro_card(
             ui.horizontal(|ui| {
                 let (dot, _) = ui.allocate_exact_size(vec2(10.0, 15.0), Sense::hover());
                 ui.painter().circle_filled(dot.center(), 3.1, SUN);
-                ui.label(theme::kicker("THE DAILY WEATHER ARCHIVE", LIGHT_MUTED));
+                ui.label(theme::kicker("THE DAILY WEATHER ARCHIVE", ON_FOREST_MUTED));
             });
             ui.add_space(10.0);
             ui.label(theme::text(
                 "Weather has\na memory.",
                 theme::display(if width > 490.0 { 65.0 } else { 53.0 }),
-                LIGHT,
+                ON_FOREST,
             ));
             ui.add_space(6.0);
             ui.label(theme::text(
                 "Look up a place to see what’s typical for the day, how far it’s strayed, and what happened on this date in years past.",
                 theme::sans(15.0),
-                LIGHT_MUTED,
+                ON_FOREST_MUTED,
             ));
             ui.add_space(18.0);
-            ui.label(theme::kicker("START WITH A LOCATION", LIGHT));
+            ui.label(theme::kicker("START WITH A LOCATION", ON_FOREST));
             let field_width = ui.available_width();
             let mut choice = search.show(ui, field_width, 47.0, focus_search);
             ui.add_space(7.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label(theme::text("Try", theme::strong(12.0), LIGHT_MUTED));
+                ui.label(theme::text("Try", theme::strong(12.0), ON_FOREST_MUTED));
                 for place in catalog::featured() {
                     if theme::chip(ui, place.city, false).clicked() {
                         choice = Some(place);
@@ -149,19 +150,26 @@ fn feature_cards(ui: &mut Ui) {
 }
 
 fn feature_card(ui: &mut Ui, feature: &Feature) {
+    let colors = theme::colors(ui);
     let width = ui.available_width();
-    theme::card()
+    theme::card(ui)
         .inner_margin(Margin::symmetric(13, 10))
         .show(ui, |ui| {
             ui.set_width(width - 28.0);
             ui.set_min_height(96.0);
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(vec2(23.0, 23.0), Sense::hover());
-                ui.painter().circle_filled(rect.center(), 11.0, MINT);
-                feature.icon.paint(ui.painter(), rect.center(), 14.0, GREEN);
-                ui.label(theme::kicker(feature.number, GREEN));
+                ui.painter().circle_filled(rect.center(), 11.0, colors.mint);
+                feature
+                    .icon
+                    .paint(ui.painter(), rect.center(), 14.0, colors.green);
+                ui.label(theme::kicker(feature.number, colors.green));
             });
-            ui.label(theme::text(feature.heading, theme::display(22.0), INK));
-            ui.label(theme::text(feature.detail, theme::sans(12.0), MUTED));
+            ui.label(theme::text(
+                feature.heading,
+                theme::display(22.0),
+                colors.ink,
+            ));
+            ui.label(theme::text(feature.detail, theme::sans(12.0), colors.muted));
         });
 }

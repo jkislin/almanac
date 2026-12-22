@@ -10,11 +10,14 @@ use crate::{
     masthead,
     search::PlaceSearch,
     selection::Selection,
-    theme::{self, PAPER},
+    theme::{self, Palette},
     welcome,
 };
 use chrono::{DateTime, Utc};
-use eframe::egui::{CentralPanel, Context, Frame, Key, Margin, Modifiers, ScrollArea};
+use eframe::egui::{
+    CentralPanel, Context, Frame, Key, Margin, Modifiers, ScrollArea, SystemTheme, Theme,
+    ViewportCommand,
+};
 use std::time::Duration;
 
 #[cfg(test)]
@@ -79,8 +82,9 @@ impl Almanac {
             scroll = scroll.vertical_scroll_offset(0.0);
         }
         let top_margin = if self.selection.is_some() { 10 } else { 18 };
+        let page_color = Palette::of(&ctx.style().visuals).paper;
         CentralPanel::default()
-            .frame(Frame::new().fill(PAPER))
+            .frame(Frame::new().fill(page_color))
             .show(ctx, |ui| {
                 scroll
                     .show(ui, |ui| {
@@ -127,6 +131,14 @@ impl Almanac {
                 }
             }
             Action::SetUnits(units) => self.units = units,
+            Action::SetTheme(theme) => {
+                ctx.set_theme(theme);
+                // Keep the window's own title bar in step with the page.
+                ctx.send_viewport_cmd(ViewportCommand::SetTheme(match theme {
+                    Theme::Light => SystemTheme::Light,
+                    Theme::Dark => SystemTheme::Dark,
+                }));
+            }
             Action::ScrollToTop => self.scroll_to_top = true,
         }
         ctx.request_repaint();
@@ -154,7 +166,7 @@ impl eframe::App for Almanac {
         self.show(ctx, Utc::now());
     }
 
-    fn clear_color(&self, _visuals: &eframe::egui::Visuals) -> [f32; 4] {
-        PAPER.to_normalized_gamma_f32()
+    fn clear_color(&self, visuals: &eframe::egui::Visuals) -> [f32; 4] {
+        Palette::of(visuals).paper.to_normalized_gamma_f32()
     }
 }

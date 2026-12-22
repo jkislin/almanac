@@ -3,7 +3,7 @@
 use crate::{
     archive::{DayHistory, Edition, Units},
     selection::Selection,
-    theme::{self, CARD, COLD, GREEN, HOT, INK, LINE, MUTED, PAPER},
+    theme::{self, Palette},
 };
 use chrono::{Datelike, NaiveDate};
 use eframe::egui::{
@@ -16,19 +16,6 @@ const TALL_PLOT_MIN_WIDTH: f32 = 620.0;
 /// From this width the "Back to records" button sits beside the title.
 const BACK_BUTTON_BESIDE_TITLE_MIN_WIDTH: f32 = 130.0;
 
-const HIGH: Series = Series {
-    name: "Daily high",
-    color: HOT,
-    celsius: |edition| edition.weather.high_c,
-    dashed: false,
-};
-const LOW: Series = Series {
-    name: "Daily low",
-    color: COLD,
-    celsius: |edition| edition.weather.low_c,
-    dashed: true,
-};
-
 /// One line on the chart. The low is dashed with square markers so the two read apart without color.
 struct Series {
     name: &'static str,
@@ -38,6 +25,24 @@ struct Series {
 }
 
 impl Series {
+    /// The daily high and the daily low.
+    fn pair(colors: &Palette) -> [Self; 2] {
+        [
+            Self {
+                name: "Daily high",
+                color: colors.hot,
+                celsius: |edition| edition.weather.high_c,
+                dashed: false,
+            },
+            Self {
+                name: "Daily low",
+                color: colors.cold,
+                celsius: |edition| edition.weather.low_c,
+                dashed: true,
+            },
+        ]
+    }
+
     fn draw_line(&self, painter: &Painter, points: Vec<Pos2>) {
         let stroke = Stroke::new(1.7, self.color);
         if self.dashed {
@@ -66,12 +71,14 @@ pub struct Clicks {
 }
 
 pub fn show(ui: &mut Ui, selection: &Selection, units: Units) -> InnerResponse<Clicks> {
+    let colors = theme::colors(ui);
+    let [high, low] = Series::pair(colors);
     let width = ui.available_width();
-    theme::card()
+    theme::card(ui)
         .inner_margin(Margin::symmetric(16, 12))
         .show(ui, |ui| {
             ui.set_width(width - 34.0);
-            ui.label(theme::kicker("YEAR BY YEAR", GREEN));
+            ui.label(theme::kicker("YEAR BY YEAR", colors.green));
             let back_to_records = title_row(ui);
             ui.label(theme::text(
                 format!(
@@ -81,16 +88,16 @@ pub fn show(ui: &mut Ui, selection: &Selection, units: Units) -> InnerResponse<C
                     selection.history.editions.len()
                 ),
                 theme::sans(12.0),
-                MUTED,
+                colors.muted,
             ));
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().interact_size.y = 20.0;
-                HIGH.legend(ui);
+                high.legend(ui);
                 ui.add_space(6.0);
-                LOW.legend(ui);
+                low.legend(ui);
             });
 
-            let inspected = plot(ui, selection, units);
+            let inspected = plot(ui, selection, units, [&high, &low]);
             let reading = inspected.hovered.unwrap_or(selection.edition);
             ui.label(theme::text(
                 format!(
@@ -105,19 +112,19 @@ pub fn show(ui: &mut Ui, selection: &Selection, units: Units) -> InnerResponse<C
                     units.temp(reading.weather.low_c)
                 ),
                 theme::strong(11.5),
-                INK,
+                colors.ink,
             ));
             ui.label(theme::text(
                 "Hover for both temperatures. Click a year to open its edition.",
                 theme::sans(11.0),
-                MUTED,
+                colors.muted,
             ));
             let date = selection.date();
             if date.month() == 2 && date.day() == 29 {
                 ui.label(theme::text(
                     "Only leap years have a February 29 edition.",
                     theme::sans(11.0),
-                    MUTED,
+                    colors.muted,
                 ));
             }
             Clicks {
@@ -129,12 +136,13 @@ pub fn show(ui: &mut Ui, selection: &Selection, units: Units) -> InnerResponse<C
 
 /// The heading and the "Back to records" button; returns whether the button was clicked.
 fn title_row(ui: &mut Ui) -> bool {
+    let ink = theme::colors(ui).ink;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().interact_size.y = 22.0;
         ui.label(theme::text(
             "Temperature history",
             theme::display(27.0),
-            INK,
+            ink,
         ));
         let back = |ui: &mut Ui| {
             theme::chip(ui, "Back to records ↑", false)
@@ -160,7 +168,8 @@ struct Inspection {
     opened: Option<NaiveDate>,
 }
 
-fn plot(ui: &mut Ui, selection: &Selection, units: Units) -> Inspection {
+fn plot(ui: &mut Ui, selection: &Selection, units: Units, series: [&Series; 2]) -> Inspection {
+    let colors = theme::colors(ui);
     let history = &selection.history;
     let selected = selection.edition;
     let width = ui.available_width();
@@ -187,16 +196,20 @@ fn plot(ui: &mut Ui, selection: &Selection, units: Units) -> Inspection {
         .map(|edition| edition.date);
 
     let painter = ui.painter();
-    scale.draw_axes(painter, units);
+    scale.draw_axes(painter, units, colors);
     painter.vline(
         scale.x(selected.date.year()),
         area.y_range(),
-        Stroke::new(1.5, GREEN),
+        Stroke::new(1.5, colors.green),
     );
     if let Some(year) = hovered_year.filter(|&year| year != selected.date.year()) {
-        painter.vline(scale.x(year), area.y_range(), Stroke::new(1.0, MUTED));
+        painter.vline(
+            scale.x(year),
+            area.y_range(),
+            Stroke::new(1.0, colors.muted),
+        );
     }
-    for series in [&HIGH, &LOW] {
+    for series in series {
         draw_series(
             painter,
             &scale,
@@ -204,6 +217,7 @@ fn plot(ui: &mut Ui, selection: &Selection, units: Units) -> Inspection {
             history,
             [Some(selected), hovered],
             units,
+            colors,
         );
     }
 
@@ -231,6 +245,7 @@ fn draw_series(
     history: &DayHistory,
     highlighted: [Option<Edition>; 2],
     units: Units,
+    colors: &Palette,
 ) {
     let point = |edition: &Edition| {
         pos2(
@@ -256,12 +271,12 @@ fn draw_series(
             painter.rect(
                 Rect::from_center_size(at, vec2(9.0, 9.0)),
                 1,
-                CARD,
+                colors.card,
                 stroke,
                 StrokeKind::Inside,
             );
         } else {
-            painter.circle(at, 4.6, CARD, stroke);
+            painter.circle(at, 4.6, colors.card, stroke);
         }
     }
 }
@@ -314,52 +329,52 @@ impl PlotScale {
         self.first_year + (fraction * (self.last_year - self.first_year) as f32).round() as i32
     }
 
-    fn draw_axes(&self, painter: &Painter, units: Units) {
-        self.draw_temperature_axis(painter, units);
-        self.draw_year_axis(painter);
+    fn draw_axes(&self, painter: &Painter, units: Units, colors: &Palette) {
+        self.draw_temperature_axis(painter, units, colors);
+        self.draw_year_axis(painter, colors);
     }
 
     /// The plot background, the unit, and a gridline with a label at every tick.
-    fn draw_temperature_axis(&self, painter: &Painter, units: Units) {
+    fn draw_temperature_axis(&self, painter: &Painter, units: Units, colors: &Palette) {
         let area = self.area;
-        painter.rect_filled(area, 3, PAPER);
+        painter.rect_filled(area, 3, colors.paper);
         painter.text(
             area.left_top() - vec2(8.0, 16.0),
             Align2::RIGHT_CENTER,
             units.degree_unit(),
             theme::strong(12.0),
-            MUTED,
+            colors.muted,
         );
         let tick_count =
             ((self.hottest_tick - self.coldest_tick) / self.degree_step).round() as usize;
         for tick in 0..=tick_count {
             let degrees = self.coldest_tick + tick as f64 * self.degree_step;
             let y = self.y(degrees);
-            painter.hline(area.x_range(), y, Stroke::new(1.0, LINE));
+            painter.hline(area.x_range(), y, Stroke::new(1.0, colors.line));
             painter.text(
                 pos2(area.left() - 8.0, y),
                 Align2::RIGHT_CENTER,
                 (degrees as i32).to_string(),
                 theme::sans(11.0),
-                MUTED,
+                colors.muted,
             );
         }
     }
 
-    fn draw_year_axis(&self, painter: &Painter) {
+    fn draw_year_axis(&self, painter: &Painter, colors: &Palette) {
         for year in self.labelled_years() {
             let x = self.x(year);
             painter.vline(
                 x,
                 self.area.top()..=self.area.bottom() + 4.0,
-                Stroke::new(1.0, LINE),
+                Stroke::new(1.0, colors.line),
             );
             painter.text(
                 pos2(x, self.area.bottom() + 7.0),
                 Align2::CENTER_TOP,
                 year.to_string(),
                 theme::sans(11.0),
-                MUTED,
+                colors.muted,
             );
         }
     }

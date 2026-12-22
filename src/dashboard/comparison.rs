@@ -4,7 +4,7 @@ use crate::{
     archive::{CalendarDay, Edition, Units, Weather},
     layout,
     selection::Selection,
-    theme::{self, COLD, GREEN, HOT, INK, MUTED},
+    theme::{self, Palette},
 };
 use chrono::{Datelike, NaiveDate};
 use eframe::egui::{Align, Color32, Layout, Margin, Ui};
@@ -60,11 +60,12 @@ impl Table {
 }
 
 pub fn show(ui: &mut Ui, selection: &Selection, units: Units) -> Option<NaiveDate> {
+    let colors = theme::colors(ui);
     let table = Table {
         compact: ui.available_width() < COMPACT_BELOW_WIDTH,
     };
     let year = selection.date().year();
-    theme::card()
+    theme::card(ui)
         .inner_margin(Margin::symmetric(table.side_margin(), 10))
         .show(ui, |ui| {
             ui.spacing_mut().interact_size.y = 21.0;
@@ -74,7 +75,7 @@ pub fn show(ui: &mut Ui, selection: &Selection, units: Units) -> Option<NaiveDat
             theme::rule(ui);
             layout::columns(ui, &table.fractions(), table.gap(), |columns| {
                 for (column, header) in columns.iter_mut().zip(table.headers()) {
-                    column.label(theme::text(header, theme::strong(10.0), MUTED));
+                    column.label(theme::text(header, theme::strong(10.0), colors.muted));
                 }
             });
             let mut choice = None;
@@ -92,16 +93,17 @@ pub fn show(ui: &mut Ui, selection: &Selection, units: Units) -> Option<NaiveDat
 }
 
 fn title(ui: &mut Ui, selection: &Selection) {
+    let colors = theme::colors(ui);
     let day = CalendarDay::from(selection.date());
     ui.horizontal_wrapped(|ui| {
         ui.label(theme::text(
             format!("Compare editions for {}", day.short_label()),
             theme::display(23.0),
-            INK,
+            colors.ink,
         ));
         if ui.available_width() > TITLE_TAG_MIN_WIDTH {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(theme::kicker("SAME CALENDAR DAY", GREEN));
+                ui.label(theme::kicker("SAME CALENDAR DAY", colors.green));
             });
         }
     });
@@ -116,6 +118,7 @@ fn row(
     year: i32,
     hint: &str,
 ) -> Option<NaiveDate> {
+    let colors = theme::colors(ui);
     let edition = selection.history.in_year(year);
     layout::columns(ui, &table.fractions(), table.gap(), |columns| {
         let opened = edition_cell(&mut columns[0], table, selection, year, hint, edition);
@@ -123,10 +126,10 @@ fn row(
             Some(edition) => {
                 let weather = edition.weather;
                 let cells = [
-                    (units.temp(weather.high_c), INK),
-                    (units.temp(weather.low_c), INK),
-                    (units.precip(weather.precip_mm), INK),
-                    high_versus_average(weather, selection.history.average, units),
+                    (units.temp(weather.high_c), colors.ink),
+                    (units.temp(weather.low_c), colors.ink),
+                    (units.precip(weather.precip_mm), colors.ink),
+                    high_versus_average(weather, selection.history.average, units, colors),
                 ];
                 for (column, (text, color)) in columns[1..].iter_mut().zip(cells) {
                     column.add_space(3.0);
@@ -136,7 +139,7 @@ fn row(
             None => {
                 for column in &mut columns[1..] {
                     column
-                        .label(theme::text("—", theme::sans(12.0), MUTED))
+                        .label(theme::text("—", theme::sans(12.0), colors.muted))
                         .on_hover_text("No edition for this day in that year");
                 }
             }
@@ -154,6 +157,7 @@ fn edition_cell(
     hint: &str,
     edition: Option<Edition>,
 ) -> Option<NaiveDate> {
+    let muted = theme::colors(ui).muted;
     ui.horizontal_wrapped(|ui| {
         let opened = match edition {
             Some(edition) => theme::chip(ui, &year.to_string(), edition.date == selection.date())
@@ -161,12 +165,12 @@ fn edition_cell(
                 .clicked()
                 .then_some(edition.date),
             None => {
-                ui.label(theme::text(year.to_string(), theme::strong(12.0), MUTED));
+                ui.label(theme::text(year.to_string(), theme::strong(12.0), muted));
                 None
             }
         };
         if !table.compact {
-            ui.label(theme::text(hint, theme::sans(11.0), MUTED));
+            ui.label(theme::text(hint, theme::sans(11.0), muted));
         }
         opened
     })
@@ -178,15 +182,16 @@ fn high_versus_average(
     weather: Weather,
     average: Option<Weather>,
     units: Units,
+    colors: &Palette,
 ) -> (String, Color32) {
     let Some(average) = average else {
-        return ("—".to_owned(), MUTED);
+        return ("—".to_owned(), colors.muted);
     };
     let degrees = units.temp_difference(weather.high_c - average.high_c);
     let unit = units.degree_unit();
     match degrees {
-        0 => (format!("0{unit}"), MUTED),
-        positive if positive > 0 => (format!("{positive:+}{unit}"), HOT),
-        negative => (format!("{negative:+}{unit}"), COLD),
+        0 => (format!("0{unit}"), colors.muted),
+        positive if positive > 0 => (format!("{positive:+}{unit}"), colors.hot),
+        negative => (format!("{negative:+}{unit}"), colors.cold),
     }
 }

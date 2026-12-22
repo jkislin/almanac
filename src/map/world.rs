@@ -1,14 +1,9 @@
 //! The bundled world map: land, lakes and country borders from Natural Earth.
 
 use super::projection::{project, Transform};
+use crate::theme::MapColors;
 use eframe::egui::{self, Color32, Painter, Pos2, Rect, Stroke};
 use std::ops::Range;
-
-const WATER: Color32 = Color32::from_rgb(229, 239, 235);
-const LAND: Color32 = Color32::from_rgb(205, 222, 201);
-pub(super) const COAST: Color32 = Color32::from_rgb(163, 188, 166);
-const BORDERS: Color32 = Color32::from_rgb(171, 193, 172);
-const GRID: Color32 = Color32::from_rgba_premultiplied(43, 65, 49, 75);
 
 /// `scripts/make_map.py` regenerates this file.
 const MAP_DATA: &str = include_str!("../../assets/world.txt");
@@ -91,17 +86,17 @@ impl WorldMap {
         map
     }
 
-    pub(super) fn draw(&self, painter: &Painter, t: Transform) {
-        painter.rect_filled(t.rect, 0, WATER);
-        draw_polygons(painter, t, &self.land, LAND);
-        draw_polygons(painter, t, &self.lakes, WATER);
+    pub(super) fn draw(&self, painter: &Painter, t: Transform, colors: &MapColors) {
+        painter.rect_filled(t.rect, 0, colors.water);
+        draw_polygons(painter, t, &self.land, colors.land, colors.coast);
+        draw_polygons(painter, t, &self.lakes, colors.water, colors.coast);
         for border in self.borders.iter().filter(|border| border.len() > 1) {
             painter.add(egui::Shape::line(
                 border.iter().map(|&point| t.to_screen(point)).collect(),
-                Stroke::new(0.6, BORDERS),
+                Stroke::new(0.6, colors.borders),
             ));
         }
-        draw_graticule(painter, t);
+        draw_graticule(painter, t, colors.grid);
     }
 }
 
@@ -115,8 +110,14 @@ fn parse_points(ring: &str) -> Vec<Pos2> {
         .collect()
 }
 
-/// Fills the polygons on screen with one mesh, then outlines each of their rings.
-fn draw_polygons(painter: &Painter, t: Transform, polygons: &[Polygon], fill: Color32) {
+/// Fills the polygons on screen with one mesh, then draws a line in `outline` around each of their rings.
+fn draw_polygons(
+    painter: &Painter,
+    t: Transform,
+    polygons: &[Polygon],
+    fill: Color32,
+    outline: Color32,
+) {
     let on_screen: Vec<&Polygon> = polygons
         .iter()
         .filter(|polygon| t.rect.intersects(t.rect_to_screen(polygon.bounds)))
@@ -135,18 +136,18 @@ fn draw_polygons(painter: &Painter, t: Transform, polygons: &[Polygon], fill: Co
 
     for polygon in on_screen {
         for ring in &polygon.rings {
-            let outline = polygon.points[ring.clone()]
+            let points = polygon.points[ring.clone()]
                 .iter()
                 .map(|&point| t.to_screen(point))
                 .collect();
-            painter.add(egui::Shape::closed_line(outline, Stroke::new(0.8, COAST)));
+            painter.add(egui::Shape::closed_line(points, Stroke::new(0.8, outline)));
         }
     }
 }
 
 /// Faint meridians and parallels every 30 degrees.
-fn draw_graticule(painter: &Painter, t: Transform) {
-    let stroke = Stroke::new(0.45, GRID);
+fn draw_graticule(painter: &Painter, t: Transform, color: Color32) {
+    let stroke = Stroke::new(0.45, color);
     for lon in (-180..=180).step_by(30) {
         painter.line_segment(
             [

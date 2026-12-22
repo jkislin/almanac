@@ -14,7 +14,7 @@ use crate::{
     layout,
     map::Atlas,
     selection::Selection,
-    theme::{self, GREEN, INK, MUTED},
+    theme,
 };
 use eframe::egui::{vec2, Align, Layout, Sense, Ui};
 
@@ -96,26 +96,28 @@ fn title(ui: &mut Ui, selection: &Selection) {
 }
 
 fn place_heading(ui: &mut Ui, place: &Place, page_width: f32) {
+    let colors = theme::colors(ui);
     ui.horizontal(|ui| {
         ui.spacing_mut().interact_size.y = 19.0;
         let (pin, _) = ui.allocate_exact_size(vec2(17.0, 17.0), Sense::hover());
-        Icon::Pin.paint(ui.painter(), pin.center(), 17.0, GREEN);
-        ui.label(theme::kicker(place.area().to_uppercase(), GREEN));
+        Icon::Pin.paint(ui.painter(), pin.center(), 17.0, colors.green);
+        ui.label(theme::kicker(place.area().to_uppercase(), colors.green));
     });
     let size = if page_width > LARGE_TITLE_MIN_WIDTH {
         43.0
     } else {
         38.0
     };
-    ui.label(theme::text(place.city, theme::display(size), INK));
+    ui.label(theme::text(place.city, theme::display(size), colors.ink));
 }
 
 fn date_heading(ui: &mut Ui, selection: &Selection) {
+    let colors = theme::colors(ui);
     let date = selection.date();
     ui.label(theme::text(
         date.format("%B %-d, %Y").to_string(),
         theme::display(24.0),
-        INK,
+        colors.ink,
     ));
     ui.label(theme::text(
         if date == selection.today {
@@ -124,7 +126,7 @@ fn date_heading(ui: &mut Ui, selection: &Selection) {
             format!("{} edition", date.format("%A"))
         },
         theme::sans(12.0),
-        MUTED,
+        colors.muted,
     ));
 }
 
@@ -136,6 +138,6 @@ fn method_note(ui: &mut Ui) {
             BASELINE_YEARS.end()
         ),
         theme::sans(11.5),
-        MUTED,
+        theme::colors(ui).muted,
     ));
 }

@@ -2,19 +2,17 @@
 
 use super::{
     projection::{project, Transform},
-    world::{WorldMap, COAST},
+    world::WorldMap,
 };
 use crate::{
     catalog::{Place, PLACES},
     icons::Icon,
-    theme::{self, CARD, DARK, GREEN, INK, LINE, MINT, MUTED},
+    theme::{self, Palette, FOREST, ON_FOREST},
 };
 use eframe::egui::{
-    self, pos2, vec2, Align2, Color32, CursorIcon, Id, Painter, Pos2, Rect, Response, Sense,
-    Stroke, StrokeKind, Ui, WidgetInfo, WidgetType,
+    self, pos2, vec2, Align2, CursorIcon, Id, Painter, Pos2, Rect, Response, Sense, Stroke,
+    StrokeKind, Ui, WidgetInfo, WidgetType,
 };
-
-const OCEAN_NAME: Color32 = Color32::from_rgb(94, 120, 106);
 
 /// How much of the world, in world units, fits the map at zoom 1.
 const WORLD_WIDTH: f32 = 370.0;
@@ -128,15 +126,16 @@ impl MapView {
         let pointer = ui.input(|input| input.pointer.hover_pos());
         self.pan_and_zoom(ui, &response, pointer);
 
+        let colors = theme::colors(ui);
         let t = self.transform(rect);
-        world.draw(&painter, t);
+        world.draw(&painter, t, &colors.map);
         if self.zoom < OCEAN_NAMES_MAX_ZOOM && rect.width() > OCEAN_NAMES_MIN_WIDTH {
-            paint_ocean_names(&painter, t);
+            paint_ocean_names(&painter, t, colors);
         }
 
         let hovered = hovered_place(&response, pointer, t);
-        paint_pins(&painter, t, selected, hovered);
-        paint_compass(&painter, rect);
+        paint_pins(&painter, t, colors, selected, hovered);
+        paint_compass(&painter, rect, colors);
         set_cursor(ui.ctx(), &response, hovered.is_some());
         self.zoom_buttons(ui, &painter, response.id, rect);
 
@@ -157,6 +156,7 @@ impl MapView {
     }
 
     fn zoom_buttons(&mut self, ui: &mut Ui, painter: &Painter, map_id: Id, rect: Rect) {
+        let colors = theme::colors(ui);
         let first_button = rect.right_top() + vec2(-40.0, 10.0);
         for (index, control) in Control::ALL.into_iter().enumerate() {
             let button = Rect::from_min_size(
@@ -169,11 +169,13 @@ impl MapView {
             painter.rect(
                 button,
                 6,
-                if active { MINT } else { CARD },
-                Stroke::new(1.0, if active { GREEN } else { LINE }),
+                if active { colors.mint } else { colors.card },
+                Stroke::new(1.0, if active { colors.green } else { colors.line }),
                 StrokeKind::Inside,
             );
-            control.icon().paint(painter, button.center(), 17.0, INK);
+            control
+                .icon()
+                .paint(painter, button.center(), 17.0, colors.ink);
             let clicked = response
                 .on_hover_cursor(CursorIcon::PointingHand)
                 .on_hover_text(control.label())
@@ -215,32 +217,44 @@ fn hovered_place(
         .map(|(_, place)| place)
 }
 
-fn paint_pins(painter: &Painter, t: Transform, selected: Option<&Place>, hovered: Option<&Place>) {
+fn paint_pins(
+    painter: &Painter,
+    t: Transform,
+    colors: &Palette,
+    selected: Option<&Place>,
+    hovered: Option<&Place>,
+) {
     for place in PLACES {
         let at = pin_position(t, place);
         if t.rect.contains(at) {
-            painter.circle(at, 3.1, GREEN, Stroke::new(0.9, CARD));
+            painter.circle(at, 3.1, colors.green, Stroke::new(0.9, colors.card));
         }
     }
     if let Some(place) = selected {
         // The selected city's name hides while another city is hovered.
         let name_hidden = hovered.is_some_and(|other| other.id != place.id);
-        paint_highlight(painter, t, place, !name_hidden);
+        paint_highlight(painter, t, colors, place, !name_hidden);
     }
     let hovered_other =
         hovered.filter(|hover| !selected.is_some_and(|chosen| chosen.id == hover.id));
     if let Some(place) = hovered_other {
-        paint_highlight(painter, t, place, true);
+        paint_highlight(painter, t, colors, place, true);
     }
 }
 
-fn paint_highlight(painter: &Painter, t: Transform, place: &Place, with_name: bool) {
+fn paint_highlight(
+    painter: &Painter,
+    t: Transform,
+    colors: &Palette,
+    place: &Place,
+    with_name: bool,
+) {
     let at = pin_position(t, place);
     if !t.rect.shrink(1.0).contains(at) {
         return;
     }
-    painter.circle(at, 8.6, CARD, Stroke::new(1.0, GREEN));
-    painter.circle_filled(at, 5.5, GREEN);
+    painter.circle(at, 8.6, colors.card, Stroke::new(1.0, colors.green));
+    painter.circle_filled(at, 5.5, colors.green);
     if with_name {
         paint_name(painter, t.rect, at, place);
     }
@@ -248,7 +262,7 @@ fn paint_highlight(painter: &Painter, t: Transform, place: &Place, with_name: bo
 
 /// A dark tag with the city's name beside its pin, kept inside the map.
 fn paint_name(painter: &Painter, map_rect: Rect, pin: Pos2, place: &Place) {
-    let galley = painter.layout_no_wrap(place.city.to_owned(), theme::strong(11.0), CARD);
+    let galley = painter.layout_no_wrap(place.city.to_owned(), theme::strong(11.0), ON_FOREST);
     let size = galley.size() + vec2(16.0, 8.0);
     let x = if pin.x + 12.0 + size.x < map_rect.right() - 5.0 {
         pin.x + 12.0
@@ -258,31 +272,36 @@ fn paint_name(painter: &Painter, map_rect: Rect, pin: Pos2, place: &Place) {
     .max(map_rect.left() + 4.0);
     let y = (pin.y - size.y * 0.5).clamp(map_rect.top() + 4.0, map_rect.bottom() - size.y - 4.0);
     let rect = Rect::from_min_size(pos2(x, y), size);
-    painter.rect_filled(rect, 5, DARK);
-    painter.galley(rect.min + vec2(8.0, 4.0), galley, CARD);
+    painter.rect_filled(rect, 5, FOREST);
+    painter.galley(rect.min + vec2(8.0, 4.0), galley, ON_FOREST);
 }
 
-fn paint_ocean_names(painter: &Painter, t: Transform) {
+fn paint_ocean_names(painter: &Painter, t: Transform, colors: &Palette) {
     for (name, lon, lat) in OCEAN_NAMES {
         painter.text(
             t.to_screen(project(lon, lat)),
             Align2::CENTER_CENTER,
             name,
             theme::strong(8.5),
-            OCEAN_NAME,
+            colors.map.ocean_names,
         );
     }
 }
 
-fn paint_compass(painter: &Painter, rect: Rect) {
+fn paint_compass(painter: &Painter, rect: Rect, colors: &Palette) {
     let center = rect.left_bottom() + vec2(21.0, -21.0);
-    painter.circle(center, 12.0, CARD, Stroke::new(0.8, COAST));
+    painter.circle(
+        center,
+        12.0,
+        colors.card,
+        Stroke::new(0.8, colors.map.coast),
+    );
     painter.text(
         center,
         Align2::CENTER_CENTER,
         "N",
         theme::strong(9.5),
-        MUTED,
+        colors.muted,
     );
     painter.add(egui::Shape::convex_polygon(
         vec![
@@ -290,7 +309,7 @@ fn paint_compass(painter: &Painter, rect: Rect) {
             center + vec2(3.0, -10.0),
             center + vec2(0.0, -15.0),
         ],
-        GREEN,
+        colors.green,
         Stroke::NONE,
     ));
 }

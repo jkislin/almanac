@@ -4,7 +4,7 @@ use crate::{
     archive::{max_days_in_month, CalendarDay},
     icons::Icon,
     selection::Selection,
-    theme::{self, GREEN, INK, MUTED},
+    theme,
 };
 use chrono::{Datelike, NaiveDate};
 use eframe::egui::{vec2, Align, Button, ComboBox, Grid, Layout, Margin, Sense, Ui};
@@ -51,7 +51,7 @@ pub struct Clicks {
 
 pub fn show(ui: &mut Ui, selection: &Selection) -> Clicks {
     let width = ui.available_width();
-    theme::card()
+    theme::card(ui)
         .inner_margin(Margin::symmetric(13, 7))
         .show(ui, |ui| {
             ui.set_width(width - 28.0);
@@ -82,7 +82,7 @@ pub fn show(ui: &mut Ui, selection: &Selection) -> Clicks {
                 ui.label(theme::text(
                     "Only leap years have a February 29 edition.",
                     theme::sans(11.0),
-                    MUTED,
+                    theme::colors(ui).muted,
                 ));
             }
             clicks
@@ -98,10 +98,11 @@ fn day_and_year_pickers(ui: &mut Ui, selection: &Selection) -> Option<NaiveDate>
 
 /// Month and day drop-downs. Picking a day that doesn't exist in the selected year opens its nearest earlier edition.
 fn calendar_day_row(ui: &mut Ui, date: NaiveDate, today: NaiveDate) -> Option<NaiveDate> {
+    let colors = theme::colors(ui);
     ui.horizontal(|ui| {
         let (icon, _) = ui.allocate_exact_size(vec2(21.0, 28.0), Sense::hover());
-        Icon::Calendar.paint(ui.painter(), icon.center(), 19.0, GREEN);
-        ui.label(theme::kicker("CALENDAR DAY", MUTED));
+        Icon::Calendar.paint(ui.painter(), icon.center(), 19.0, colors.green);
+        ui.label(theme::kicker("CALENDAR DAY", colors.muted));
 
         let current_month = date.month();
         let month = MONTH_MENU
@@ -140,8 +141,9 @@ fn calendar_day_row(ui: &mut Ui, date: NaiveDate, today: NaiveDate) -> Option<Na
 fn year_row(ui: &mut Ui, selection: &Selection) -> Option<NaiveDate> {
     let history = &selection.history;
     let year = selection.date().year();
+    let colors = theme::colors(ui);
     ui.horizontal(|ui| {
-        ui.label(theme::kicker("YEAR", MUTED));
+        ui.label(theme::kicker("YEAR", colors.muted));
         let earlier = step_button(
             ui,
             "‹",
@@ -254,9 +256,10 @@ impl GridMenu {
         is_current: impl Fn(T) -> bool,
     ) -> Option<T> {
         let mut picked = None;
+        let ink = theme::colors(ui).ink;
         let mut combo = ComboBox::from_id_salt(self.id)
             .width(self.width)
-            .selected_text(theme::text(label, theme::strong(13.0), INK));
+            .selected_text(theme::text(label, theme::strong(13.0), ink));
         if let Some(height) = self.list_height {
             combo = combo.height(height);
         }
@@ -281,7 +284,8 @@ impl GridMenu {
 }
 
 fn grid_button(ui: &mut Ui, text: String, size: [f32; 2], selected: bool) -> bool {
-    let button = Button::new(theme::text(text, theme::strong(12.0), INK))
+    let ink = theme::colors(ui).ink;
+    let button = Button::new(theme::text(text, theme::strong(12.0), ink))
         .selected(selected)
         .corner_radius(6);
     ui.add_sized(size, button).clicked()

@@ -3,9 +3,12 @@
 use crate::{app::Almanac, selection::Selection};
 use chrono::{DateTime, TimeZone, Utc};
 use eframe::egui::{
-    epaint::CircleShape, vec2, Context, Event, FullOutput, Key, Modifiers, PointerButton, Pos2,
-    RawInput, Rect, Shape, Vec2,
+    accesskit::Role,
+    epaint::{CircleShape, ColorMode},
+    pos2, vec2, Color32, Context, Event, FullOutput, Key, Modifiers, PointerButton, Pos2, RawInput,
+    Rect, Shape, Theme, Vec2,
 };
+use std::collections::HashSet;
 
 /// Runs `Almanac` frame by frame in a virtual window.
 pub struct UiTest {
@@ -14,6 +17,8 @@ pub struct UiTest {
     pub size: Vec2,
     /// The app's clock. Tests may move it.
     pub now: DateTime<Utc>,
+    /// The theme the operating system reports. `None` is a system that can't say, like this one.
+    pub system_theme: Option<Theme>,
     /// Everything painted by the most recent frame.
     pub output: FullOutput,
 }
@@ -23,11 +28,13 @@ impl UiTest {
     /// still the 16th in Seattle and already the 17th in Tokyo.
     pub fn new(width: f32, height: f32) -> Self {
         let ctx = Context::default();
+        ctx.enable_accesskit();
         let mut test = Self {
             app: Almanac::with_context(&ctx),
             ctx,
             size: vec2(width, height),
             now: Utc.with_ymd_and_hms(2026, 8, 17, 2, 0, 0).unwrap(),
+            system_theme: None,
             output: FullOutput::default(),
         };
         test.frame(vec![], Modifiers::NONE);
@@ -42,15 +49,37 @@ impl UiTest {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
                 events,
                 modifiers,
+                system_theme: self.system_theme,
                 ..RawInput::default()
             },
             |ctx| self.app.show(ctx, self.now),
         );
     }
 
+    /// The theme the app is showing.
+    pub fn theme(&self) -> Theme {
+        self.ctx.theme()
+    }
+
     /// The center of the first painted text equal to `label` that is not clipped away.
     pub fn find(&self, label: &str) -> Option<Pos2> {
         self.text_positions(label).next()
+    }
+
+    /// The center of the button with the accessible name `label`. Unlike [`Self::find`] this also
+    /// finds buttons that show an icon instead of text.
+    pub fn find_button(&self, label: &str) -> Option<Pos2> {
+        let update = self.output.platform_output.accesskit_update.as_ref()?;
+        update.nodes.iter().find_map(|(_, node)| {
+            if node.role() != Role::Button || node.label() != Some(label) {
+                return None;
+            }
+            let bounds = node.bounds()?;
+            Some(pos2(
+                ((bounds.x0 + bounds.x1) / 2.0) as f32,
+                ((bounds.y0 + bounds.y1) / 2.0) as f32,
+            ))
+        })
     }
 
     /// The centers of all visible painted text equal to `label`.
@@ -98,11 +127,51 @@ impl UiTest {
             .collect()
     }
 
+    /// Every solid color the most recent frame painted: fills, outlines, lines and text.
+    pub fn painted_colors(&self) -> HashSet<Color32> {
+        fn collect(shape: &Shape, colors: &mut HashSet<Color32>) {
+            match shape {
+                Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, colors)),
+                Shape::Circle(circle) => colors.extend([circle.fill, circle.stroke.color]),
+                Shape::Rect(rect) => colors.extend([rect.fill, rect.stroke.color]),
+                Shape::LineSegment { stroke, .. } => {
+                    colors.insert(stroke.color);
+                }
+                Shape::Path(path) => {
+                    colors.insert(path.fill);
+                    if let ColorMode::Solid(color) = path.stroke.color {
+                        colors.insert(color);
+                    }
+                }
+                Shape::Text(text) => {
+                    for section in &text.galley.job.sections {
+                        colors.insert(text.override_text_color.unwrap_or(section.format.color));
+                    }
+                }
+                Shape::Mesh(mesh) => colors.extend(mesh.vertices.iter().map(|vertex| vertex.color)),
+                _ => {}
+            }
+        }
+        let mut colors = HashSet::new();
+        for clipped in &self.output.shapes {
+            collect(&clipped.shape, &mut colors);
+        }
+        colors
+    }
+
     /// Clicks the visible text `label`, then lets the screen settle.
     pub fn click(&mut self, label: &str) {
         let position = self
             .find(label)
             .unwrap_or_else(|| panic!("missing visible {label:?}"));
+        self.click_at(position);
+    }
+
+    /// Clicks the button with the accessible name `label`.
+    pub fn click_button(&mut self, label: &str) {
+        let position = self
+            .find_button(label)
+            .unwrap_or_else(|| panic!("missing button {label:?}"));
         self.click_at(position);
     }
 
