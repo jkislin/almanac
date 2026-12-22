@@ -12,7 +12,7 @@ cargo run --locked
 
 The GUI uses [egui/eframe](https://github.com/emilk/egui) and needs a graphical desktop. For tests, use `cargo test --locked`.
 
-![Alnomac dashboard for Saranac Lake, showing the selected day versus average, both temperature ranges, and the location map](docs/dashboard.png)
+![Alnomac’s full New York location view in dark mode, including the day comparison, map, temperature history, and year table](docs/dashboard.png)
 
 [Temperature history and year comparison preview](docs/temperature-history.png)
 
