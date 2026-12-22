@@ -24,13 +24,9 @@ pub(crate) struct Palette {
     pub green: Color32,
     /// A pale wash of the accent, behind badges and hovered or selected controls.
     pub mint: Color32,
-    /// Warm, cool and wet accents for temperatures and rain, each with a tint for card backgrounds.
+    /// Warm and cool accents for temperatures.
     pub hot: Color32,
     pub cold: Color32,
-    pub wet: Color32,
-    pub hot_tint: Color32,
-    pub cold_tint: Color32,
-    pub wet_tint: Color32,
     /// The shadow under pop-ups.
     shadow: Color32,
     pub map: MapColors,
@@ -59,10 +55,6 @@ impl Palette {
         mint: Color32::from_rgb(230, 238, 225),
         hot: Color32::from_rgb(143, 64, 47),
         cold: Color32::from_rgb(48, 90, 117),
-        wet: Color32::from_rgb(58, 99, 73),
-        hot_tint: Color32::from_rgb(248, 235, 226),
-        cold_tint: Color32::from_rgb(232, 240, 245),
-        wet_tint: Color32::from_rgb(232, 241, 228),
         shadow: Color32::from_black_alpha(25),
         map: MapColors {
             water: Color32::from_rgb(229, 239, 235),
@@ -85,10 +77,6 @@ impl Palette {
         mint: Color32::from_rgb(31, 54, 44),
         hot: Color32::from_rgb(240, 150, 122),
         cold: Color32::from_rgb(128, 187, 224),
-        wet: Color32::from_rgb(122, 196, 150),
-        hot_tint: Color32::from_rgb(52, 33, 28),
-        cold_tint: Color32::from_rgb(25, 41, 52),
-        wet_tint: Color32::from_rgb(27, 47, 35),
         shadow: Color32::from_black_alpha(100),
         map: MapColors {
             water: Color32::from_rgb(12, 21, 17),
@@ -126,10 +114,6 @@ impl Palette {
             self.mint,
             self.hot,
             self.cold,
-            self.wet,
-            self.hot_tint,
-            self.cold_tint,
-            self.wet_tint,
             self.shadow,
             map.water,
             map.land,

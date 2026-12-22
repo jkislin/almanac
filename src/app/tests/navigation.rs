@@ -12,7 +12,7 @@ fn date(year: i32, month: u32, day: u32) -> NaiveDate {
 #[test]
 fn gui_searches_from_the_masthead_and_jumps_to_the_same_day() {
     let mut ui = UiTest::new(1280.0, 810.0);
-    assert!(ui.find("Weather Almanac").is_some());
+    assert!(ui.find("Alnomac").is_some());
     assert!(ui.find("Explore the map").is_some());
     assert!(ui.app.selection.is_none());
 
@@ -119,16 +119,16 @@ fn masthead_stays_visible_when_the_window_is_narrow() {
     ui.key(Key::K, Modifiers::COMMAND);
     assert!(ui.find("New York, New York, United States").is_some());
     ui.key(Key::Enter, Modifiers::NONE);
-    assert!(ui.find("Weather Almanac").is_some());
+    assert!(ui.find("Alnomac").is_some());
     assert!(ui.find("Search a demo city…").is_some());
     assert!(ui.find("SIMULATED DATA").is_some());
-    assert!(ui.find("Weather Almanac").unwrap().y < 57.0);
+    assert!(ui.find("Alnomac").unwrap().y < 57.0);
     assert!(ui.find("CALENDAR DAY").is_some());
 
     // Home and the units keep their room in the first row; the theme switch sits under them, beside
     // the data badge.
     let toggle = ui.find_button("Switch to dark mode").expect("theme switch");
-    assert!(toggle.y > ui.find("Weather Almanac").unwrap().y + 30.0);
+    assert!(toggle.y > ui.find("Alnomac").unwrap().y + 30.0);
     assert!(toggle.x < 440.0 - 19.0);
     assert!(ui.find("SIMULATED DATA").unwrap().x < toggle.x - 60.0);
     assert!(ui.find("°F").unwrap().x - ui.find("Home").unwrap().x > 75.0);

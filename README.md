@@ -1,6 +1,6 @@
-# Weather Almanac
+# Alnomac
 
-A Rust desktop GUI for exploring what the weather on a particular calendar day is usually like, and how far it has strayed from those averages. This is a GUI prototype: **all weather readings, averages, and records are simulated**, and the app makes no network requests at runtime.
+**The anomaly almanac.** A Rust desktop app for exploring what the weather on a particular calendar day is usually like, and how far it has strayed from those averages. **All weather readings, averages, and records are simulated**, and the app makes no network requests at runtime.
 
 ## How to run it
 
@@ -12,19 +12,17 @@ cargo run --locked
 
 The GUI uses [egui/eframe](https://github.com/emilk/egui) and needs a graphical desktop. For tests, use `cargo test --locked`.
 
-![Weather Almanac dashboard for Saranac Lake, showing the selected day versus average and the location map](docs/dashboard.png)
+![Alnomac dashboard for Saranac Lake, showing the selected day versus average, both temperature ranges, and the location map](docs/dashboard.png)
 
-[Record book and temperature history preview](docs/temperature-history.png)
+[Temperature history and year comparison preview](docs/temperature-history.png)
 
 ## Explore the archive
 
 1. Search for a demo city, choose one of the suggested cities, or select a dot on the map. Use ↑/↓ and Enter in search, or use Ctrl/⌘+K to jump to the search box.
 2. The city opens on **today in that city’s time zone**. An **instance** is one year’s entry for the selected city and calendar day.
 3. Change the month and day independently of the year. Use the year menu or arrows to switch between available instances without changing the calendar day; the arrows skip non-leap years for February 29. **Last year** and **10 years ago** count back from the city’s current year.
-4. The record book sits directly above **Temperature history**. It pairs the highest daily high with the lowest daily low. The lowest daily high and highest daily low are the same size, in muted colors. The wettest day stays in its own group. Click a record’s year to open its instance.
+4. The **vs average** card compares the selected readings with their averages. Below them, separate lines show the archive ranges for daily highs and lows, with the year that set each endpoint. Each line marks the selected reading and its average.
 5. Choose **Temperature history** to see daily highs and lows for that same calendar day across the archive. The comparison table shows up to seven years, with the selected year centered when possible. It sits to the right of the graph, or below it in a narrow window. Hover over the graph to read both temperatures, or click a year in the graph or table to open its instance. Years without an instance have no plotted point and show dashes in the table.
-
-The day comparison shows how far the daily high and daily low each differ from their own averages.
 
 Use **Home** in the top bar to return to the start page and its world map. To try a new location, simply search for it.
 
@@ -34,7 +32,7 @@ The demo data start in 1980. The baseline is the average of available instances 
 
 ## Code layout
 
-This is one Cargo package. `src/main.rs` opens the window; `src/lib.rs` exposes `Almanac` and lists the internal modules. The archive and city catalog don't depend on egui.
+This is one Cargo package. `src/main.rs` opens the window; `src/lib.rs` exposes `Alnomac` and lists the internal modules. The archive and city catalog don't depend on egui.
 
 | To change… | Start here |
 | --- | --- |
@@ -46,7 +44,7 @@ This is one Cargo package. `src/main.rs` opens the window; `src/lib.rs` exposes 
 | The offline world map | `src/map.rs` builds the map card. `src/map/` handles the basemap, coordinates, and pan, zoom, and pins. |
 | Fonts, colors, buttons, and spacing | `src/theme.rs` and `src/theme/palette.rs` handle both modes. `src/layout.rs` holds shared layout helpers; `src/icons.rs` draws icons. |
 
-Screens read the current selection and return an `Action` when the user asks to change pages, dates, or settings. `Almanac::apply` handles those actions. Search and map widgets keep their own input state, such as the highlighted result or zoom level.
+Screens read the current selection and return an `Action` when the user asks to change pages, dates, or settings. `Alnomac::apply` handles those actions. Search and map widgets keep their own input state, such as the highlighted result or zoom level.
 
 ### Working on the code
 

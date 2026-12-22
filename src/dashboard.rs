@@ -2,7 +2,6 @@
 
 mod date_bar;
 mod day_reading;
-mod record_book;
 mod temperature_chart;
 
 use crate::{
@@ -41,8 +40,6 @@ pub(crate) fn show(
     let map_pick = day_and_map(ui, selection, units, atlas);
 
     ui.add_space(14.0);
-    let record_pick = record_book::show(ui, selection, units);
-    ui.add_space(12.0);
     let jump_to_chart = matches!(date_control, Some(date_bar::Choice::ShowHistory));
     let chart_action = temperature_chart::show(ui, selection, units, jump_to_chart);
 
@@ -51,7 +48,6 @@ pub(crate) fn show(
         _ => None,
     };
     date_pick
-        .or(record_pick)
         .map(Action::OpenDate)
         .or(chart_action)
         .or_else(|| {
@@ -71,11 +67,14 @@ fn day_and_map(
 ) -> Option<&'static Place> {
     if ui.available_width() >= TWO_COLUMNS_MIN_WIDTH {
         layout::columns(ui, &[0.623, 0.377], 14.0, |columns| {
-            day_reading::show(&mut columns[0], selection, units);
-            location_panel(&mut columns[1], atlas, selection.place(), SIDE_MAP_HEIGHT)
+            let picked = location_panel(&mut columns[1], atlas, selection.place(), SIDE_MAP_HEIGHT);
+            // Include the note below the map, whose height depends on how its text wraps.
+            let row_height = columns[1].min_rect().height();
+            day_reading::show(&mut columns[0], selection, units, Some(row_height));
+            picked
         })
     } else {
-        day_reading::show(ui, selection, units);
+        day_reading::show(ui, selection, units, None);
         ui.add_space(12.0);
         location_panel(ui, atlas, selection.place(), STACKED_MAP_HEIGHT)
     }

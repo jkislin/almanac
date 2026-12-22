@@ -10,8 +10,6 @@ pub(crate) enum Icon {
     Pin,
     Calendar,
     Up,
-    Down,
-    Drop,
     Clock,
     Plus,
     Minus,
@@ -73,24 +71,6 @@ impl Icon {
             Self::Up => {
                 line(0.0, 6.0, 0.0, -6.0);
                 path(&[(-4.4, -1.5), (0.0, -6.0), (4.4, -1.5)]);
-            }
-            Self::Down => {
-                line(0.0, -6.0, 0.0, 6.0);
-                path(&[(-4.4, 1.5), (0.0, 6.0), (4.4, 1.5)]);
-            }
-            Self::Drop => {
-                path(&[
-                    (0.0, -7.1),
-                    (4.5, -1.0),
-                    (5.2, 2.0),
-                    (3.8, 5.0),
-                    (1.6, 6.5),
-                    (-1.6, 6.5),
-                    (-3.8, 5.0),
-                    (-5.2, 2.0),
-                    (-4.5, -1.0),
-                    (0.0, -7.1),
-                ]);
             }
             Self::Clock => {
                 painter.circle_stroke(center, 6.7 * scale, stroke);

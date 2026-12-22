@@ -29,8 +29,8 @@ pub(crate) enum Action {
     ScrollToTop,
 }
 
-/// The Weather Almanac desktop application.
-pub struct Almanac {
+/// The Alnomac desktop application.
+pub struct Alnomac {
     atlas: Atlas,
     search: PlaceSearch,
     /// The city being viewed; `None` on the start page.
@@ -40,7 +40,7 @@ pub struct Almanac {
     scroll_to_top: bool,
 }
 
-impl Almanac {
+impl Alnomac {
     /// Creates the app and installs its fonts and styles into the eframe context.
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         Self::with_context(&cc.egui_ctx)
@@ -147,7 +147,7 @@ impl Almanac {
     }
 }
 
-impl eframe::App for Almanac {
+impl eframe::App for Alnomac {
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.show(ctx, Utc::now());
     }

@@ -68,7 +68,7 @@ fn records_and_average_match_the_displayed_series() {
             (records.lowest_low.weather.low_c..=records.highest_low.weather.low_c)
                 .contains(&weather.low_c)
         );
-        assert!((0.0..=records.wettest.weather.precip_mm).contains(&weather.precip_mm));
+        assert!(weather.precip_mm >= 0.0);
     }
 }
 
@@ -118,7 +118,6 @@ fn the_newest_instance_keeps_a_tied_record() {
         records.lowest_high,
         records.highest_low,
         records.lowest_low,
-        records.wettest,
     ] {
         assert_eq!(record.date, newest.date);
     }

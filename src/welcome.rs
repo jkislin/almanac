@@ -1,4 +1,4 @@
-//! The start page: a city search box and world map, plus a short tour of what the almanac shows.
+//! The start page: city search, a world map, and a short tour of Alnomac.
 
 use crate::{
     app::Action,
@@ -8,6 +8,7 @@ use crate::{
     map::Atlas,
     search::PlaceSearch,
     theme::{self, FOREST, ON_FOREST, ON_FOREST_MUTED},
+    APP_NAME,
 };
 use eframe::egui::{vec2, Color32, Frame, Margin, Sense, Ui};
 
@@ -31,8 +32,8 @@ const FEATURES: [Feature; 3] = [
     Feature {
         number: "01",
         icon: Icon::Up,
-        heading: "The records",
-        detail: "Find the highest and lowest daily highs and lows, plus the wettest instance.",
+        heading: "Temperature extremes",
+        detail: "See the warmest and coldest daily highs and lows and the years they occurred.",
     },
     Feature {
         number: "02",
@@ -70,7 +71,10 @@ pub(crate) fn show(
 
     let colors = theme::colors(ui);
     ui.add_space(19.0);
-    ui.label(theme::kicker("INSIDE THE ALMANAC", colors.green));
+    ui.label(theme::kicker(
+        format!("INSIDE {}", APP_NAME.to_ascii_uppercase()),
+        colors.green,
+    ));
     ui.add_space(2.0);
     feature_cards(ui);
     ui.add_space(10.0);

@@ -1,6 +1,6 @@
-//! Weather Almanac: a desktop GUI for seeing how a day's weather compares with its history.
+//! Alnomac, the anomaly almanac: compare a day's weather with its history.
 //!
-//! The binary in `main.rs` launches [`Almanac`]. The `archive` and `catalog` are
+//! The binary in `main.rs` launches [`Alnomac`]. The `archive` and `catalog` are
 //! independent of the UI; `welcome` and `dashboard` render the two pages.
 
 mod app;
@@ -16,4 +16,7 @@ mod selection;
 mod theme;
 mod welcome;
 
-pub use app::Almanac;
+pub use app::Alnomac;
+
+/// Display name shared by the window title and masthead.
+pub const APP_NAME: &str = "Alnomac";

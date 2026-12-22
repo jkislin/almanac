@@ -2,7 +2,7 @@
 
 //! Desktop entry point and native window settings.
 
-use almanac::Almanac;
+use alnomac::{Alnomac, APP_NAME};
 use eframe::egui::ViewportBuilder;
 
 fn main() -> eframe::Result<()> {
@@ -13,8 +13,8 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "Weather Almanac",
+        APP_NAME,
         options,
-        Box::new(|cc| Ok(Box::new(Almanac::new(cc)))),
+        Box::new(|cc| Ok(Box::new(Alnomac::new(cc)))),
     )
 }

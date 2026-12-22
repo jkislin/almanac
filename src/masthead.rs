@@ -7,7 +7,7 @@ use crate::{
     icons::{self, Icon},
     layout::{self, PAGE_SIDE_MARGIN},
     search::PlaceSearch,
-    theme,
+    theme, APP_NAME,
 };
 use eframe::egui::{
     vec2, Button, Context, Frame, Margin, Sense, Theme, TopBottomPanel, Ui, WidgetInfo, WidgetType,
@@ -116,7 +116,7 @@ fn brand(ui: &mut Ui) {
     let (mark, _) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::hover());
     icons::brand_mark(ui.painter(), mark);
     ui.label(theme::text(
-        "Weather Almanac",
+        APP_NAME,
         theme::display(23.0),
         theme::colors(ui).ink,
     ));

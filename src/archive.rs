@@ -38,14 +38,13 @@ impl Instance {
     }
 }
 
-/// The extremes among a day's instances. When years tie, the most recent one holds the record.
+/// Temperature extremes among a day's instances. A tie goes to the most recent year.
 #[derive(Clone, Copy)]
 pub(crate) struct Records {
     pub(crate) highest_high: Instance,
     pub(crate) lowest_high: Instance,
     pub(crate) highest_low: Instance,
     pub(crate) lowest_low: Instance,
-    pub(crate) wettest: Instance,
 }
 
 impl Records {
@@ -55,7 +54,6 @@ impl Records {
             lowest_high: newest,
             highest_low: newest,
             lowest_low: newest,
-            wettest: newest,
         };
         // Walk newest to oldest. A tie must not replace the record.
         for &instance in older {
@@ -71,9 +69,6 @@ impl Records {
             }
             if weather.low_c < records.lowest_low.weather.low_c {
                 records.lowest_low = instance;
-            }
-            if weather.precip_mm > records.wettest.weather.precip_mm {
-                records.wettest = instance;
             }
         }
         records

@@ -2,7 +2,7 @@ use super::{install, Palette, FOREST, ON_FOREST, ON_FOREST_MUTED};
 use eframe::egui::{Color32, Context, Theme};
 
 /// The WCAG contrast ratio of two colors: 1 for identical colors, 21 for black on white.
-pub(crate) fn contrast_ratio(a: Color32, b: Color32) -> f32 {
+fn contrast_ratio(a: Color32, b: Color32) -> f32 {
     fn luminance(color: Color32) -> f32 {
         let linear = |channel: u8| {
             let value = f32::from(channel) / 255.0;
@@ -30,9 +30,6 @@ fn text_is_legible_in_both_themes() {
             ("the accent on cards", palette.green, palette.card),
             ("the accent on the page", palette.green, palette.paper),
             ("the accent on the pale accent", palette.green, palette.mint),
-            ("warm on its tint", palette.hot, palette.hot_tint),
-            ("cool on its tint", palette.cold, palette.cold_tint),
-            ("wet on its tint", palette.wet, palette.wet_tint),
             ("warm on cards", palette.hot, palette.card),
             ("cool on cards", palette.cold, palette.card),
             ("warm on the chart", palette.hot, palette.paper),

@@ -1,7 +1,7 @@
-//! The dark "vs average" panel: the selected instance beside the day's average.
+//! The selected day's readings, their averages, and the archive ranges for highs and lows.
 
 use crate::{
-    archive::{Units, Weather, BASELINE_YEARS},
+    archive::{Instance, Units, Weather, BASELINE_YEARS},
     layout,
     selection::Selection,
     theme::{self, FOREST, ON_FOREST, ON_FOREST_MUTED},
@@ -23,23 +23,35 @@ const BLURB_BACKGROUND: Color32 = Color32::from_rgb(53, 82, 68);
 const GOLD: Color32 = Color32::from_rgb(246, 199, 127);
 const RANGE_TRACK: Color32 = Color32::from_rgb(89, 121, 103);
 
-pub(super) fn show(ui: &mut Ui, selection: &Selection, units: Units) {
+/// On a split dashboard, `row_height` is the height of the neighboring map and note.
+pub(super) fn show(ui: &mut Ui, selection: &Selection, units: Units, row_height: Option<f32>) {
     let width = ui.available_width();
     let compact = width < COMPACT_BELOW_WIDTH;
-    let pad = if compact { 14 } else { 19 };
+    let stretched = row_height.is_some();
+    let side_padding = if compact { 14 } else { 19 };
+    let vertical_padding = if stretched { 16 } else { 10 };
+    // Leave room for the departure badges when they wrap below the title.
+    let vertical_spacing = match (stretched, width >= BLURBS_BESIDE_TITLE_MIN_WIDTH) {
+        (true, true) => 12.0,
+        (true, false) => 9.0,
+        (false, _) => 3.0,
+    };
     let frame = Frame::new()
         .fill(FOREST)
         .corner_radius(12)
-        .inner_margin(Margin::symmetric(pad, 10));
+        .inner_margin(Margin::symmetric(side_padding, vertical_padding));
     layout::full_width_frame(ui, frame, |ui| {
+        if let Some(height) = row_height {
+            ui.set_min_height((height - frame.total_margin().sum().y).max(0.0));
+        }
         ui.spacing_mut().interact_size.y = 17.0;
-        ui.spacing_mut().item_spacing.y = 3.0;
+        ui.spacing_mut().item_spacing.y = vertical_spacing;
         header(ui, selection);
         title(ui, selection, width, compact, units);
         ui.add_space(3.0);
         values(ui, selection, units, compact);
         ui.add_space(4.0);
-        high_range(ui, selection, units);
+        temperature_ranges(ui, selection, units);
     });
 }
 
@@ -155,66 +167,114 @@ fn values(ui: &mut Ui, selection: &Selection, units: Units, compact: bool) {
     });
 }
 
-/// A bar spanning the day's lowest to highest high, marking the average and the selected instance.
-fn high_range(ui: &mut Ui, selection: &Selection, units: Units) {
+fn temperature_ranges(ui: &mut Ui, selection: &Selection, units: Units) {
     let history = selection.history();
     let records = &history.records;
-    let lowest = records.lowest_high.weather.high_c;
-    let highest = records.highest_high.weather.high_c;
-    let selected = selection.instance().weather.high_c;
-    let average = history.average().map(|average| average.high_c);
-
-    ui.horizontal_wrapped(|ui| {
-        ui.label(theme::kicker("HIGHS ACROSS THE ARCHIVE", ON_FOREST_MUTED));
-        if ui.available_width() >= RANGE_KEY_MIN_WIDTH {
-            layout::right_to_left(ui, |ui| {
-                key_item(ui, "Selected", GOLD, Mark::Dot);
-                if average.is_some() {
-                    key_item(ui, "Avg.", ON_FOREST_MUTED, Mark::Tick);
-                }
-            });
-        }
-    });
-
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 17.0), Sense::hover());
-    let (left, right, y) = (rect.left() + 5.0, rect.right() - 5.0, rect.center().y);
-    let position = |value: f64| {
-        let fraction = if (highest - lowest).abs() > f64::EPSILON {
-            ((value - lowest) / (highest - lowest)).clamp(0.0, 1.0)
-        } else {
-            0.5
-        };
-        pos2(lerp(left..=right, fraction as f32), y)
+    let selected = selection.instance().weather;
+    let average = history.average();
+    let highs = TemperatureRange {
+        heading: "HIGHS ACROSS THE ARCHIVE",
+        name: "high",
+        minimum: records.lowest_high,
+        maximum: records.highest_high,
+        celsius: |weather| weather.high_c,
     };
-    ui.painter().line_segment(
-        [pos2(left, y), pos2(right, y)],
-        Stroke::new(5.0, RANGE_TRACK),
-    );
-    if let Some(average) = average {
-        let tick = position(average);
+    let lows = TemperatureRange {
+        heading: "LOWS ACROSS THE ARCHIVE",
+        name: "low",
+        minimum: records.lowest_low,
+        maximum: records.highest_low,
+        celsius: |weather| weather.low_c,
+    };
+    highs.show(ui, units, selected, average, true);
+    ui.add_space(6.0);
+    lows.show(ui, units, selected, average, false);
+}
+
+/// A high or low temperature range and the instances that set its endpoints.
+struct TemperatureRange {
+    heading: &'static str,
+    name: &'static str,
+    minimum: Instance,
+    maximum: Instance,
+    celsius: fn(Weather) -> f64,
+}
+
+impl TemperatureRange {
+    fn show(
+        &self,
+        ui: &mut Ui,
+        units: Units,
+        selected: Weather,
+        average: Option<Weather>,
+        show_key: bool,
+    ) {
+        let celsius = self.celsius;
+        let lowest = celsius(self.minimum.weather);
+        let highest = celsius(self.maximum.weather);
+        let selected = celsius(selected);
+        let average = average.map(celsius);
+
+        ui.horizontal_wrapped(|ui| {
+            ui.label(theme::kicker(self.heading, ON_FOREST_MUTED));
+            if show_key && ui.available_width() >= RANGE_KEY_MIN_WIDTH {
+                layout::right_to_left(ui, |ui| {
+                    key_item(ui, "Selected", GOLD, Mark::Dot);
+                    if average.is_some() {
+                        key_item(ui, "Avg.", ON_FOREST_MUTED, Mark::Tick);
+                    }
+                });
+            }
+        });
+
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 17.0), Sense::hover());
+        let (left, right, y) = (rect.left() + 5.0, rect.right() - 5.0, rect.center().y);
+        let span = highest - lowest;
+        let position = |value: f64| {
+            let fraction = if span > f64::EPSILON {
+                ((value - lowest) / span).clamp(0.0, 1.0)
+            } else {
+                0.5
+            };
+            pos2(lerp(left..=right, fraction as f32), y)
+        };
         ui.painter().line_segment(
-            [tick - vec2(0.0, 6.0), tick + vec2(0.0, 6.0)],
-            Stroke::new(2.0, ON_FOREST_MUTED),
+            [pos2(left, y), pos2(right, y)],
+            Stroke::new(5.0, RANGE_TRACK),
+        );
+        if let Some(average) = average {
+            let tick = position(average);
+            ui.painter().line_segment(
+                [tick - vec2(0.0, 6.0), tick + vec2(0.0, 6.0)],
+                Stroke::new(2.0, ON_FOREST_MUTED),
+            );
+        }
+        ui.painter()
+            .circle(position(selected), 5.7, GOLD, Stroke::new(1.0, FOREST));
+
+        let (labels, _) = ui.allocate_exact_size(vec2(ui.available_width(), 15.0), Sense::hover());
+        let label = |value, rank, year| {
+            format!(
+                "{} {rank} {} ({year})",
+                units.format_temperature(value),
+                self.name
+            )
+        };
+        ui.painter().text(
+            labels.left_center(),
+            Align2::LEFT_CENTER,
+            label(lowest, "lowest", self.minimum.year()),
+            theme::sans(10.5),
+            ON_FOREST_MUTED,
+        );
+        ui.painter().text(
+            labels.right_center(),
+            Align2::RIGHT_CENTER,
+            label(highest, "highest", self.maximum.year()),
+            theme::sans(10.5),
+            ON_FOREST_MUTED,
         );
     }
-    ui.painter()
-        .circle(position(selected), 5.7, GOLD, Stroke::new(1.0, FOREST));
-
-    let (labels, _) = ui.allocate_exact_size(vec2(ui.available_width(), 15.0), Sense::hover());
-    ui.painter().text(
-        labels.left_center(),
-        Align2::LEFT_CENTER,
-        format!("{} lowest high", units.format_temperature(lowest)),
-        theme::sans(10.5),
-        ON_FOREST_MUTED,
-    );
-    ui.painter().text(
-        labels.right_center(),
-        Align2::RIGHT_CENTER,
-        format!("{} highest high", units.format_temperature(highest)),
-        theme::sans(10.5),
-        ON_FOREST_MUTED,
-    );
 }
 
 /// The shape used for a marker on the range bar.

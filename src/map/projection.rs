@@ -3,7 +3,7 @@
 use eframe::egui::{pos2, Pos2, Rect};
 
 /// Longitude and latitude to flat world coordinates: equirectangular, with latitude scaled a
-/// little to suit a wide almanac view. Pins and the Natural Earth geometry share this projection.
+/// little to suit a wide map. Pins and the Natural Earth geometry share this projection.
 pub(super) fn project(lon: f32, lat: f32) -> Pos2 {
     pos2(lon, -lat * 0.95)
 }

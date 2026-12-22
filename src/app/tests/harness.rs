@@ -1,6 +1,6 @@
 //! A headless driver for the app: feeds egui scripted input and reads back what was painted.
 
-use crate::{app::Almanac, selection::Selection};
+use crate::{app::Alnomac, selection::Selection};
 use chrono::{DateTime, TimeZone, Utc};
 use eframe::egui::{
     accesskit::Role,
@@ -10,9 +10,9 @@ use eframe::egui::{
 };
 use std::collections::HashSet;
 
-/// Runs `Almanac` frame by frame in a virtual window.
+/// Runs `Alnomac` frame by frame in a virtual window.
 pub struct UiTest {
-    pub app: Almanac,
+    pub app: Alnomac,
     ctx: Context,
     pub size: Vec2,
     /// The app's clock. Tests may move it.
@@ -30,7 +30,7 @@ impl UiTest {
         let ctx = Context::default();
         ctx.enable_accesskit();
         let mut test = Self {
-            app: Almanac::with_context(&ctx),
+            app: Alnomac::with_context(&ctx),
             ctx,
             size: vec2(width, height),
             now: Utc.with_ymd_and_hms(2026, 8, 17, 2, 0, 0).unwrap(),
@@ -95,19 +95,6 @@ impl UiTest {
             .map(|(_, center)| center)
     }
 
-    /// The font size and color of the visible text equal to `label` inside `bounds`.
-    pub fn text_style_in(&self, label: &str, bounds: Rect) -> (f32, Color32) {
-        let (text, _) = self
-            .visible_text()
-            .find(|(text, center)| text.galley.job.text == label && bounds.contains(*center))
-            .unwrap_or_else(|| panic!("no visible text {label:?} inside {bounds:?}"));
-        let format = &text.galley.job.sections[0].format;
-        (
-            format.font_id.size,
-            text.override_text_color.unwrap_or(format.color),
-        )
-    }
-
     fn visible_text(&self) -> impl Iterator<Item = (&TextShape, Pos2)> {
         self.output.shapes.iter().filter_map(|shape| {
             let Shape::Text(text) = &shape.shape else {
@@ -118,7 +105,7 @@ impl UiTest {
         })
     }
 
-    /// The smallest painted background at this point, such as a record card inside its group.
+    /// The smallest painted background at this point, such as a table inside a card.
     pub fn background_at(&self, at: Pos2) -> &RectShape {
         self.output
             .shapes

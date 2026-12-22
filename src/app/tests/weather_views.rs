@@ -2,129 +2,99 @@
 
 use super::harness::UiTest;
 use crate::{archive::Units, theme::Palette};
-use eframe::egui::{vec2, Modifiers, Theme};
+use eframe::egui::{vec2, Modifiers, Shape, Theme};
 
 #[test]
-fn record_cards_open_the_instance_that_set_each_record() {
-    let mut ui = UiTest::tall(1280.0);
-    ui.click("Seattle");
-    let records = ui.selected().history().records;
-    for (label, record) in [
-        ("HIGHEST DAILY HIGH", records.highest_high),
-        ("LOWEST DAILY LOW", records.lowest_low),
-        ("LOWEST DAILY HIGH", records.lowest_high),
-        ("HIGHEST DAILY LOW", records.highest_low),
-        ("WETTEST DAY", records.wettest),
-    ] {
-        let heading = ui.find(label).unwrap();
-        let link = ui
-            .text_positions(&format!("Set in {} ↗", record.year()))
-            .min_by(|a, b| a.distance(heading).total_cmp(&b.distance(heading)))
-            .unwrap();
-        ui.click_at(link);
-        assert_eq!(ui.selected().date(), record.date, "{label}");
-    }
-}
-
-#[test]
-fn temperature_records_pair_the_highest_high_with_the_lowest_low() {
-    for width in [1280.0, 440.0] {
+fn the_day_card_fills_the_row_beside_the_map_and_its_note() {
+    for width in [940.0, 1000.0, 1280.0] {
         let mut ui = UiTest::tall(width);
         ui.click("Seattle");
-        // A pair's heading is spelled out in a roomy box and shortened in a narrow one.
-        let extremes = ui
-            .find("HOTTEST DAY & COLDEST NIGHT")
-            .or_else(|| ui.find("HOTTEST & COLDEST"))
-            .unwrap();
-        let others = ui
-            .find("COOLEST DAY & WARMEST NIGHT")
-            .or_else(|| ui.find("COOLEST & WARMEST"))
-            .unwrap();
-        let highest_high = ui.find("HIGHEST DAILY HIGH").unwrap();
-        let lowest_low = ui.find("LOWEST DAILY LOW").unwrap();
-        let lowest_high = ui.find("LOWEST DAILY HIGH").unwrap();
-        let highest_low = ui.find("HIGHEST DAILY LOW").unwrap();
+        let reading = ui.background_at(ui.find("Today vs average").unwrap()).rect;
+        let map = ui.background_at(ui.find("LOCATION ATLAS").unwrap()).rect;
+        let note = ui
+            .output
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                Shape::Text(text) if text.galley.job.text.starts_with("Demo archive starts in") => {
+                    Some(text.visual_bounding_rect())
+                }
+                _ => None,
+            })
+            .expect("archive note");
+        let history = ui
+            .background_at(ui.find("Temperature history").unwrap())
+            .rect;
 
-        // Highest high with lowest low, and lowest high with highest low: each pair lists its two
-        // records one above the other, under its own heading, and the pairs sit side by side.
-        for (heading, upper, lower) in [
-            (extremes, highest_high, lowest_low),
-            (others, lowest_high, highest_low),
-        ] {
-            assert!(heading.y < upper.y && upper.y < lower.y);
-            assert!((upper.x - lower.x).abs() < 22.0);
-        }
-        assert!(others.x > extremes.x + 100.0);
-
-        let wettest = ui.find("WETTEST DAY").unwrap();
-        assert!(wettest.x > others.x || wettest.y > highest_low.y);
+        assert!(reading.right() < map.left(), "at {width}px");
+        assert!((reading.top() - map.top()).abs() <= 1.0, "at {width}px");
+        assert!(
+            (reading.bottom() - note.bottom()).abs() <= 8.0,
+            "at {width}px: card ends at {}, note ends at {}",
+            reading.bottom(),
+            note.bottom(),
+        );
+        let next_section_gap = history.top() - reading.bottom();
+        assert!((0.0..=20.0).contains(&next_section_gap), "at {width}px");
     }
 }
 
 #[test]
-fn temperature_record_cards_match_in_size_but_the_second_pair_is_muted() {
-    for (mode, palette) in [
-        (Theme::Light, &Palette::LIGHT),
-        (Theme::Dark, &Palette::DARK),
+fn the_day_comparison_shows_both_ranges_and_their_record_years() {
+    for (width, mode, units) in [
+        (1280.0, Theme::Light, Units::Imperial),
+        (440.0, Theme::Dark, Units::Metric),
     ] {
-        for width in [1280.0, 1000.0, 440.0] {
-            let mut ui = UiTest::tall(width);
-            ui.system_theme = Some(mode);
-            ui.frame(vec![], Modifiers::NONE);
-            ui.click("Seattle");
-            let records = ui.selected().history().records;
-            let cards = [
-                ("HIGHEST DAILY HIGH", records.highest_high.weather.high_c),
-                ("LOWEST DAILY LOW", records.lowest_low.weather.low_c),
-                ("LOWEST DAILY HIGH", records.lowest_high.weather.high_c),
-                ("HIGHEST DAILY LOW", records.highest_low.weather.low_c),
-            ];
-            let styles = cards.map(|(label, celsius)| {
-                let at = ui.find(label).unwrap();
-                let background = ui.background_at(at);
-                let (size, color) = ui.text_style_in(
-                    &Units::Imperial.format_temperature(celsius),
-                    background.rect,
-                );
-                (size, color, background.rect.size(), background.fill)
-            });
-            let (size, _, card, _) = styles[0];
-            for (record_size, _, card_size, _) in styles {
-                assert_eq!(record_size, size, "temperature text at {width}px");
-                // The two columns can round to different pixels.
-                assert!((card_size - card).length() <= 1.0, "card size at {width}px");
-            }
-            let [hot, cold, cool, warm] = styles.map(|(_, color, _, tint)| (color, tint));
-            assert_eq!(hot, (palette.hot, palette.hot_tint));
-            assert_eq!(cold, (palette.cold, palette.cold_tint));
-            for (secondary, primary) in [(cool, cold), (warm, hot)] {
-                assert_ne!(secondary.0, primary.0, "muted text");
-                assert_ne!(secondary.1, primary.1, "muted background");
-            }
-        }
-    }
-}
-
-#[test]
-fn the_record_book_sits_right_above_the_temperature_history() {
-    for width in [1280.0, 440.0] {
         let mut ui = UiTest::tall(width);
+        ui.system_theme = Some(mode);
+        ui.frame(vec![], Modifiers::NONE);
         ui.click("Seattle");
-        let y = |label: &str| {
-            ui.find(label)
-                .unwrap_or_else(|| panic!("no {label:?} at {width}px"))
-                .y
+        ui.click("10 years ago");
+        ui.click(units.degree_unit());
+
+        let panel = ui
+            .background_at(ui.find("This day vs average").unwrap())
+            .rect;
+        let high_heading = ui.find("HIGHS ACROSS THE ARCHIVE").unwrap();
+        let low_heading = ui.find("LOWS ACROSS THE ARCHIVE").unwrap();
+        let records = ui.selected().history().records;
+        let endpoint = |celsius, rank, year| {
+            let label = format!("{} {rank} ({year})", units.format_temperature(celsius));
+            ui.find(&label)
+                .unwrap_or_else(|| panic!("missing {label:?}"))
         };
+        let lowest_high = endpoint(
+            records.lowest_high.weather.high_c,
+            "lowest high",
+            records.lowest_high.year(),
+        );
+        let highest_high = endpoint(
+            records.highest_high.weather.high_c,
+            "highest high",
+            records.highest_high.year(),
+        );
+        let lowest_low = endpoint(
+            records.lowest_low.weather.low_c,
+            "lowest low",
+            records.lowest_low.year(),
+        );
+        let highest_low = endpoint(
+            records.highest_low.weather.low_c,
+            "highest low",
+            records.highest_low.year(),
+        );
 
-        // Down the page: the date controls, the day's details and the map, then the records, then
-        // the history.
-        for earlier in ["CALENDAR DAY", "Today vs average", "LOCATION ATLAS"] {
-            assert!(y(earlier) < y("The record book"), "{earlier} at {width}px");
+        for (heading, left, right) in [
+            (high_heading, lowest_high, highest_high),
+            (low_heading, lowest_low, highest_low),
+        ] {
+            assert!(panel.contains(left) && panel.contains(right));
+            assert!(left.x < right.x);
+            assert!(heading.y < left.y && heading.y < right.y);
         }
-        assert!(y("The record book") < y("WETTEST DAY"));
-        assert!(y("WETTEST DAY") < y("YEAR BY YEAR"));
-        // Only the end of the last record card is left between them.
-        assert!(y("YEAR BY YEAR") - y("WETTEST DAY") < 150.0, "at {width}px");
+        assert!(highest_high.y < low_heading.y);
+        assert!(highest_low.y < ui.find("Temperature history").unwrap().y);
+        assert!(ui.find("The record book").is_none());
     }
 }
 
