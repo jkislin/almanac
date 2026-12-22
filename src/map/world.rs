@@ -99,7 +99,7 @@ impl WorldMap {
                     .iter()
                     .map(|&point| transform.to_screen(point))
                     .collect(),
-                Stroke::new(0.6, colors.borders),
+                Stroke::new(0.6_f32, colors.borders),
             ));
         }
         draw_graticule(painter, transform, colors.grid);
@@ -150,14 +150,17 @@ fn draw_polygons(
                 .iter()
                 .map(|&point| transform.to_screen(point))
                 .collect();
-            painter.add(egui::Shape::closed_line(points, Stroke::new(0.8, outline)));
+            painter.add(egui::Shape::closed_line(
+                points,
+                Stroke::new(0.8_f32, outline),
+            ));
         }
     }
 }
 
 /// Faint meridians and parallels every 30 degrees.
 fn draw_graticule(painter: &Painter, t: Transform, color: Color32) {
-    let stroke = Stroke::new(0.45, color);
+    let stroke = Stroke::new(0.45_f32, color);
     for lon in (-180..=180).step_by(30) {
         painter.line_segment(
             [

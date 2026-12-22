@@ -1,12 +1,12 @@
 # Where Alnomac gets real weather
 
-The desktop app makes HTTPS requests directly to NOAA and NWS. There is no app server, API key, database, or download of the entire NOAA dataset. **Demo data** makes no weather requests.
+The desktop app makes HTTPS requests directly to public NOAA/NWS, RCC ACIS, and Iowa State IEM endpoints. There is no app server, API key, database, or bulk download. **Demo data** makes no weather requests.
 
 ## Trace a request
 
 1. [`src/catalog/stations.rs`](../src/catalog/stations.rs) maps each pilot city's ID to a named station. We use the same physical station for daily history and current observations; its location may be outside the city center.
 2. [`src/app.rs`](../src/app.rs) asks [`src/weather_data.rs`](../src/weather_data.rs) for only the open city's data in Real mode. The blocking [`ureq`](https://docs.rs/ureq/3.2.1/ureq/) calls run on background threads, identify the app with a `User-Agent`, and time out after 20 seconds. There is at most one outstanding request per station and feed. Returning to a station reuses the data already in memory.
-3. [`src/weather_data/noaa.rs`](../src/weather_data/noaa.rs) and [`src/weather_data/nws.rs`](../src/weather_data/nws.rs) contain the URLs, request parameters, and parsers. [`src/archive.rs`](../src/archive.rs) calculates same-calendar-day statistics from the daily reports. [`src/dashboard/observed.rs`](../src/dashboard/observed.rs) renders the current observation and station credits.
+3. Each feed has its own request and parser in [`src/weather_data/`](../src/weather_data/). [`src/archive.rs`](../src/archive.rs) calculates same-calendar-day statistics from observations only. [`src/dashboard/observed.rs`](../src/dashboard/observed.rs) shows the daily source choice, forecasts, and station credits.
 
 | City | Station | NCEI GHCN-Daily ID | NWS ID |
 | --- | --- | --- | --- |
@@ -24,14 +24,31 @@ The app uses the date assigned by NOAA, not the timestamp of a live report. It s
 
 ## NWS: latest observation
 
-Only while viewing **Today**, Alnomac calls the [NWS API](https://www.weather.gov/documentation/services-web-api) at `GET /stations/{id}/observations/latest?require_qc=true` with `Accept: application/geo+json`. Try [Seattle's latest report](https://api.weather.gov/stations/KSEA/observations/latest?require_qc=true). The app reads the reported temperature and timestamp, converts the timestamp to the city's time zone, and marks reports older than two hours. It never treats a current temperature as a daily high or low, or writes it into the archive. The pilot doesn't request forecasts.
+Only while viewing **Today**, Alnomac calls the [NWS API](https://www.weather.gov/documentation/services-web-api) at `GET /stations/{id}/observations/latest?require_qc=true` with `Accept: application/geo+json`. Try [Seattle's latest report](https://api.weather.gov/stations/KSEA/observations/latest?require_qc=true). The app shows the observation time in the city's time zone and marks reports older than two hours. This is neither a daily high/low nor a forecast and never enters the daily archive.
+
+## RCC ACIS: recent daily observations
+
+The [Applied Climate Information System](https://docs.rcc-acis.org/acisws), used by [NOAA NOWData](https://www.weather.gov/climateservices/nowdatafaq), can publish observed daily highs and lows before they appear in GHCN-Daily. [`src/weather_data/acis.rs`](../src/weather_data/acis.rs) makes one `GET https://data.rcc-acis.org/StnData?params=…` for the last 60 days. It selects the exact GHCN station (`sid: "USW00024233 6"`, for example), checks the returned station ID, and requests `maxt`, `mint`, and `pcpn` with data flags. It uses only completed days; flagged or missing values aren't replaced with zero. A trace of precipitation is displayed as zero at the app's display precision.
+
+This is preferable to deriving a high and low from intermittent station readings: [NWS explains](https://www.weather.gov/lot/weather_observations_faq) that those samples can miss the actual extremes. We label ACIS observations **preliminary** because they can differ from the archive and can be revised. When both supply a daily pair, NOAA wins in **Automatic** mode. The **Daily temperatures source** menu lets you compare the available alternatives without changing the archive used by the chart. The history table marks ACIS backfills with `*` and the chart credits the sources used.
+
+## NWS: current forecasts
+
+[`src/weather_data/forecast.rs`](../src/weather_data/forecast.rs) calls the [NWS point forecast](https://www.weather.gov/documentation/services-web-api) at `GET /gridpoints/{office}/{x},{y}/forecast`. The fixed grid keys in `stations.rs` were checked against `/points` at each station. Daytime highs are paired with the following overnight low, based on the period start in the city's time zone. That low is not necessarily the minimum inside midnight-to-midnight on the same calendar date. Missing periods stay blank. The same **vs average** card compares the forecast with the observed baseline and marks the forecast values with `*`; the source link includes the update time on hover.
+
+## Iowa State IEM: forecasts for past gaps
+
+If neither observed feed has a usable daily pair for the selected past date, [`src/weather_data/archived_forecast.rs`](../src/weather_data/archived_forecast.rs) checks Iowa State's [IEM MOS archive](https://mesonet.agron.iastate.edu/mos/). It requests the station's `GFS` model run initialized at 12 UTC the day before, using `GET /api/1/mos.json?station=…&model=GFS&runtime=…`. It verifies the returned station and run and only uses the matching day's [MAV high and overnight minimum guidance](https://vlab.noaa.gov/web/mdl/mav-card). This is an actual archived forecast, not reconstructed weather. The **vs average** card marks the values with `*` and labels the source **Archived forecast**, with the model run on hover. IEM's GFS archive starts in December 2003. If no original run covers the gap, the date stays blank. Neither current nor archived forecasts enter the history plot, records, or averages.
+
+A value beyond the observed range has a hollow marker at the nearer endpoint and is labeled **Above archived range** or **Below archived range**. It does not move the range endpoints.
 
 ## Refresh and verification
 
-- Successful daily downloads are reused for a day; the current observation is checked about once every 15 minutes while viewing Today. After a failed request, the open feed waits at least a minute before trying again. A failed refresh keeps any previously downloaded data and labels it. Without a usable response, the app shows that the feed is unavailable, rather than substituting demo readings.
-- The cache is **in memory for the session**, limited to the five stations and one response per feed per station. The app writes no weather data to disk. The 4 MiB limit on each daily CSV is above the roughly 1.2 MB per station seen in pilot checks.
-- `cargo test --locked` uses offline fixtures. To verify the desktop client's HTTPS requests for all five pilot stations against both real services, run:
+- Successful NOAA daily downloads are reused for a day; ACIS is checked hourly, the current observation about every 15 minutes while viewing Today, and point forecasts about every 30 minutes while relevant. A failed refresh retains any previously received values and waits at least a minute before retrying. An archived forecast lookup happens only for an open date with an observed gap.
+- The cache is **in memory for the session**, limited to the five stations and one response per feed per station, including one past-date lookup per station. The app writes no weather data to disk.
+- `cargo test --locked` uses offline fixtures. To verify the desktop client's HTTPS requests for all five pilot stations against the public services, run:
 
   ```sh
   cargo test --locked live_endpoints -- --ignored
+  cargo test --locked live_fallback_feeds -- --ignored
   ```

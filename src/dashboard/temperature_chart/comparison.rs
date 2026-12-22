@@ -133,7 +133,14 @@ fn row(
     let offset = year - selection.date().year();
     let note = table.show_notes.then(|| year_note(offset));
     table.row(ui, |columns| {
-        let opened = year_cell(&mut columns[0], year, instance, offset == 0, note);
+        let opened = year_cell(
+            &mut columns[0],
+            year,
+            instance,
+            offset == 0,
+            note,
+            instance.is_some_and(|instance| selection.is_preliminary(instance.date)),
+        );
         match instance {
             Some(instance) => {
                 let weather = instance.weather;
@@ -182,14 +189,26 @@ fn year_cell(
     instance: Option<Instance>,
     selected: bool,
     note: Option<String>,
+    preliminary: bool,
 ) -> Option<NaiveDate> {
     let muted = theme::colors(ui).muted;
     ui.horizontal_wrapped(|ui| {
         let opened = match instance {
-            Some(instance) => theme::chip(ui, &year.to_string(), selected)
-                .on_hover_text(open_date_hint(instance.date))
-                .clicked()
-                .then_some(instance.date),
+            Some(instance) => theme::chip(
+                ui,
+                &format!("{year}{}", if preliminary { "*" } else { "" }),
+                selected,
+            )
+            .on_hover_text(if preliminary {
+                format!(
+                    "{} · Preliminary RCC ACIS observation",
+                    open_date_hint(instance.date)
+                )
+            } else {
+                open_date_hint(instance.date)
+            })
+            .clicked()
+            .then_some(instance.date),
             None => {
                 ui.label(theme::text(year.to_string(), theme::strong(12.0), muted));
                 None

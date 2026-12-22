@@ -131,7 +131,7 @@ impl Palette {
         visuals.override_text_color = Some(colors.ink);
         visuals.panel_fill = colors.paper;
         visuals.window_fill = colors.card;
-        visuals.window_stroke = Stroke::new(1.0, colors.line);
+        visuals.window_stroke = Stroke::new(1.0_f32, colors.line);
         visuals.window_corner_radius = CornerRadius::same(10);
         visuals.popup_shadow = Shadow {
             offset: [0, 5],
@@ -140,7 +140,7 @@ impl Palette {
             color: colors.shadow,
         };
         visuals.selection.bg_fill = colors.mint;
-        visuals.selection.stroke = Stroke::new(1.0, colors.green);
+        visuals.selection.stroke = Stroke::new(1.0_f32, colors.green);
         for (widget, background, border) in [
             (
                 &mut visuals.widgets.noninteractive,
@@ -154,8 +154,8 @@ impl Palette {
         ] {
             widget.bg_fill = background;
             widget.weak_bg_fill = background;
-            widget.bg_stroke = Stroke::new(1.0, border);
-            widget.fg_stroke = Stroke::new(1.0, colors.ink);
+            widget.bg_stroke = Stroke::new(1.0_f32, border);
+            widget.fg_stroke = Stroke::new(1.0_f32, colors.ink);
             widget.corner_radius = CornerRadius::same(7);
             widget.expansion = 0.0;
         }

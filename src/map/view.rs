@@ -164,7 +164,7 @@ impl MapView {
                 button,
                 6,
                 if active { colors.mint } else { colors.card },
-                Stroke::new(1.0, if active { colors.green } else { colors.line }),
+                Stroke::new(1.0_f32, if active { colors.green } else { colors.line }),
                 StrokeKind::Inside,
             );
             icon.paint(painter, button.center(), 17.0, colors.ink);
@@ -215,7 +215,7 @@ fn paint_pins(
     for place in catalog::cities(mode) {
         let at = pin_position(t, place);
         if t.rect.contains(at) {
-            painter.circle(at, 3.1, colors.green, Stroke::new(0.9, colors.card));
+            painter.circle(at, 3.1, colors.green, Stroke::new(0.9_f32, colors.card));
         }
     }
     if let Some(place) = selected {
@@ -241,7 +241,7 @@ fn paint_highlight(
     if !t.rect.shrink(1.0).contains(at) {
         return;
     }
-    painter.circle(at, 8.6, colors.card, Stroke::new(1.0, colors.green));
+    painter.circle(at, 8.6, colors.card, Stroke::new(1.0_f32, colors.green));
     painter.circle_filled(at, 5.5, colors.green);
     if with_name {
         paint_name(painter, t.rect, at, place);
@@ -282,7 +282,7 @@ fn paint_compass(painter: &Painter, rect: Rect, colors: &Palette) {
         center,
         12.0,
         colors.card,
-        Stroke::new(0.8, colors.map.coast),
+        Stroke::new(0.8_f32, colors.map.coast),
     );
     painter.text(
         center,

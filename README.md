@@ -55,10 +55,11 @@ Both archives start in 1980. Real coverage depends on the selected station and d
 
 #### Real data sources
 
-- **Daily history:** [NOAA/NCEI Global Historical Climatology Network Daily (GHCN-Daily)](https://doi.org/10.7289/V5D21VHZ). Alnomac uses reported daily maximum and minimum temperatures and precipitation. A date without both usable temperatures has no plotted reading; missing or flagged precipitation is shown as a dash, not zero. NOAA can revise recent reports or publish them after a delay.
-- **Today:** The [National Weather Service station API](https://www.weather.gov/documentation/services-web-api) provides the latest reported temperature and its observation time. This is a snapshot, not today's high or low or a forecast. It never contributes to the archive, records, or averages. A report more than two hours old is marked as such.
+- **Daily history:** [NOAA/NCEI GHCN-Daily](https://doi.org/10.7289/V5D21VHZ) is preferred. For recent gaps, [RCC ACIS, the service behind NOAA NOWData](https://www.weather.gov/climateservices/nowdatafaq), supplies **preliminary station observations**. An asterisk marks these reports in the year table. Missing or flagged precipitation is shown as a dash, not zero.
+- **Forecasts:** The [NWS point forecast](https://www.weather.gov/documentation/services-web-api) provides daytime highs and overnight lows for Today and upcoming dates. A past date with no usable observation can show an **archived forecast** from NOAA/NWS GFS MOS via [Iowa State's Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/mos/). Forecast values appear with an asterisk in the same **vs average** card. They never enter the observed chart, records, or averages.
+- **Latest observation:** On Today, the NWS station API separately shows the most recently reported temperature and its observation time. A report more than two hours old is marked as such.
 
-Both displays credit the station and link to their source. See [how the requests work](docs/weather-data.md) for the station IDs, exact endpoints, and a live smoke test.
+Choose **Daily temperatures source** when more than one source has values for the same date. **Automatic** prefers recorded data. Each display credits its source and station or forecast location. See [how the requests work](docs/weather-data.md) for station IDs, exact endpoints, and live smoke tests.
 
 ### Using the application
 1. Search for a city, choose one of the suggested cities, or select a dot on the map. Use ↑/↓ and Enter in search, or use Ctrl/⌘+K to jump to the search box.
@@ -66,6 +67,7 @@ Both displays credit the station and link to their source. See [how the requests
 1. Change the month and day independently of the year. 
     - Use the year menu or arrows to switch between available instances without changing the calendar day. 
     - **Last year** and **10 years ago** count back from the city’s current year.
+    - In Real data mode, **Yesterday**, the **Day** arrows, and **Recent & upcoming** make it easier to reach recent reports or browse up to a week ahead.
 1. Choose **Temperature history** to see daily highs and lows for that same calendar day across the archive. 
     - The comparison table includes precipitation and shows up to seven years, with the selected year centered when possible. It sits to the right of the graph, or below it in a narrow window. 
     - Hover over the graph to read both temperatures, or click a year in the graph or table to open its instance. 
@@ -84,7 +86,7 @@ This is one Cargo package.
 | To change… | Start here |
 | --- | --- |
 | Cities, coordinates, aliases, and demo climate inputs | `src/catalog/places.rs`. Entries have named fields; keep their IDs stable because IDs seed the simulated weather. `src/catalog.rs` ranks search matches. |
-| Real data station IDs and HTTP requests | [`src/catalog/stations.rs`](src/catalog/stations.rs) matches the stations. [`src/weather_data/noaa.rs`](src/weather_data/noaa.rs) requests the daily CSV; [`src/weather_data/nws.rs`](src/weather_data/nws.rs) requests the current observation. [`src/weather_data.rs`](src/weather_data.rs) handles background refresh and the session cache. |
+| Real data station IDs and HTTP requests | [`src/catalog/stations.rs`](src/catalog/stations.rs) matches the stations. [`src/weather_data/`](src/weather_data/) has one file per feed. [`src/weather_data.rs`](src/weather_data.rs) handles background refresh and the session cache. |
 | Weather, records, or dates | `src/archive.rs` builds a history of same-calendar-day instances, records, and a baseline average. `src/archive/` contains the calendar, unit conversion, and simulated weather generator. |
 | What the app is showing | `src/app.rs` runs each frame and applies page and settings changes. `src/selection.rs` tracks the city and date even when no instance is available. |
 | The start page, top bar, or city search | `src/welcome.rs`, `src/masthead.rs`, and `src/search.rs`. |

@@ -37,6 +37,28 @@ pub(crate) struct Weather {
 /// Available daily readings for one station, indexed by their reported dates.
 pub(crate) type DailyArchive = BTreeMap<NaiveDate, Weather>;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum DailySource {
+    #[default]
+    Automatic,
+    Noaa,
+    Acis,
+    Forecast,
+    ArchivedForecast,
+}
+
+impl DailySource {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Automatic => "Automatic",
+            Self::Noaa => "NOAA/NCEI archive",
+            Self::Acis => "RCC ACIS (preliminary)",
+            Self::Forecast => "NWS forecast",
+            Self::ArchivedForecast => "Archived forecast* (GFS MOS)",
+        }
+    }
+}
+
 /// The weather on one date.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Instance {

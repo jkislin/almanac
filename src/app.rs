@@ -1,7 +1,7 @@
 //! Application state and frame loop. Screens describe what the user clicked with an [`Action`].
 
 use crate::{
-    archive::{DataMode, Units},
+    archive::{DailySource, DataMode, Units},
     catalog::{self, Place},
     dashboard,
     layout::{self, PAGE_SIDE_MARGIN},
@@ -27,6 +27,7 @@ pub(crate) enum Action {
     OpenPlace(&'static Place),
     OpenDate(NaiveDate),
     SetDataMode(DataMode),
+    SetDailySource(DailySource),
     SetUnits(Units),
     SetTheme(Theme),
     ScrollToTop,
@@ -39,6 +40,7 @@ pub struct Alnomac {
     /// The city being viewed; `None` on the start page.
     selection: Option<Selection>,
     data_mode: DataMode,
+    daily_source: DailySource,
     weather: WeatherData,
     units: Units,
     /// Set when the next frame should start with the page scrolled to the top.
@@ -58,6 +60,7 @@ impl Alnomac {
             search: PlaceSearch::default(),
             selection: None,
             data_mode: DataMode::default(),
+            daily_source: DailySource::default(),
             weather,
             units: Units::default(),
             scroll_to_top: false,
@@ -87,16 +90,14 @@ impl Alnomac {
         }
         if self.data_mode == DataMode::Real {
             if let Some(selection) = &self.selection {
-                if let Some(station) = selection.place().station() {
-                    let context = ctx.clone();
-                    self.weather.refresh(
-                        station,
-                        selection.today(),
-                        selection.is_today(),
-                        now,
-                        move || context.request_repaint(),
-                    );
-                }
+                let context = ctx.clone();
+                self.weather.refresh(
+                    selection.place(),
+                    selection.date(),
+                    selection.is_today(),
+                    now,
+                    move || context.request_repaint(),
+                );
             }
         }
         if let Some(action) = self.show_page(ctx, now, focus_search) {
@@ -112,10 +113,34 @@ impl Alnomac {
         } else {
             Status::Unavailable
         };
-        match (self.weather.archive(station), current) {
-            (Status::Ready { .. }, _) | (_, Status::Ready { .. }) => None,
-            (Status::Loading, _) | (_, Status::Loading) => Some(masthead::RealNotice::Loading),
-            _ => Some(masthead::RealNotice::Unavailable),
+        let archive = self.weather.archive(station);
+        let recent = self.weather.recent(station);
+        let forecast = if selection.date() >= selection.today() {
+            self.weather.forecast(station)
+        } else {
+            Status::Unavailable
+        };
+        let archived_forecast = if selection.date() < selection.today() {
+            self.weather.archived_forecast(station, selection.date())
+        } else {
+            Status::Unavailable
+        };
+        if archive.value().is_some()
+            || recent.value().is_some()
+            || current.value().is_some()
+            || forecast.value().is_some()
+            || archived_forecast.value().is_some()
+        {
+            None
+        } else if matches!(archive, Status::Loading)
+            || matches!(recent, Status::Loading)
+            || matches!(current, Status::Loading)
+            || matches!(forecast, Status::Loading)
+            || matches!(archived_forecast, Status::Loading)
+        {
+            Some(masthead::RealNotice::Loading)
+        } else {
+            Some(masthead::RealNotice::Unavailable)
         }
     }
 
@@ -171,9 +196,12 @@ impl Alnomac {
                 selection,
                 self.units,
                 &mut self.atlas,
-                self.data_mode,
-                &self.weather,
-                now,
+                dashboard::WeatherView {
+                    mode: self.data_mode,
+                    source: self.daily_source,
+                    data: &self.weather,
+                    now,
+                },
             ),
             None => welcome::show(
                 ui,
@@ -197,11 +225,13 @@ impl Alnomac {
             Action::OpenDate(date) => {
                 if let Some(selection) = &mut self.selection {
                     selection.set_date(date, self.data_mode);
+                    self.daily_source = DailySource::Automatic;
                 }
             }
             Action::SetDataMode(mode) => {
                 self.set_data_mode(mode, ctx);
             }
+            Action::SetDailySource(source) => self.daily_source = source,
             Action::SetUnits(units) => self.units = units,
             Action::SetTheme(theme) => theme::set_window_theme(ctx, theme),
             Action::ScrollToTop => self.scroll_to_top = true,
@@ -211,6 +241,7 @@ impl Alnomac {
 
     fn set_data_mode(&mut self, mode: DataMode, ctx: &Context) {
         self.data_mode = mode;
+        self.daily_source = DailySource::Automatic;
         if self
             .selection
             .as_ref()
@@ -232,6 +263,7 @@ impl Alnomac {
             None => self.atlas.reset_view(),
         }
         self.selection = selection;
+        self.daily_source = DailySource::Automatic;
         self.search.clear(ctx);
         self.scroll_to_top = true;
     }

@@ -47,6 +47,10 @@ pub(crate) struct Place {
 }
 
 impl Place {
+    pub(crate) fn time_zone(&self) -> Tz {
+        self.time_zone
+    }
+
     pub(crate) fn local_time(&self, now: DateTime<Utc>) -> DateTime<Tz> {
         now.with_timezone(&self.time_zone)
     }

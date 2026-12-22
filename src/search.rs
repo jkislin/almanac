@@ -98,7 +98,7 @@ impl PlaceSearch {
             8,
             colors.card,
             Stroke::new(
-                1.0,
+                1.0_f32,
                 if focused || popup_was_open {
                     colors.green
                 } else {

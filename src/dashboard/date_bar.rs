@@ -8,7 +8,7 @@ use crate::{
     selection::Selection,
     theme,
 };
-use chrono::{Datelike, NaiveDate};
+use chrono::{Datelike, NaiveDate, TimeDelta};
 use eframe::egui::{vec2, Button, ComboBox, Grid, Margin, Ui};
 
 const MONTHS: [&str; 12] = [
@@ -49,20 +49,26 @@ pub(super) enum Choice {
     ShowHistory,
 }
 
-pub(super) fn show(
-    ui: &mut Ui,
-    selection: &Selection,
-    history: Option<&DayHistory>,
-) -> Option<Choice> {
+pub(super) struct Options<'a> {
+    pub(super) history: Option<&'a DayHistory>,
+    pub(super) recent_dates: Vec<NaiveDate>,
+    pub(super) real: bool,
+}
+
+pub(super) fn show(ui: &mut Ui, selection: &Selection, options: Options<'_>) -> Option<Choice> {
     let single_row = ui.available_width() >= SINGLE_ROW_MIN_WIDTH;
     let frame = theme::card(ui).inner_margin(Margin::symmetric(13, 7));
     layout::full_width_frame(ui, frame, |ui| {
         let choice = if single_row {
-            ui.horizontal(|ui| controls(ui, selection, history, single_row))
+            ui.horizontal(|ui| controls(ui, selection, &options, single_row))
                 .inner
         } else {
-            controls(ui, selection, history, single_row)
+            controls(ui, selection, &options, single_row)
         };
+        let nearby = options
+            .real
+            .then(|| neighboring_dates(ui, selection, &options.recent_dates))
+            .flatten();
         if CalendarDay::from(selection.date()).is_leap_day() {
             ui.label(theme::text(
                 LEAP_DAY_NOTE,
@@ -70,7 +76,7 @@ pub(super) fn show(
                 theme::colors(ui).muted,
             ));
         }
-        choice
+        choice.or(nearby.map(Choice::OpenDate))
     })
     .inner
 }
@@ -78,11 +84,12 @@ pub(super) fn show(
 fn controls(
     ui: &mut Ui,
     selection: &Selection,
-    history: Option<&DayHistory>,
+    options: &Options<'_>,
     single_row: bool,
 ) -> Option<Choice> {
+    let history = options.history;
     let day = calendar_day_row(ui, selection.date(), selection.today());
-    let year = year_row(ui, selection, history);
+    let year = year_row(ui, selection, history, options.real);
     if single_row {
         ui.add_space(8.0);
     }
@@ -142,7 +149,12 @@ fn calendar_day_row(ui: &mut Ui, date: NaiveDate, today: NaiveDate) -> Option<Na
 }
 
 /// The ‹ and › buttons around a drop-down of every year that has an instance.
-fn year_row(ui: &mut Ui, selection: &Selection, history: Option<&DayHistory>) -> Option<NaiveDate> {
+fn year_row(
+    ui: &mut Ui,
+    selection: &Selection,
+    history: Option<&DayHistory>,
+    include_gaps: bool,
+) -> Option<NaiveDate> {
     let year = selection.date().year();
     let colors = theme::colors(ui);
     ui.horizontal(|ui| {
@@ -154,13 +166,21 @@ fn year_row(ui: &mut Ui, selection: &Selection, history: Option<&DayHistory>) ->
             history.and_then(|history| history.instance_before(year)),
             false,
         );
+        let calendar_dates = include_gaps
+            .then(|| CalendarDay::from(selection.date()).dates_through(selection.today()));
+        let observed_dates = history
+            .filter(|_| !include_gaps)
+            .into_iter()
+            .flat_map(DayHistory::instances)
+            .map(|instance| instance.date);
         let picked = YEAR_MENU.show(
             ui,
             year.to_string(),
-            history
+            calendar_dates
                 .into_iter()
-                .flat_map(DayHistory::instances)
-                .map(|instance| (instance.year().to_string(), instance.date)),
+                .flatten()
+                .chain(observed_dates)
+                .map(|date| (date.year().to_string(), date)),
             selection.date(),
         );
         let later = date_button(
@@ -171,6 +191,71 @@ fn year_row(ui: &mut Ui, selection: &Selection, history: Option<&DayHistory>) ->
             false,
         );
         earlier.or(picked).or(later)
+    })
+    .inner
+}
+
+/// A separate set of day controls; the year arrows still skip unavailable instances.
+fn neighboring_dates(
+    ui: &mut Ui,
+    selection: &Selection,
+    recent_dates: &[NaiveDate],
+) -> Option<NaiveDate> {
+    let today = selection.today();
+    let date = selection.date();
+    let last_forecast = today
+        .checked_add_signed(crate::weather_data::FORECAST_DAYS)
+        .unwrap_or(today);
+    ui.horizontal_wrapped(|ui| {
+        let previous = date_button(
+            ui,
+            "‹ Day",
+            "Previous calendar day",
+            date.pred_opt()
+                .filter(|date| date.year() >= crate::archive::FIRST_YEAR),
+            false,
+        );
+        let next = date_button(
+            ui,
+            "Day ›",
+            "Next calendar day",
+            date.succ_opt().filter(|date| *date <= last_forecast),
+            false,
+        );
+        let yesterday = date_button(
+            ui,
+            "Yesterday",
+            "The previous local date",
+            today.pred_opt(),
+            today.pred_opt() == Some(date),
+        );
+
+        let choices = (0..=crate::weather_data::FORECAST_DAYS.num_days())
+            .filter_map(|days| {
+                today
+                    .checked_add_signed(TimeDelta::days(days))
+                    .map(|date| (date, true))
+            })
+            .chain(recent_dates.iter().rev().copied().map(|date| (date, false)));
+        let mut picked = None;
+        ComboBox::from_id_salt("nearby-highs-and-lows")
+            .selected_text("Recent & upcoming")
+            .height(260.0)
+            .show_ui(ui, |ui| {
+                for (day, forecast) in choices {
+                    let suffix = if forecast {
+                        " · Forecast*"
+                    } else {
+                        " · Observed"
+                    };
+                    let label = format!("{}{suffix}", day.format("%b %-d, %Y"));
+                    if ui.selectable_label(date == day, label).clicked() {
+                        picked = Some(day);
+                        ui.close_menu();
+                    }
+                }
+            });
+        previous.or(next).or(yesterday).or(picked)
     })
     .inner
 }

@@ -56,7 +56,7 @@ impl Series {
     }
 
     fn draw_line(&self, painter: &Painter, points: Vec<Pos2>) {
-        let stroke = Stroke::new(1.7, self.color);
+        let stroke = Stroke::new(1.7_f32, self.color);
         if self.dashed {
             painter.extend(Shape::dashed_line(&points, stroke, 5.5, 3.5));
         } else {
@@ -74,13 +74,18 @@ impl Series {
     }
 }
 
+pub(super) struct HistoryCredits<'a> {
+    pub(super) station: Option<&'a Station>,
+    pub(super) refresh_failed: bool,
+    pub(super) omitted_forecast: bool,
+}
+
 pub(super) fn show(
     ui: &mut Ui,
     selection: &ArchiveDay<'_>,
     units: Units,
     jump_to_chart: bool,
-    station: Option<&Station>,
-    archive_refresh_failed: bool,
+    credits: HistoryCredits<'_>,
 ) -> Option<Action> {
     let colors = theme::colors(ui);
     let [high, low] = Series::pair(colors);
@@ -96,11 +101,31 @@ pub(super) fn show(
             theme::sans(12.0),
             colors.muted,
         ));
-        if let Some(station) = station {
-            super::observed::archive_source(ui, station);
+        if let Some(station) = credits.station {
+            if selection
+                .history
+                .instances()
+                .iter()
+                .any(|entry| selection.is_preliminary(entry.date))
+            {
+                if selection
+                    .history
+                    .instances()
+                    .iter()
+                    .any(|entry| !selection.is_preliminary(entry.date))
+                {
+                    super::observed::archive_source(ui, station);
+                }
+                super::observed::preliminary_source(ui, station);
+            } else {
+                super::observed::archive_source(ui, station);
+            }
         }
-        if archive_refresh_failed {
+        if credits.refresh_failed {
             ui.label("Couldn’t refresh the daily archive; showing previously downloaded reports.");
+        }
+        if credits.omitted_forecast {
+            ui.label("* The forecast for the selected date is shown above, not plotted as an observation.");
         }
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().interact_size.y = 20.0;
@@ -149,13 +174,18 @@ fn plot_with_reading(
     if let Some(reading) = inspected.preview.or_else(|| selection.instance()) {
         ui.label(theme::text(
             format!(
-                "{} year: {}  ·  High {}  ·  Low {}",
+                "{} year: {}{}  ·  High {}  ·  Low {}",
                 if reading.date == selection.date() {
                     "Selected"
                 } else {
                     "Preview"
                 },
                 reading.year(),
+                if selection.is_preliminary(reading.date) {
+                    "*"
+                } else {
+                    ""
+                },
                 units.format_temperature(reading.weather.high_c),
                 units.format_temperature(reading.weather.low_c)
             ),
@@ -248,14 +278,14 @@ fn show_plot(
         painter.vline(
             axes.year_x(selected_year),
             area.y_range(),
-            Stroke::new(1.5, colors.green),
+            Stroke::new(1.5_f32, colors.green),
         );
     }
     if let Some(year) = hovered_year.filter(|&year| year != selected_year) {
         painter.vline(
             axes.year_x(year),
             area.y_range(),
-            Stroke::new(1.0, colors.muted),
+            Stroke::new(1.0_f32, colors.muted),
         );
     }
     for series in series {
@@ -315,7 +345,7 @@ fn draw_series(
     }
     for instance in highlighted.into_iter().flatten() {
         let at = point(&instance);
-        let stroke = Stroke::new(1.5, series.color);
+        let stroke = Stroke::new(1.5_f32, series.color);
         if series.dashed {
             painter.rect(
                 Rect::from_center_size(at, vec2(9.0, 9.0)),

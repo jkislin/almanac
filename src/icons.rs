@@ -111,7 +111,7 @@ pub(crate) fn brand_mark(painter: &Painter, rect: Rect) {
     let center = rect.center();
     let r = rect.width() * 0.29;
     let p = |x: f32, y: f32| center + vec2(x, y) * r;
-    painter.circle_stroke(center, r, Stroke::new(0.8, ON_FOREST_MUTED));
+    painter.circle_stroke(center, r, Stroke::new(0.8_f32, ON_FOREST_MUTED));
     painter.add(egui::Shape::convex_polygon(
         vec![
             p(0.0, -0.93),

@@ -1,13 +1,184 @@
 //! Separate displays for station observations and completed daily reports.
 
+use super::day_reading::Reading;
 use crate::{
-    archive::Units,
+    archive::{DailySource, Units, Weather},
     catalog::{Place, Station},
     layout, theme,
-    weather_data::{self, Observation, Status},
+    weather_data::{
+        self, ArchivedForecast, DailyReports, Forecast, ForecastDay, Observation, Status,
+    },
 };
-use chrono::{DateTime, Utc};
-use eframe::egui::{Margin, Ui};
+use chrono::{DateTime, NaiveDate, Utc};
+use eframe::egui::{ComboBox, Margin, Ui};
+
+#[derive(Clone, Copy)]
+pub(super) enum DailyReading<'a> {
+    Observed {
+        weather: Weather,
+        source: DailySource,
+    },
+    Forecast(ForecastDay),
+    ArchivedForecast(&'a ArchivedForecast),
+}
+
+impl DailyReading<'_> {
+    pub(super) fn temperatures(self) -> Reading {
+        match self {
+            Self::Observed { weather, source } => Reading::observed(weather, source),
+            Self::Forecast(day) => Reading {
+                high_c: day.high_c,
+                low_c: day.overnight_low_c,
+                source: DailySource::Forecast,
+            },
+            Self::ArchivedForecast(day) => Reading {
+                high_c: day.high_c,
+                low_c: day.morning_low_c,
+                source: DailySource::ArchivedForecast,
+            },
+        }
+    }
+}
+
+pub(super) struct DaySources<'a> {
+    noaa: Option<Weather>,
+    acis: Option<Weather>,
+    forecast: Option<ForecastDay>,
+    archived_forecast: Option<&'a ArchivedForecast>,
+}
+
+impl<'a> DaySources<'a> {
+    pub(super) fn new(
+        date: NaiveDate,
+        today: NaiveDate,
+        reports: DailyReports<'_>,
+        forecast: Option<ForecastDay>,
+        archived_forecast: Option<&'a ArchivedForecast>,
+    ) -> Self {
+        Self {
+            noaa: (date < today)
+                .then(|| reports.noaa?.get(&date).copied())
+                .flatten(),
+            acis: (date < today)
+                .then(|| reports.acis?.get(&date).copied())
+                .flatten(),
+            forecast: forecast.filter(|_| date >= today),
+            archived_forecast: archived_forecast
+                .filter(|forecast| date < today && forecast.date == date),
+        }
+    }
+
+    fn get(&self, source: DailySource) -> Option<DailyReading<'a>> {
+        match source {
+            DailySource::Automatic => None,
+            DailySource::Noaa => self
+                .noaa
+                .map(|weather| DailyReading::Observed { weather, source }),
+            DailySource::Acis => self
+                .acis
+                .map(|weather| DailyReading::Observed { weather, source }),
+            DailySource::Forecast => self.forecast.map(DailyReading::Forecast),
+            DailySource::ArchivedForecast => {
+                self.archived_forecast.map(DailyReading::ArchivedForecast)
+            }
+        }
+    }
+
+    pub(super) fn choose(&self, source: DailySource) -> Option<DailyReading<'a>> {
+        self.get(source)
+            .or_else(|| SOURCE_ORDER.into_iter().find_map(|source| self.get(source)))
+    }
+
+    pub(super) fn has_standalone_reading(&self) -> bool {
+        self.forecast.is_some() || self.archived_forecast.is_some()
+    }
+}
+
+const SOURCE_ORDER: [DailySource; 4] = [
+    DailySource::Noaa,
+    DailySource::Acis,
+    DailySource::Forecast,
+    DailySource::ArchivedForecast,
+];
+
+pub(super) fn source_picker(
+    ui: &mut Ui,
+    sources: &DaySources<'_>,
+    current: DailySource,
+) -> Option<DailySource> {
+    let available = || {
+        SOURCE_ORDER
+            .into_iter()
+            .filter(|&source| sources.get(source).is_some())
+    };
+    if available().count() < 2 {
+        return None;
+    }
+    let shown = if sources.get(current).is_some() {
+        current
+    } else {
+        DailySource::Automatic
+    };
+    let mut picked = shown;
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Daily temperatures source");
+        ComboBox::from_id_salt("daily-temperatures-source")
+            .selected_text(shown.label())
+            .show_ui(ui, |ui| {
+                for source in std::iter::once(DailySource::Automatic).chain(available()) {
+                    ui.selectable_value(&mut picked, source, source.label());
+                }
+            });
+    });
+    (picked != shown).then_some(picked)
+}
+
+pub(super) fn forecast_source(ui: &mut Ui, place: &Place, station: &Station, forecast: &Forecast) {
+    forecast_credit(
+        ui,
+        "* NWS forecast",
+        &weather_data::forecast_url(station),
+        &format!("Near {} ({})", station.name, station.nws_id),
+        &format!(
+            "Updated {}",
+            place
+                .local_time(forecast.issued_at)
+                .format("%b %-d, %-I:%M %p %Z")
+        ),
+    );
+}
+
+pub(super) fn archived_forecast_source(
+    ui: &mut Ui,
+    place: &Place,
+    station: &Station,
+    forecast: &ArchivedForecast,
+) {
+    forecast_credit(
+        ui,
+        "* Archived forecast (GFS MOS via Iowa State IEM)",
+        &forecast.source_url,
+        &format!("{} ({})", station.name, station.nws_id),
+        &format!(
+            "NOAA/NWS model run {}",
+            place
+                .local_time(forecast.run)
+                .format("%b %-d, %-I:%M %p %Z")
+        ),
+    );
+}
+
+fn forecast_credit(ui: &mut Ui, title: &str, url: &str, station: &str, time: &str) {
+    let colors = theme::colors(ui);
+    ui.horizontal_wrapped(|ui| {
+        ui.hyperlink_to(title, url).on_hover_text(time);
+        ui.label(theme::text(
+            format!("· {station}"),
+            theme::sans(12.0),
+            colors.muted,
+        ));
+    });
+}
 
 pub(super) fn current(
     ui: &mut Ui,
@@ -87,11 +258,30 @@ pub(super) fn daily_notice(ui: &mut Ui, heading: &str, message: &str) {
 }
 
 pub(super) fn archive_source(ui: &mut Ui, station: &Station) {
+    station_credit(
+        ui,
+        "NOAA/NCEI GHCN-Daily",
+        "https://doi.org/10.7289/V5D21VHZ",
+        &format!("{} ({})", station.name, station.ghcn_id),
+    );
+}
+
+pub(super) fn preliminary_source(ui: &mut Ui, station: &Station) {
+    station_credit(
+        ui,
+        "RCC ACIS / NOAA NOWData",
+        "https://www.weather.gov/climateservices/nowdatafaq",
+        &format!("{} ({})", station.name, station.ghcn_id),
+    );
+    ui.label("* Preliminary station observation; may be revised.");
+}
+
+fn station_credit(ui: &mut Ui, source: &str, link: &str, site: &str) {
     let colors = theme::colors(ui);
     ui.horizontal_wrapped(|ui| {
-        ui.hyperlink_to("NOAA/NCEI GHCN-Daily", "https://doi.org/10.7289/V5D21VHZ");
+        ui.hyperlink_to(source, link);
         ui.label(theme::text(
-            format!("· {} ({})", station.name, station.ghcn_id),
+            format!("· {site}"),
             theme::sans(12.0),
             colors.muted,
         ));

@@ -99,6 +99,90 @@ fn a_failed_refresh_keeps_the_last_value_and_waits_before_retrying() {
     assert!(feed.pending.is_none());
 }
 
+#[test]
+fn recent_station_data_keep_the_exact_site_skip_missing_and_yield_to_noaa() {
+    let response = r#"{"meta":{"sids":["USW00024233 6","KSEA 5"]},"data":[
+        ["2026-08-13",["80"," "],["60"," "],["0.10"," "]],
+        ["2026-08-14",["80"," "],["60"," "],["T"," "]],
+        ["2026-08-15",["78"," "],["62"," "],["2.17","A"]],
+        ["2026-08-16",["M","M"],["63"," "],["0.00"," "]],
+        ["2026-08-17",["84"," "],["63"," "],["0.00"," "]]]}"#;
+    let acis = acis::parse(response.as_bytes(), seattle(), date(2026, 17)).unwrap();
+    assert_eq!(acis.len(), 3);
+    assert_eq!(acis[&date(2026, 13)].precip_mm, Some(2.54));
+    assert_eq!(acis[&date(2026, 14)].precip_mm, Some(0.0));
+    assert_eq!(acis[&date(2026, 15)].precip_mm, None);
+    assert!(acis::parse(
+        response.replace("USW00024233", "USW00094728").as_bytes(),
+        seattle(),
+        date(2026, 17)
+    )
+    .is_err());
+
+    let official = Weather {
+        high_c: 20.0,
+        low_c: 10.0,
+        precip_mm: None,
+    };
+    let noaa = DailyArchive::from([(date(2026, 13), official)]);
+    let reports = DailyReports {
+        noaa: Some(&noaa),
+        acis: Some(&acis),
+    };
+    assert_eq!(
+        reports.observed(date(2026, 13)),
+        Some((official, DailySource::Noaa))
+    );
+    assert_eq!(
+        reports.observed(date(2026, 14)).map(|(_, source)| source),
+        Some(DailySource::Acis)
+    );
+    assert!(reports.observed(date(2026, 16)).is_none());
+}
+
+#[test]
+fn the_point_forecast_pairs_the_day_with_its_following_night() {
+    let response = r#"{"properties":{"updateTime":"2026-08-16T16:00:00Z","periods":[
+        {"startTime":"2026-08-16T09:00:00-07:00","isDaytime":true,"temperature":77,"temperatureUnit":"F"},
+        {"startTime":"2026-08-17T01:00:00Z","isDaytime":false,"temperature":59,"temperatureUnit":"F"},
+        {"startTime":"2026-08-17T18:00:00Z","isDaytime":true,"temperature":null,"temperatureUnit":"F"},
+        {"startTime":"2026-08-18T01:00:00Z","isDaytime":false,"temperature":13,"temperatureUnit":"C"}]}}"#;
+    let forecast = forecast::parse(response.as_bytes(), chrono_tz::America::Los_Angeles).unwrap();
+    let day = forecast.day(date(2026, 16), date(2026, 16)).unwrap();
+    assert_eq!(day.high_c, Some(25.0));
+    assert_eq!(day.overnight_low_c, Some(15.0));
+    assert!(forecast.day(date(2026, 16), date(2026, 17)).is_none());
+    let next = forecast.day(date(2026, 17), date(2026, 17)).unwrap();
+    assert_eq!(next.high_c, None);
+    assert_eq!(next.overnight_low_c, Some(13.0));
+}
+
+#[test]
+fn the_archived_forecast_requires_the_requested_station_run_and_local_day() {
+    let response = r#"{"data":[
+        {"station":"KSEA","model":"GFS","runtime_utc":"2026-08-14T12:00:00.000","ftime_utc":"2026-08-15T12:00:00.000","n_x":59},
+        {"station":"KSEA","model":"GFS","runtime_utc":"2026-08-14T12:00:00.000","ftime_utc":"2026-08-16T00:00:00.000","n_x":77},
+        {"station":"KSEA","model":"GFS","runtime_utc":"2026-08-14T12:00:00.000","ftime_utc":"2026-08-16T12:00:00.000","n_x":66}] }"#;
+    let run = Utc.with_ymd_and_hms(2026, 8, 14, 12, 0, 0).unwrap();
+    let parse = |text: &str, day, run| {
+        archived_forecast::parse(
+            text.as_bytes(),
+            seattle(),
+            day,
+            chrono_tz::America::Los_Angeles,
+            run,
+            "https://example.com".to_owned(),
+        )
+    };
+    let entry = parse(response, date(2026, 15), run).unwrap().unwrap();
+    assert_eq!(entry.high_c, Some(25.0));
+    assert_eq!(entry.morning_low_c, Some(15.0));
+    assert!(parse(response, date(2026, 17), run).unwrap().is_none());
+    assert!(parse(response, date(2026, 14), run).is_err());
+    assert!(parse(&response.replace("KSEA", "KMIA"), date(2026, 15), run).is_err());
+    assert!(parse(response, date(2026, 15), run - chrono::TimeDelta::hours(12)).is_err());
+}
+
 /// Opt in with `cargo test --locked live_endpoints -- --ignored`.
 #[test]
 #[ignore = "uses the public NOAA and NWS services"]
@@ -116,6 +200,50 @@ fn live_endpoints() {
         assert!(
             observation.reported_at <= Utc::now(),
             "{} observation time",
+            place.city
+        );
+    }
+}
+
+#[test]
+#[ignore = "uses the public RCC ACIS, NWS and Iowa State IEM services"]
+fn live_fallback_feeds() {
+    let weather = WeatherData::new();
+    let agent = weather.agent.as_ref().unwrap();
+    let now = Utc::now();
+    for place in catalog::cities(DataMode::Real) {
+        let station = place.station().unwrap();
+        let today = place.local_day(now);
+        let reports = acis::fetch(agent, station, today)
+            .unwrap_or_else(|error| panic!("{} ACIS: {error}", place.city));
+        assert!(
+            reports
+                .keys()
+                .next_back()
+                .is_some_and(|date| today - *date < chrono::TimeDelta::days(7)),
+            "{} recent station observations",
+            place.city
+        );
+        let forecast = forecast::fetch(agent, station, place.time_zone())
+            .unwrap_or_else(|error| panic!("{} forecast: {error}", place.city));
+        assert!(
+            forecast
+                .day(today + chrono::TimeDelta::days(1), today)
+                .is_some(),
+            "{} upcoming forecast",
+            place.city
+        );
+        let historical = archived_forecast::fetch(
+            agent,
+            station,
+            NaiveDate::from_ymd_opt(2026, 7, 15).unwrap(),
+            place.time_zone(),
+        )
+        .unwrap_or_else(|error| panic!("{} IEM: {error}", place.city))
+        .unwrap();
+        assert!(
+            historical.high_c.is_some() && historical.morning_low_c.is_some(),
+            "{} archived forecast",
             place.city
         );
     }

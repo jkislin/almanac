@@ -21,7 +21,7 @@ fn real_mode_starts_with_a_notice_and_leaves_locations_browsable() {
     assert!(ui.find("August 16, 2026").is_some());
     assert!(ui.find("47.61° N  ·  122.33° W").is_some());
     assert!(ui.selected().demo_day().is_none());
-    assert!(ui.find("Today vs average").is_none());
+    assert!(ui.find("Today vs average").is_some());
     assert!(ui
         .find("The latest station temperature is unavailable.")
         .is_some());
@@ -145,6 +145,6 @@ fn the_switch_stays_at_the_top_and_keeps_the_selected_date_and_units() {
         assert!(ui.find("Demo data").is_some());
         assert!(ui.find(UNAVAILABLE).is_none());
         ui.click("Seattle");
-        assert!(ui.archive_day().is_today());
+        assert!(ui.selected().is_today());
     }
 }
