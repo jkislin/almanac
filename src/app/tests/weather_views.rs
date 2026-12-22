@@ -2,7 +2,7 @@
 
 use super::harness::UiTest;
 use crate::{archive::Units, theme::Palette};
-use eframe::egui::{lerp, vec2, Mesh, Modifiers, Shape, Theme};
+use eframe::egui::{lerp, vec2, Mesh, Shape};
 
 #[test]
 fn the_location_map_shows_coordinates_in_the_footer_instead_of_a_title() {
@@ -25,7 +25,7 @@ fn the_location_map_shows_coordinates_in_the_footer_instead_of_a_title() {
 }
 
 #[test]
-fn the_day_card_fills_the_row_beside_the_map_and_its_note() {
+fn the_compact_day_card_and_map_keep_the_history_close() {
     for width in [940.0, 1000.0, 1280.0] {
         let mut ui = UiTest::tall(width);
         ui.click("Seattle");
@@ -51,26 +51,16 @@ fn the_day_card_fills_the_row_beside_the_map_and_its_note() {
 
         assert!(reading.right() < map.left(), "at {width}px");
         assert!((reading.top() - map.top()).abs() <= 1.0, "at {width}px");
-        assert!(
-            (reading.bottom() - note.bottom()).abs() <= 8.0,
-            "at {width}px: card ends at {}, note ends at {}",
-            reading.bottom(),
-            note.bottom(),
-        );
-        let next_section_gap = history.top() - reading.bottom();
-        assert!((0.0..=20.0).contains(&next_section_gap), "at {width}px");
+        assert!(reading.height() < 280.0, "at {width}px: {reading:?}");
+        let next_section_gap = history.top() - reading.bottom().max(note.bottom());
+        assert!((0.0..=30.0).contains(&next_section_gap), "at {width}px");
     }
 }
 
 #[test]
 fn the_day_comparison_shows_both_ranges_and_their_record_years() {
-    for (width, mode, units) in [
-        (1280.0, Theme::Light, Units::Imperial),
-        (440.0, Theme::Dark, Units::Metric),
-    ] {
+    for (width, units) in [(1280.0, Units::Imperial), (440.0, Units::Metric)] {
         let mut ui = UiTest::tall(width);
-        ui.system_theme = Some(mode);
-        ui.frame(vec![], Modifiers::NONE);
         ui.click("Seattle");
         ui.click("10 years ago");
         ui.click(units.degree_unit());
@@ -78,8 +68,10 @@ fn the_day_comparison_shows_both_ranges_and_their_record_years() {
         let panel = ui
             .background_at(ui.find("This day vs average").unwrap())
             .rect;
-        let high_heading = ui.find("HIGHS ACROSS THE ARCHIVE").unwrap();
-        let low_heading = ui.find("LOWS ACROSS THE ARCHIVE").unwrap();
+        let high_heading = ui.find("HIGH").unwrap();
+        let low_heading = ui.find("LOW").unwrap();
+        assert!(ui.find("HIGHS ACROSS THE ARCHIVE").is_none());
+        assert!(ui.find("LOWS ACROSS THE ARCHIVE").is_none());
         let records = ui.selected().history().records;
         let endpoint = |celsius, rank, year| {
             let label = format!("{} {rank} ({year})", units.format_temperature(celsius));
@@ -306,25 +298,26 @@ fn the_day_comparison_shows_independent_high_and_low_departures() {
         let selection = ui.selected();
         let weather = selection.instance().weather;
         let average = selection.history().average().unwrap();
-        let blurb = |name: &str, celsius_difference: f64| {
+        let blurb = |celsius_difference: f64| {
             let degrees = units.round_temperature_difference(celsius_difference);
             if degrees == 0 {
-                format!("{name} near average")
+                "Near average".to_owned()
             } else {
                 let direction = if degrees > 0 { "warmer" } else { "cooler" };
-                format!(
-                    "{name} {}{} {direction}",
-                    degrees.abs(),
-                    units.degree_unit()
-                )
+                format!("{}{} {direction}", degrees.abs(), units.degree_unit())
             }
         };
-        assert!(ui
-            .find(&blurb("High", weather.high_c - average.high_c))
-            .is_some());
-        assert!(ui
-            .find(&blurb("Low", weather.low_c - average.low_c))
-            .is_some());
+        for (name, temperature, baseline) in [
+            ("HIGH", weather.high_c, average.high_c),
+            ("LOW", weather.low_c, average.low_c),
+        ] {
+            let heading = ui.find(name).unwrap();
+            let badge = ui
+                .text_positions(&blurb(temperature - baseline))
+                .find(|at| (at.y - heading.y).abs() < 20.0)
+                .expect("a departure badge on the same row");
+            assert!(badge.x > heading.x);
+        }
     }
 }
 

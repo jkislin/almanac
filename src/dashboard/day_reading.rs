@@ -10,16 +10,17 @@ use crate::{
     theme::{self, FOREST, ON_FOREST, ON_FOREST_MUTED},
 };
 use eframe::egui::{
-    lerp, pos2, vec2, Color32, Frame, Margin, Painter, Pos2, Rect, Response, Sense, Stroke, Ui,
+    lerp, pos2, vec2, Align, Color32, Frame, Layout, Margin, Painter, Pos2, Rect, Response, Sense,
+    Stroke, Ui,
 };
 use std::cmp::Ordering;
 
 /// Below this width the panel uses smaller type and padding.
 const COMPACT_BELOW_WIDTH: f32 = 425.0;
-/// From this width the high and low blurbs sit beside the title; narrower, they wrap below it.
-const BLURBS_BESIDE_TITLE_MIN_WIDTH: f32 = 620.0;
+/// Leave enough space for the endpoint labels before putting the range between the readouts.
+const INLINE_RANGE_MIN_WIDTH: f32 = 510.0;
 /// Widths needed for the baseline note and the key of the range bar.
-const BASELINE_NOTE_MIN_WIDTH: f32 = 168.0;
+const BASELINE_NOTE_MIN_WIDTH: f32 = 124.0;
 const RANGE_KEY_MIN_WIDTH: f32 = 150.0;
 
 const WARMER: Color32 = Color32::from_rgb(249, 209, 159);
@@ -27,44 +28,33 @@ const COOLER: Color32 = Color32::from_rgb(186, 222, 242);
 const BLURB_BACKGROUND: Color32 = Color32::from_rgb(53, 82, 68);
 const GOLD: Color32 = Color32::from_rgb(246, 199, 127);
 
-/// On a split dashboard, `row_height` is the height of the neighboring map and note.
-pub(super) fn show(ui: &mut Ui, selection: &Selection, units: Units, row_height: Option<f32>) {
-    let width = ui.available_width();
-    let compact = width < COMPACT_BELOW_WIDTH;
-    let stretched = row_height.is_some();
+pub(super) fn show(ui: &mut Ui, selection: &Selection, units: Units) {
+    let compact = ui.available_width() < COMPACT_BELOW_WIDTH;
     let side_padding = if compact { 14 } else { 19 };
-    let vertical_padding = if stretched { 16 } else { 10 };
-    // Leave room for the departure badges when they wrap below the title.
-    let vertical_spacing = match (stretched, width >= BLURBS_BESIDE_TITLE_MIN_WIDTH) {
-        (true, true) => 12.0,
-        (true, false) => 9.0,
-        (false, _) => 3.0,
-    };
     let frame = Frame::new()
         .fill(FOREST)
         .corner_radius(12)
-        .inner_margin(Margin::symmetric(side_padding, vertical_padding));
+        .inner_margin(Margin::symmetric(side_padding, 13));
     layout::full_width_frame(ui, frame, |ui| {
-        if let Some(height) = row_height {
-            ui.set_min_height((height - frame.total_margin().sum().y).max(0.0));
-        }
         ui.spacing_mut().interact_size.y = 17.0;
-        ui.spacing_mut().item_spacing.y = vertical_spacing;
-        header(ui, selection);
-        title(ui, selection, width, compact, units);
-        ui.add_space(3.0);
-        readings(ui, selection.instance().weather, units, compact);
-        ui.add_space(4.0);
-        temperature_ranges(ui, selection, units);
+        ui.spacing_mut().item_spacing.y = 3.0;
+        header(ui, selection, compact);
+        ui.add_space(8.0);
+        temperature_rows(ui, selection, units);
     });
 }
 
-fn header(ui: &mut Ui, selection: &Selection) {
+fn header(ui: &mut Ui, selection: &Selection, compact: bool) {
     let (first_year, last_year) = (BASELINE_YEARS.start(), BASELINE_YEARS.end());
-    ui.horizontal_wrapped(|ui| {
-        ui.label(theme::kicker(
-            format!("SELECTED INSTANCE  /  {}", selection.date().format("%Y")),
-            ON_FOREST_MUTED,
+    ui.horizontal(|ui| {
+        ui.label(theme::text(
+            if selection.is_today() {
+                "Today vs average"
+            } else {
+                "This day vs average"
+            },
+            theme::display(if compact { 25.0 } else { 30.0 }),
+            ON_FOREST,
         ));
         let baseline = selection.history().baseline;
         if let Some(baseline) = baseline.filter(|_| ui.available_width() >= BASELINE_NOTE_MIN_WIDTH)
@@ -84,109 +74,65 @@ fn header(ui: &mut Ui, selection: &Selection) {
     });
 }
 
-/// "Today vs average" (or "This day vs average") with how far the high and low are from average.
-fn title(ui: &mut Ui, selection: &Selection, width: f32, compact: bool, units: Units) {
-    let weather = selection.instance().weather;
-    let average = selection.history().average();
-    let blurbs_beside_title = width >= BLURBS_BESIDE_TITLE_MIN_WIDTH;
-    ui.horizontal(|ui| {
-        ui.label(theme::text(
-            if selection.is_today() {
-                "Today vs average"
-            } else {
-                "This day vs average"
-            },
-            theme::display(if compact { 25.0 } else { 30.0 }),
-            ON_FOREST,
-        ));
-        if let Some(average) = average.filter(|_| blurbs_beside_title) {
-            departure_blurbs(ui, weather, average, units);
-        }
-    });
-    if let Some(average) = average.filter(|_| !blurbs_beside_title) {
-        ui.horizontal_wrapped(|ui| departure_blurbs(ui, weather, average, units));
-    }
+fn departure_blurb(ui: &mut Ui, difference: f64, units: Units) {
+    let degrees = units.round_temperature_difference(difference);
+    let unit = units.degree_unit();
+    let (label, color) = match degrees.cmp(&0) {
+        Ordering::Greater => (format!("{degrees}{unit} warmer"), WARMER),
+        Ordering::Less => (format!("{}{unit} cooler", degrees.abs()), COOLER),
+        Ordering::Equal => ("Near average".to_owned(), ON_FOREST_MUTED),
+    };
+    theme::badge(
+        ui,
+        theme::text(label, theme::strong(11.5), color),
+        BLURB_BACKGROUND,
+    );
 }
 
-/// "High 4°F warmer" and "Low 2°F cooler" tags.
-fn departure_blurbs(ui: &mut Ui, weather: Weather, average: Weather, units: Units) {
-    for (name, difference) in [
-        ("High", weather.high_c - average.high_c),
-        ("Low", weather.low_c - average.low_c),
-    ] {
-        let degrees = units.round_temperature_difference(difference);
-        let unit = units.degree_unit();
-        let (label, color) = match degrees.cmp(&0) {
-            Ordering::Greater => (format!("{name} {degrees}{unit} warmer"), WARMER),
-            Ordering::Less => (format!("{name} {}{unit} cooler", degrees.abs()), COOLER),
-            Ordering::Equal => (format!("{name} near average"), ON_FOREST_MUTED),
-        };
-        theme::badge(
-            ui,
-            theme::text(label, theme::strong(11.5), color),
-            BLURB_BACKGROUND,
-        );
-    }
-}
-
-/// The instance's high and low temperatures. The averages are labeled on the range bars.
-fn readings(ui: &mut Ui, weather: Weather, units: Units, compact: bool) {
-    let columns = [("DAILY HIGH", weather.high_c), ("DAILY LOW", weather.low_c)];
-    layout::columns(ui, &[0.5; 2], 8.0, |cells| {
-        for (cell, (label, value)) in cells.iter_mut().zip(columns) {
-            cell.label(theme::text(
-                label,
-                theme::strong(if compact { 9.0 } else { 10.5 }),
-                ON_FOREST_MUTED,
-            ));
-            cell.label(theme::text(
-                units.format_temperature(value),
-                theme::display(if compact { 26.0 } else { 36.0 }),
-                ON_FOREST,
-            ));
-        }
-    });
-}
-
-fn temperature_ranges(ui: &mut Ui, selection: &Selection, units: Units) {
+fn temperature_rows(ui: &mut Ui, selection: &Selection, units: Units) {
     let history = selection.history();
     let records = &history.records;
     let selected = selection.instance().weather;
     let baseline = history.baseline;
+    let inline = ui.available_width() >= INLINE_RANGE_MIN_WIDTH;
     let highs = TemperatureRange {
-        heading: "HIGHS ACROSS THE ARCHIVE",
         name: "high",
         minimum: records.lowest_high,
         maximum: records.highest_high,
         celsius: |weather| weather.high_c,
     };
     let lows = TemperatureRange {
-        heading: "LOWS ACROSS THE ARCHIVE",
         name: "low",
         minimum: records.lowest_low,
         maximum: records.highest_low,
         celsius: |weather| weather.low_c,
     };
-    highs.show(
+    highs.row(
         ui,
         units,
         selected,
         baseline.map(|baseline| baseline.high),
-        true,
+        inline,
     );
-    ui.add_space(6.0);
-    lows.show(
+    let separator_space = if inline { 10.0 } else { 6.0 };
+    ui.add_space(separator_space);
+    theme::rule(ui);
+    ui.add_space(separator_space);
+    lows.row(
         ui,
         units,
         selected,
         baseline.map(|baseline| baseline.low),
-        false,
+        inline,
     );
+    if ui.available_width() >= RANGE_KEY_MIN_WIDTH {
+        ui.add_space(8.0);
+        ui.horizontal(|ui| range_key(ui, baseline.is_some()));
+    }
 }
 
 /// A high or low temperature range and the instances that set its endpoints.
 struct TemperatureRange {
-    heading: &'static str,
     name: &'static str,
     minimum: Instance,
     maximum: Instance,
@@ -194,26 +140,67 @@ struct TemperatureRange {
 }
 
 impl TemperatureRange {
-    fn show(
+    /// Keep the full width of the range on narrow windows so its labels still fit.
+    fn row(
         &self,
         ui: &mut Ui,
         units: Units,
         selected: Weather,
         baseline: Option<TemperatureBaseline>,
-        show_key: bool,
+        inline: bool,
+    ) {
+        let current = (self.celsius)(selected);
+        let reading = |ui: &mut Ui| {
+            ui.label(theme::kicker(self.name.to_uppercase(), ON_FOREST_MUTED));
+            ui.label(theme::text(
+                units.format_temperature(current),
+                theme::display(if inline { 31.0 } else { 24.0 }),
+                ON_FOREST,
+            ));
+        };
+        let departure = |ui: &mut Ui| {
+            if let Some(baseline) = baseline {
+                departure_blurb(ui, current - baseline.average_c, units);
+            }
+        };
+
+        if inline {
+            const COLUMN_GAP: f32 = 14.0;
+            let content = ui.available_width() - 2.0 * COLUMN_GAP;
+            let reading_width = 82.0 / content;
+            let departure_width = 98.0 / content;
+            let track_width = 1.0 - reading_width - departure_width;
+            layout::columns(
+                ui,
+                &[reading_width, track_width, departure_width],
+                COLUMN_GAP,
+                |columns| {
+                    reading(&mut columns[0]);
+                    columns[1].add_space(10.0);
+                    self.track(&mut columns[1], units, current, baseline);
+                    columns[2].add_space(7.0);
+                    columns[2].with_layout(Layout::top_down(Align::Max), departure);
+                },
+            );
+        } else {
+            ui.horizontal(|ui| {
+                reading(ui);
+                layout::right_to_left(ui, departure);
+            });
+            self.track(ui, units, current, baseline);
+        }
+    }
+
+    fn track(
+        &self,
+        ui: &mut Ui,
+        units: Units,
+        selected: f64,
+        baseline: Option<TemperatureBaseline>,
     ) {
         let celsius = self.celsius;
         let lowest = celsius(self.minimum.weather);
         let highest = celsius(self.maximum.weather);
-        let selected = celsius(selected);
-
-        ui.horizontal(|ui| {
-            ui.label(theme::kicker(self.heading, ON_FOREST_MUTED));
-            if show_key && ui.available_width() >= RANGE_KEY_MIN_WIDTH {
-                range_key(ui, baseline.is_some());
-            }
-        });
-
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 17.0), Sense::hover());
         let (left, right, y) = (rect.left() + 5.0, rect.right() - 5.0, rect.center().y);
         let scale = RangeScale::new(lowest, highest);

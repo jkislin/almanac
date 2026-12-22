@@ -18,8 +18,8 @@ use eframe::egui::{Align, FontSelection, Layout, TextWrapMode, Ui, WidgetText};
 
 /// From this width the page splits into a main column and a side column holding the map.
 const TWO_COLUMNS_MIN_WIDTH: f32 = 892.0;
-/// Use the space beside the day card for the map itself, not a city heading.
-const SIDE_MAP_HEIGHT: f32 = 274.0;
+/// Keep the side map proportionate to the compact two-row day card.
+const SIDE_MAP_HEIGHT: f32 = 166.0;
 const STACKED_MAP_HEIGHT: f32 = 230.0;
 /// From this width the date sits beside the city name instead of below it.
 const DATE_BESIDE_TITLE_MIN_WIDTH: f32 = 680.0;
@@ -67,14 +67,11 @@ fn day_and_map(
 ) -> Option<&'static Place> {
     if ui.available_width() >= TWO_COLUMNS_MIN_WIDTH {
         layout::columns(ui, &[0.623, 0.377], 14.0, |columns| {
-            let picked = location_panel(&mut columns[1], atlas, selection.place(), SIDE_MAP_HEIGHT);
-            // Include the note below the map, whose height depends on how its text wraps.
-            let row_height = columns[1].min_rect().height();
-            day_reading::show(&mut columns[0], selection, units, Some(row_height));
-            picked
+            day_reading::show(&mut columns[0], selection, units);
+            location_panel(&mut columns[1], atlas, selection.place(), SIDE_MAP_HEIGHT)
         })
     } else {
-        day_reading::show(ui, selection, units, None);
+        day_reading::show(ui, selection, units);
         ui.add_space(12.0);
         location_panel(ui, atlas, selection.place(), STACKED_MAP_HEIGHT)
     }
