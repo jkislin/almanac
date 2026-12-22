@@ -73,29 +73,22 @@ fn the_day_comparison_shows_both_ranges_and_their_record_years() {
         assert!(ui.find("HIGHS ACROSS THE ARCHIVE").is_none());
         assert!(ui.find("LOWS ACROSS THE ARCHIVE").is_none());
         let records = ui.selected().history().records;
-        let endpoint = |celsius, rank, year| {
-            let label = format!("{} {rank} ({year})", units.format_temperature(celsius));
+        let endpoint = |celsius, year| {
+            let label = format!("{} ({year})", units.format_temperature(celsius));
             ui.find(&label)
                 .unwrap_or_else(|| panic!("missing {label:?}"))
         };
         let lowest_high = endpoint(
             records.lowest_high.weather.high_c,
-            "lowest high",
             records.lowest_high.year(),
         );
         let highest_high = endpoint(
             records.highest_high.weather.high_c,
-            "highest high",
             records.highest_high.year(),
         );
-        let lowest_low = endpoint(
-            records.lowest_low.weather.low_c,
-            "lowest low",
-            records.lowest_low.year(),
-        );
+        let lowest_low = endpoint(records.lowest_low.weather.low_c, records.lowest_low.year());
         let highest_low = endpoint(
             records.highest_low.weather.low_c,
-            "highest low",
             records.highest_low.year(),
         );
 
@@ -118,7 +111,9 @@ fn the_archive_ranges_share_a_palette_but_position_the_green_band_at_their_own_n
     let mut ui = UiTest::tall(440.0);
     ui.click("Seattle");
     let panel = ui.background_at(ui.find("Today vs average").unwrap()).rect;
-    assert!(panel.contains(ui.find("±1 SD").unwrap()));
+    for key in ["±1 SD", "Avg.", "Selected"] {
+        assert!(!ui.text_positions(key).any(|at| panel.contains(at)));
+    }
 
     let mut tracks: Vec<_> = ui
         .output
@@ -184,13 +179,21 @@ fn the_archive_ranges_share_a_palette_but_position_the_green_band_at_their_own_n
         // The third and fourth stops bound the solid green band (two vertices per stop).
         let [green_start, green_end] = [track.vertices[4], track.vertices[6]];
         assert_eq!(green_start.color, green_end.color);
-        for (value, green_edge) in [
-            (stats.average_c - stats.std_dev_c, green_start.pos.x),
-            (stats.average_c + stats.std_dev_c, green_end.pos.x),
+        for (value, green_edge, sign) in [
+            (
+                stats.average_c - stats.std_dev_c,
+                green_start.pos.x,
+                "−1 SD",
+            ),
+            (stats.average_c + stats.std_dev_c, green_end.pos.x, "+1 SD"),
         ] {
             let fraction = ((value - min) / (max - min)) as f32;
             let x = lerp(bounds.left()..=bounds.right(), fraction);
             assert!((x - green_edge).abs() < 0.01);
+            let deviation_label = format!("{sign}: {}", Units::Imperial.format_temperature(value));
+            let label = ui.find(&deviation_label).unwrap();
+            assert!(label.y < bounds.top());
+            assert!((label.x - x).abs() < 2.0);
 
             // Both halves of the notch are at the expected temperature, leaving a gap over the line.
             for side in [-1.0, 1.0] {

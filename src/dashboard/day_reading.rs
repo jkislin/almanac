@@ -10,8 +10,7 @@ use crate::{
     theme::{self, FOREST, ON_FOREST, ON_FOREST_MUTED},
 };
 use eframe::egui::{
-    lerp, pos2, vec2, Align, Color32, Frame, Layout, Margin, Painter, Pos2, Rect, Response, Sense,
-    Stroke, Ui,
+    lerp, pos2, vec2, Align, Color32, Frame, Layout, Margin, Painter, Pos2, Rect, Sense, Stroke, Ui,
 };
 use std::cmp::Ordering;
 
@@ -19,9 +18,8 @@ use std::cmp::Ordering;
 const COMPACT_BELOW_WIDTH: f32 = 425.0;
 /// Leave enough space for the endpoint labels before putting the range between the readouts.
 const INLINE_RANGE_MIN_WIDTH: f32 = 510.0;
-/// Widths needed for the baseline note and the key of the range bar.
+/// Width needed for the baseline note.
 const BASELINE_NOTE_MIN_WIDTH: f32 = 124.0;
-const RANGE_KEY_MIN_WIDTH: f32 = 150.0;
 
 const WARMER: Color32 = Color32::from_rgb(249, 209, 159);
 const COOLER: Color32 = Color32::from_rgb(186, 222, 242);
@@ -125,10 +123,6 @@ fn temperature_rows(ui: &mut Ui, selection: &Selection, units: Units) {
         baseline.map(|baseline| baseline.low),
         inline,
     );
-    if ui.available_width() >= RANGE_KEY_MIN_WIDTH {
-        ui.add_space(8.0);
-        ui.horizontal(|ui| range_key(ui, baseline.is_some()));
-    }
 }
 
 /// A high or low temperature range and the instances that set its endpoints.
@@ -201,9 +195,12 @@ impl TemperatureRange {
         let celsius = self.celsius;
         let lowest = celsius(self.minimum.weather);
         let highest = celsius(self.maximum.weather);
+        let scale = RangeScale::new(lowest, highest);
+        let deviations = deviation_values(baseline, lowest, highest);
+        deviation_labels(ui, &scale, units, deviations);
+
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 17.0), Sense::hover());
         let (left, right, y) = (rect.left() + 5.0, rect.right() - 5.0, rect.center().y);
-        let scale = RangeScale::new(lowest, highest);
         let position = |value| pos2(lerp(left..=right, scale.fraction_at(value)), y);
         let painter = ui.painter();
         scale.paint_track(
@@ -211,23 +208,16 @@ impl TemperatureRange {
             Rect::from_min_max(pos2(left, y - 2.5), pos2(right, y + 2.5)),
             baseline,
         );
+        for value in deviations.into_iter().flatten() {
+            dashed_notch(
+                painter,
+                position(value),
+                7.0,
+                Stroke::new(1.5, ON_FOREST_MUTED),
+            );
+        }
         if let Some(baseline) = baseline {
-            let average = baseline.average_c;
-            let spread = baseline.std_dev_c;
-            if spread > f64::EPSILON {
-                for value in [average - spread, average + spread] {
-                    // Don't move an out-of-range notch onto the record endpoint.
-                    if (lowest..=highest).contains(&value) {
-                        dashed_notch(
-                            painter,
-                            position(value),
-                            7.0,
-                            Stroke::new(1.5, ON_FOREST_MUTED),
-                        );
-                    }
-                }
-            }
-            let tick = position(average);
+            let tick = position(baseline.average_c);
             painter.line_segment(
                 [tick - vec2(0.0, 6.0), tick + vec2(0.0, 6.0)],
                 Stroke::new(2.0, ON_FOREST_MUTED),
@@ -236,13 +226,7 @@ impl TemperatureRange {
         ui.painter()
             .circle(position(selected), 5.7, GOLD, Stroke::new(1.0, FOREST));
 
-        let label = |value, rank, year| {
-            format!(
-                "{} {rank} {} ({year})",
-                units.format_temperature(value),
-                self.name
-            )
-        };
+        let label = |value, year| format!("{} ({year})", units.format_temperature(value));
         let average_label = baseline.map(|baseline| {
             let average = baseline.average_c;
             (
@@ -253,12 +237,87 @@ impl TemperatureRange {
         range_labels(
             ui,
             [
-                label(lowest, "lowest", self.minimum.year()),
-                label(highest, "highest", self.maximum.year()),
+                label(lowest, self.minimum.year()),
+                label(highest, self.maximum.year()),
             ],
             average_label,
         );
     }
+}
+
+/// Don't move a notch (or its label) onto a record it falls outside of.
+fn deviation_values(
+    baseline: Option<TemperatureBaseline>,
+    lowest: f64,
+    highest: f64,
+) -> [Option<f64>; 2] {
+    let Some(baseline) = baseline.filter(|baseline| baseline.std_dev_c > f64::EPSILON) else {
+        return [None, None];
+    };
+    [-1.0, 1.0].map(|sign| {
+        let value = baseline.average_c + sign * baseline.std_dev_c;
+        (lowest..=highest).contains(&value).then_some(value)
+    })
+}
+
+/// Center each deviation label over its notch, shifting it only to keep it in bounds or legible.
+fn deviation_labels(ui: &mut Ui, scale: &RangeScale, units: Units, values: [Option<f64>; 2]) {
+    const ROW_HEIGHT: f32 = 14.0;
+    const GAP: f32 = 6.0;
+
+    let bounds = ui.available_rect_before_wrap();
+    let mut labels: Vec<_> = values
+        .into_iter()
+        .zip(["−1 SD", "+1 SD"])
+        .filter_map(|(value, sign)| {
+            let value = value?;
+            let text = format!("{sign}: {}", units.format_temperature(value));
+            let galley = ui
+                .painter()
+                .layout_no_wrap(text, theme::sans(10.5), ON_FOREST_MUTED);
+            let center = lerp(
+                (bounds.left() + 5.0)..=(bounds.right() - 5.0),
+                scale.fraction_at(value),
+            );
+            let x = label_left(bounds, center, galley.size().x);
+            Some((x, galley))
+        })
+        .collect();
+    if labels.is_empty() {
+        return;
+    }
+
+    let mut separate_rows = false;
+    if let [(left, left_text), (right, right_text)] = labels.as_mut_slice() {
+        let left_width = left_text.size().x;
+        let right_width = right_text.size().x;
+        if *left + left_width + GAP > *right {
+            let combined_width = left_width + GAP + right_width;
+            if combined_width <= bounds.width() {
+                let center = (*left + *right + right_width) / 2.0;
+                *left = label_left(bounds, center, combined_width);
+                *right = *left + left_width + GAP;
+            } else {
+                separate_rows = true;
+            }
+        }
+    }
+
+    let height = if separate_rows {
+        2.0 * ROW_HEIGHT
+    } else {
+        ROW_HEIGHT
+    };
+    let (rect, _) = ui.allocate_exact_size(vec2(bounds.width(), height), Sense::hover());
+    for (index, (x, text)) in labels.into_iter().enumerate() {
+        let row = if separate_rows { index as f32 } else { 0.0 };
+        let y = rect.top() + row * ROW_HEIGHT + (ROW_HEIGHT - text.size().y) / 2.0;
+        ui.painter().galley(pos2(x, y), text, ON_FOREST_MUTED);
+    }
+}
+
+fn label_left(bounds: Rect, center: f32, width: f32) -> f32 {
+    (center - width / 2.0).clamp(bounds.left(), (bounds.right() - width).max(bounds.left()))
 }
 
 /// Keep the average under its notch. Give the endpoints their own row if the labels would overlap.
@@ -275,9 +334,8 @@ fn range_labels(ui: &mut Ui, endpoints: [String; 2], average: Option<(f32, Strin
     let average = average.map(|(notch_x, text)| {
         let text = galley(text);
         let width = text.size().x;
-        let left = available.left();
-        let x = (notch_x - width / 2.0).clamp(left, (available.right() - width).max(left));
-        let overlaps = x < left + minimum.size().x + LABEL_GAP
+        let x = label_left(available, notch_x, width);
+        let overlaps = x < available.left() + minimum.size().x + LABEL_GAP
             || x + width > available.right() - maximum.size().x - LABEL_GAP;
         (x, text, overlaps)
     });
@@ -312,52 +370,4 @@ fn dashed_notch(painter: &Painter, center: Pos2, half_height: f32, stroke: Strok
             stroke,
         );
     }
-}
-
-/// One key for both ranges.
-fn range_key(ui: &mut Ui, has_baseline: bool) {
-    layout::right_to_left(ui, |ui| {
-        key_item(ui, "Selected", GOLD, Mark::Dot);
-        if has_baseline {
-            key_item(ui, "Avg.", ON_FOREST_MUTED, Mark::Tick);
-            key_item(ui, "±1 SD", ON_FOREST_MUTED, Mark::DashedTick).on_hover_text(format!(
-                "Green spans one standard deviation on either side of the {}–{} average. \
-                 Notches outside the archive range are omitted.",
-                BASELINE_YEARS.start(),
-                BASELINE_YEARS.end(),
-            ));
-        }
-    });
-}
-
-/// The shape used for a marker on the range bar.
-enum Mark {
-    Dot,
-    Tick,
-    DashedTick,
-}
-
-/// One entry of the range bar's key: a word followed by the marker it stands for.
-fn key_item(ui: &mut Ui, label: &str, color: Color32, mark: Mark) -> Response {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 3.0;
-        ui.label(theme::text(label, theme::sans(10.0), color));
-        let (rect, _) = ui.allocate_exact_size(vec2(8.0, 12.0), Sense::hover());
-        let center = rect.center();
-        match mark {
-            Mark::Dot => {
-                ui.painter().circle_filled(center, 2.7, color);
-            }
-            Mark::Tick => {
-                ui.painter().line_segment(
-                    [center - vec2(0.0, 3.5), center + vec2(0.0, 3.5)],
-                    Stroke::new(1.3, color),
-                );
-            }
-            Mark::DashedTick => {
-                dashed_notch(ui.painter(), center, 4.0, Stroke::new(1.3, color));
-            }
-        }
-    })
-    .response
 }
