@@ -17,9 +17,9 @@ fn leap_day_uses_only_leap_years() {
     assert_eq!(day.in_year(2023), None);
 
     let history = DayHistory::new(place("New York"), day, today).unwrap();
-    assert_eq!(history.instance_before(2020), Some(date(2016, 2, 29)));
-    assert_eq!(history.instance_after(2016), Some(date(2020, 2, 29)));
-    assert!(history.instance_before(1980).is_none());
+    assert_eq!(history.instances()[0].date, date(2020, 2, 29));
+    assert_eq!(history.instances()[1].date, date(2016, 2, 29));
+    assert_eq!(history.instances().last().unwrap().date, date(1980, 2, 29));
     assert_eq!(history.baseline.unwrap().instance_count, 8);
 }
 
@@ -50,7 +50,8 @@ fn records_and_average_match_the_displayed_series() {
     let average_high = baseline.iter().map(|e| e.weather.high_c).sum::<f64>() / 30.0;
     assert_eq!(history.baseline.unwrap().instance_count, 30);
     assert_eq!(history.baseline.unwrap().high.average_c, average_high);
-    assert_eq!(history.years(), 1980..=2026);
+    assert_eq!(history.instances().first().unwrap().year(), 2026);
+    assert_eq!(history.instances().last().unwrap().year(), 1980);
     assert_eq!(
         history.in_year(2026).unwrap().weather,
         demo_weather::generate(place, today)

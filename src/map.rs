@@ -12,7 +12,7 @@ use crate::{
     catalog::{self, Place},
     layout, theme,
 };
-use eframe::egui::{Frame, Margin, Ui};
+use eframe::egui::{Frame, Margin, Ui, UiBuilder};
 use view::MapView;
 use world::WorldMap;
 
@@ -48,6 +48,32 @@ impl Atlas {
         map_height: f32,
         mode: DataMode,
     ) -> Option<&'static Place> {
+        self.show_card(ui, selected, |_| map_height, mode)
+    }
+
+    /// Match the neighboring day card, counting the map's own border and footer.
+    pub(crate) fn matching_city_card(
+        &mut self,
+        ui: &mut Ui,
+        place: &Place,
+        outer_height: f32,
+        mode: DataMode,
+    ) -> Option<&'static Place> {
+        self.show_card(
+            ui,
+            Some(place),
+            |chrome| (outer_height - chrome).max(0.0),
+            mode,
+        )
+    }
+
+    fn show_card(
+        &mut self,
+        ui: &mut Ui,
+        selected: Option<&Place>,
+        height: impl FnOnce(f32) -> f32,
+        mode: DataMode,
+    ) -> Option<&'static Place> {
         // Inset the untitled city map so it clears the card's rounded corners.
         let frame = theme::card(ui).inner_margin(if selected.is_some() { 6 } else { 0 });
         layout::full_width_frame(ui, frame, |ui| {
@@ -55,19 +81,40 @@ impl Atlas {
                 let header = Frame::new().inner_margin(Margin::symmetric(15, 9));
                 layout::full_width_frame(ui, header, |ui| home_header(ui, mode));
             }
-            let picked = self.view.show(ui, &self.world, map_height, selected, mode);
-            let margin = if selected.is_some() {
-                Margin::symmetric(7, 5)
+            let map_height = if let Some(place) = selected {
+                height(
+                    frame.total_margin().sum().y
+                        + city_footer_height(ui, place)
+                        + ui.spacing().item_spacing.y,
+                )
             } else {
-                Margin::symmetric(15, 7)
+                height(0.0)
             };
-            Frame::new()
-                .inner_margin(margin)
-                .show(ui, |ui| card_caption(ui, selected));
+            let picked = self.view.show(ui, &self.world, map_height, selected, mode);
+            map_caption(ui, selected);
             picked
         })
         .inner
     }
+}
+
+fn map_caption(ui: &mut Ui, selected: Option<&Place>) {
+    let margin = if selected.is_some() {
+        Margin::symmetric(7, 5)
+    } else {
+        Margin::symmetric(15, 7)
+    };
+    Frame::new()
+        .inner_margin(margin)
+        .show(ui, |ui| card_caption(ui, selected));
+}
+
+fn city_footer_height(ui: &mut Ui, place: &Place) -> f32 {
+    // Measure the actual labels at the final column width without allocating visible space.
+    let mut measure = ui.new_child(UiBuilder::new().id_salt("measure-city-footer").invisible());
+    measure.set_width(ui.available_width());
+    map_caption(&mut measure, Some(place));
+    measure.min_rect().height()
 }
 
 fn home_header(ui: &mut Ui, mode: DataMode) {

@@ -28,10 +28,12 @@ const COOLER: Color32 = Color32::from_rgb(186, 222, 242);
 const BLURB_BACKGROUND: Color32 = Color32::from_rgb(53, 82, 68);
 const GOLD: Color32 = Color32::from_rgb(246, 199, 127);
 
+#[derive(Clone, Copy)]
 pub(super) struct Reading {
     pub(super) high_c: Option<f64>,
     pub(super) low_c: Option<f64>,
     pub(super) source: DailySource,
+    pub(super) precip_mm: Option<f64>,
 }
 
 impl Reading {
@@ -40,6 +42,7 @@ impl Reading {
             high_c: Some(weather.high_c),
             low_c: Some(weather.low_c),
             source,
+            precip_mm: weather.precip_mm,
         }
     }
 
@@ -48,10 +51,11 @@ impl Reading {
             high_c: None,
             low_c: None,
             source: DailySource::Automatic,
+            precip_mm: None,
         }
     }
 
-    fn low_label(&self) -> &'static str {
+    pub(super) fn low_label(&self) -> &'static str {
         match self.source {
             DailySource::Forecast => "Overnight low",
             DailySource::ArchivedForecast => "Morning low",
@@ -59,10 +63,27 @@ impl Reading {
         }
     }
 
-    fn marked(&self) -> bool {
+    pub(super) fn marked(&self) -> bool {
         matches!(
             self.source,
             DailySource::Acis | DailySource::Forecast | DailySource::ArchivedForecast
+        )
+    }
+
+    pub(super) fn day_type(&self) -> &'static str {
+        match self.source {
+            DailySource::Automatic => "Simulated",
+            DailySource::Noaa => "NOAA/NCEI observation",
+            DailySource::Acis => "Preliminary RCC ACIS observation",
+            DailySource::Forecast => "NWS forecast",
+            DailySource::ArchivedForecast => "Archived forecast (GFS MOS)",
+        }
+    }
+
+    pub(super) fn is_forecast(&self) -> bool {
+        matches!(
+            self.source,
+            DailySource::Forecast | DailySource::ArchivedForecast
         )
     }
 }
@@ -74,14 +95,15 @@ pub(super) fn show(
     units: Units,
     mode: DataMode,
     is_today: bool,
-) {
+    footer: impl FnOnce(&mut Ui),
+) -> Rect {
     let compact = ui.available_width() < COMPACT_BELOW_WIDTH;
     let side_padding = if compact { 14 } else { 19 };
     let frame = Frame::new()
         .fill(FOREST)
         .corner_radius(12)
         .inner_margin(Margin::symmetric(side_padding, 13));
-    layout::full_width_frame(ui, frame, |ui| {
+    let response = layout::full_width_frame(ui, frame, |ui| {
         ui.spacing_mut().interact_size.y = 17.0;
         ui.spacing_mut().item_spacing.y = 3.0;
         header(ui, day, compact, mode, is_today);
@@ -114,7 +136,10 @@ pub(super) fn show(
                 ON_FOREST_MUTED,
             ));
         }
-    });
+        footer(ui);
+    })
+    .response;
+    response.rect
 }
 
 fn header(
@@ -337,13 +362,28 @@ impl TemperatureRange {
         }
         if let Some(selected) = selected {
             // A forecast can sit outside the historical record. Keep the record endpoints fixed.
-            let (fill, outline) = if (lowest..=highest).contains(&selected) {
+            let in_range = (lowest..=highest).contains(&selected);
+            let (fill, outline) = if in_range {
                 (GOLD, FOREST)
             } else {
                 (FOREST, GOLD)
             };
             ui.painter()
                 .circle(position(selected), 5.7, fill, Stroke::new(1.0_f32, outline));
+            if !in_range {
+                let info = if selected < lowest {
+                    "Below archived range"
+                } else {
+                    "Above archived range"
+                };
+                let marker = Rect::from_center_size(position(selected), vec2(14.0, 14.0));
+                ui.interact(
+                    marker,
+                    ui.next_auto_id().with("outside-range"),
+                    Sense::hover(),
+                )
+                .on_hover_text(info);
+            }
         }
 
         let label = |value, year| format!("{} ({year})", units.format_temperature(value));
@@ -362,18 +402,6 @@ impl TemperatureRange {
             ],
             average_label,
         );
-        if let Some(selected) = selected {
-            let hint = if selected < lowest {
-                Some("Below archived range")
-            } else if selected > highest {
-                Some("Above archived range")
-            } else {
-                None
-            };
-            if let Some(hint) = hint {
-                ui.label(theme::text(hint, theme::sans(10.5), ON_FOREST_MUTED));
-            }
-        }
     }
 }
 

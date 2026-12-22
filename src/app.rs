@@ -115,11 +115,7 @@ impl Alnomac {
         };
         let archive = self.weather.archive(station);
         let recent = self.weather.recent(station);
-        let forecast = if selection.date() >= selection.today() {
-            self.weather.forecast(station)
-        } else {
-            Status::Unavailable
-        };
+        let forecast = self.weather.point_forecast(station, selection.date());
         let archived_forecast = if selection.date() < selection.today() {
             self.weather.archived_forecast(station, selection.date())
         } else {

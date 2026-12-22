@@ -20,7 +20,11 @@ const GFS_MOS: &str = r#"{"data":[
     {"station":"KSEA","model":"GFS","runtime_utc":"2026-08-13T12:00:00.000","ftime_utc":"2026-08-15T00:00:00.000","n_x":70}] }"#;
 
 fn open_seattle() -> UiTest {
-    let mut ui = UiTest::new(1280.0, 1000.0);
+    open_seattle_at_width(1280.0)
+}
+
+fn open_seattle_at_width(width: f32) -> UiTest {
+    let mut ui = UiTest::new(width, 1200.0);
     let station = catalog::search("Seattle", DataMode::Real)[0]
         .station()
         .unwrap();
@@ -30,6 +34,37 @@ fn open_seattle() -> UiTest {
         .load_fixture(station, DAILY, LATEST, yesterday);
     ui.click("Seattle");
     ui
+}
+
+#[test]
+fn the_latest_observation_is_inside_the_day_card_and_matches_the_map() {
+    for width in [1280.0, 1000.0, 440.0] {
+        let mut ui = open_seattle_at_width(width);
+        let place = ui.selected().place();
+        let today = ui.selected().today();
+        let overlap = r#"{"meta":{"sids":["USW00024233 6"]},"data":[["2025-08-16",["91"," "],["70"," "],["0.12"," "]]]}"#;
+        ui.app
+            .weather
+            .load_recent_fixture(place, overlap, FORECAST, today);
+        ui.frame(vec![], eframe::egui::Modifiers::NONE);
+        let day = ui.background_at(ui.find("Today vs average").unwrap()).rect;
+        let latest = ui.find("Latest observation").unwrap();
+        let map = ui
+            .background_at(ui.find("47.61° N  ·  122.33° W").unwrap())
+            .rect;
+        assert!(day.contains(latest));
+        assert!(latest.y > ui.find("59°F*").unwrap().y);
+        if width >= 1000.0 {
+            assert!(
+                (day.height() - map.height()).abs() <= 1.0,
+                "{width}: day={day:?}, map={map:?}"
+            );
+            assert!((day.top() - map.top()).abs() <= 1.0);
+        } else {
+            assert!((day.width() - map.width()).abs() <= 1.0);
+            assert!(day.bottom() < map.top());
+        }
+    }
 }
 
 #[test]
@@ -98,9 +133,60 @@ fn today_upcoming_and_recent_days_show_the_right_kind_of_temperature() {
     let history = ui
         .background_at(ui.find("Temperature history").unwrap())
         .rect;
-    assert!(!history.contains(ui.find("77°F*").unwrap()));
+    assert!(history.contains(ui.find("Forecast*").unwrap()));
+    let table = ui
+        .background_at(ui.find("Compare years for Aug 16").unwrap())
+        .rect;
+    assert!(ui.text_positions("2026*").any(|at| table.contains(at)));
+    assert!(ui.text_positions("77°F").any(|at| table.contains(at)));
+    assert!(ui.text_positions("59°F").any(|at| table.contains(at)));
+    assert!(table.contains(ui.find("Forecast").unwrap()));
+    // The forecast is a real point on the plot, not just a note beside the table.
+    let high = ui
+        .output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            eframe::egui::Shape::Path(path)
+                if path.closed
+                    && path.points.len() == 4
+                    && path.stroke.color
+                        == eframe::egui::epaint::ColorMode::Solid(
+                            crate::theme::Palette::LIGHT.hot,
+                        ) =>
+            {
+                let center = path.visual_bounding_rect().center();
+                (history.contains(center) && !table.contains(center)).then_some(center)
+            }
+            _ => None,
+        })
+        .unwrap();
+    ui.hover(high);
+    assert!(ui
+        .find("Selected year: 2026*  ·  High 77°F  ·  Overnight low 59°F")
+        .is_some());
     assert!(ui.find("Latest observation").is_some());
-    assert!(ui.find("August 16 · 3 archive instances").is_some());
+    assert!(ui
+        .find("August 16 · 3 archive instances · 1 forecast")
+        .is_some());
+
+    ui.click("Last year");
+    let table = ui
+        .background_at(ui.find("Compare years for Aug 16").unwrap())
+        .rect;
+    let current = ui
+        .text_positions("2026*")
+        .find(|at| table.contains(*at))
+        .unwrap();
+    ui.click_at(current);
+    assert_eq!(ui.selected().date(), today);
+
+    ui.click("10 years ago");
+    let table = ui
+        .background_at(ui.find("Compare years for Aug 16").unwrap())
+        .rect;
+    assert!(ui.text_positions("2026*").any(|at| table.contains(at)));
+    ui.click("Today");
 
     ui.click("Day ›");
     assert!(ui.find("August 17, 2026").is_some());
@@ -138,6 +224,14 @@ fn a_past_gap_can_show_an_archived_forecast_without_creating_an_archive_instance
     assert!(ui
         .find("* Archived forecast (GFS MOS via Iowa State IEM)")
         .is_some());
+    let table = ui
+        .background_at(ui.find("Compare years for Aug 14").unwrap())
+        .rect;
+    assert!(ui.text_positions("2026*").any(|at| table.contains(at)));
+    assert!(table.contains(ui.find("Archived forecast").unwrap()));
+    assert!(ui
+        .find("August 14 · 0 archive instances · 1 forecast")
+        .is_some());
     assert!(ui
         .selected()
         .observed_history(crate::weather_data::DailyReports {
@@ -169,6 +263,8 @@ fn automatic_prefers_noaa_but_the_source_picker_can_show_the_acis_report() {
     assert!(ui
         .find("* Preliminary station observation; may be revised.")
         .is_some());
-    assert!(ui.find("August 16 · 3 archive instances").is_some());
+    assert!(ui
+        .find("August 16 · 3 archive instances · 1 forecast")
+        .is_some());
     assert_eq!(ui.selected().today(), today);
 }

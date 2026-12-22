@@ -203,36 +203,10 @@ impl DayHistory {
         &self.instances
     }
 
-    /// The oldest to newest year with data, including any gaps between them.
-    pub(crate) fn years(&self) -> RangeInclusive<i32> {
-        let oldest = self
-            .instances
-            .last()
-            .expect("history has at least one instance");
-        oldest.year()..=self.instances[0].year()
-    }
-
     pub(crate) fn in_year(&self, year: i32) -> Option<Instance> {
         self.instances
             .iter()
             .copied()
             .find(|instance| instance.year() == year)
-    }
-
-    /// The date of the nearest instance before `year`.
-    pub(crate) fn instance_before(&self, year: i32) -> Option<NaiveDate> {
-        self.instances
-            .iter()
-            .find(|instance| instance.year() < year)
-            .map(|instance| instance.date)
-    }
-
-    /// The date of the nearest instance after `year`.
-    pub(crate) fn instance_after(&self, year: i32) -> Option<NaiveDate> {
-        self.instances
-            .iter()
-            .rev()
-            .find(|instance| instance.year() > year)
-            .map(|instance| instance.date)
     }
 }

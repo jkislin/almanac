@@ -1,6 +1,6 @@
 //! The NWS point forecast, kept separate from observed daily data.
 
-use super::FetchResult;
+use super::{FetchResult, Status};
 use crate::catalog::Station;
 use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use chrono_tz::Tz;
@@ -22,18 +22,42 @@ pub(crate) struct ForecastDay {
     pub(crate) overnight_low_c: Option<f64>,
 }
 
-pub(crate) struct Forecast {
+#[derive(Clone, Copy)]
+pub(crate) struct PointForecast {
+    pub(crate) day: ForecastDay,
     pub(crate) issued_at: DateTime<Utc>,
-    days: BTreeMap<NaiveDate, ForecastDay>,
+}
+
+pub(crate) struct Forecast {
+    days: BTreeMap<NaiveDate, PointForecast>,
 }
 
 impl Forecast {
-    pub(crate) fn day(&self, date: NaiveDate, today: NaiveDate) -> Option<ForecastDay> {
-        // A forecast cached in this session must not fill a past gap after midnight.
-        if date < today || date - today > FORECAST_DAYS {
-            return None;
-        }
+    pub(crate) fn reading(&self, date: NaiveDate) -> Option<PointForecast> {
         self.days.get(&date).copied()
+    }
+
+    pub(super) fn status(
+        &self,
+        date: NaiveDate,
+        refresh_failed: bool,
+    ) -> Status<'_, PointForecast> {
+        self.days
+            .get(&date)
+            .map_or(Status::Unavailable, |value| Status::Ready {
+                value,
+                refresh_failed,
+            })
+    }
+
+    /// Keep a forecast we already displayed if its date drops out of the next NWS response.
+    /// Limit retention to one forecast window behind Today, not a second local archive.
+    pub(super) fn retain_recent(&mut self, previous: &Self, today: NaiveDate) {
+        for (&date, &reading) in &previous.days {
+            if date <= today && today - date <= FORECAST_DAYS {
+                self.days.entry(date).or_insert(reading);
+            }
+        }
     }
 }
 
@@ -97,5 +121,9 @@ pub(super) fn parse(reader: impl std::io::Read, zone: Tz) -> FetchResult<Forecas
             day.overnight_low_c = Some(day.overnight_low_c.map_or(celsius, |low| low.min(celsius)));
         }
     }
-    Ok(Forecast { issued_at, days })
+    let days = days
+        .into_iter()
+        .map(|(date, day)| (date, PointForecast { day, issued_at }))
+        .collect();
+    Ok(Forecast { days })
 }

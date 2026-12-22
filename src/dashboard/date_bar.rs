@@ -1,8 +1,8 @@
 //! Date controls: calendar day, archive year, date shortcuts, and a jump to the chart.
 
-use super::{open_date_hint, LEAP_DAY_NOTE};
+use super::{open_date_hint, temperature_chart::HistoryEntries, LEAP_DAY_NOTE};
 use crate::{
-    archive::{max_days_in_month, CalendarDay, DayHistory},
+    archive::{max_days_in_month, CalendarDay},
     icons::Icon,
     layout,
     selection::Selection,
@@ -50,7 +50,7 @@ pub(super) enum Choice {
 }
 
 pub(super) struct Options<'a> {
-    pub(super) history: Option<&'a DayHistory>,
+    pub(super) history: &'a HistoryEntries,
     pub(super) recent_dates: Vec<NaiveDate>,
     pub(super) real: bool,
 }
@@ -94,7 +94,7 @@ fn controls(
         ui.add_space(8.0);
     }
     let shortcut = shortcuts(ui, selection, history);
-    let show_history = history.is_some()
+    let show_history = !history.is_empty()
         && if single_row {
             layout::right_to_left(ui, history_link)
         } else {
@@ -152,7 +152,7 @@ fn calendar_day_row(ui: &mut Ui, date: NaiveDate, today: NaiveDate) -> Option<Na
 fn year_row(
     ui: &mut Ui,
     selection: &Selection,
-    history: Option<&DayHistory>,
+    history: &HistoryEntries,
     include_gaps: bool,
 ) -> Option<NaiveDate> {
     let year = selection.date().year();
@@ -163,33 +163,32 @@ fn year_row(
             ui,
             "‹",
             "Previous available year",
-            history.and_then(|history| history.instance_before(year)),
+            history.before(year),
             false,
         );
         let calendar_dates = include_gaps
             .then(|| CalendarDay::from(selection.date()).dates_through(selection.today()));
-        let observed_dates = history
-            .filter(|_| !include_gaps)
-            .into_iter()
-            .flat_map(DayHistory::instances)
-            .map(|instance| instance.date);
+        let observed_dates = history.dates().filter(|_| !include_gaps);
+        let upcoming_dates = include_gaps.then(|| {
+            let today = selection.today();
+            (0..=crate::weather_data::FORECAST_DAYS.num_days())
+                .filter_map(move |days| today.checked_add_signed(TimeDelta::days(days)))
+                .filter(move |date| {
+                    *date > today && CalendarDay::from(*date) == CalendarDay::from(selection.date())
+                })
+        });
         let picked = YEAR_MENU.show(
             ui,
             year.to_string(),
-            calendar_dates
+            upcoming_dates
                 .into_iter()
                 .flatten()
+                .chain(calendar_dates.into_iter().flatten())
                 .chain(observed_dates)
                 .map(|date| (date.year().to_string(), date)),
             selection.date(),
         );
-        let later = date_button(
-            ui,
-            "›",
-            "Next available year",
-            history.and_then(|history| history.instance_after(year)),
-            false,
-        );
+        let later = date_button(ui, "›", "Next available year", history.after(year), false);
         earlier.or(picked).or(later)
     })
     .inner
@@ -278,11 +277,7 @@ fn date_button(
 }
 
 /// "Today", "Last year" and "10 years ago".
-fn shortcuts(
-    ui: &mut Ui,
-    selection: &Selection,
-    history: Option<&DayHistory>,
-) -> Option<NaiveDate> {
+fn shortcuts(ui: &mut Ui, selection: &Selection, history: &HistoryEntries) -> Option<NaiveDate> {
     let today = selection.today();
     ui.horizontal(|ui| {
         let to_today = theme::chip(ui, "Today", selection.is_today())
@@ -300,14 +295,12 @@ fn shortcuts(
 fn years_back_shortcut(
     ui: &mut Ui,
     selection: &Selection,
-    history: Option<&DayHistory>,
+    history: &HistoryEntries,
     label: &str,
     years_back: i32,
 ) -> Option<NaiveDate> {
     let target_year = selection.today().year() - years_back;
-    let target = history
-        .and_then(|history| history.in_year(target_year))
-        .map(|instance| instance.date);
+    let target = history.dates().find(|date| date.year() == target_year);
     let hint = match target {
         Some(date) => open_date_hint(date),
         None => format!(

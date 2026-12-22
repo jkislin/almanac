@@ -8,15 +8,16 @@ mod temperature_chart;
 use crate::{
     app::Action,
     archive::{DailySource, DataMode, Units, BASELINE_YEARS, FIRST_YEAR},
-    catalog::Place,
+    catalog::{Place, Station},
     layout,
     map::Atlas,
-    selection::Selection,
+    selection::{ArchiveDay, Selection},
     theme,
-    weather_data::{DailyReports, Status, WeatherData},
+    weather_data::{ArchivedForecast, DailyReports, PointForecast, Status, WeatherData},
 };
 use chrono::{DateTime, NaiveDate, Utc};
-use eframe::egui::{Align, FontSelection, Layout, TextWrapMode, Ui, WidgetText};
+use eframe::egui::{Align, FontSelection, Layout, Rect, TextWrapMode, Ui, WidgetText};
+use temperature_chart::HistoryEntries;
 
 /// From this width the page splits into a main column and a side column holding the map.
 const TWO_COLUMNS_MIN_WIDTH: f32 = 892.0;
@@ -69,31 +70,9 @@ pub(crate) fn show(
     } else {
         history
             .as_ref()
-            .map(|history| selection.archive_day(history, reports))
+            .map(|history| selection.archive_day(history))
     };
-    let forecast = if selection.date() >= selection.today() {
-        station.map_or(Status::Unavailable, |station| data.forecast(station))
-    } else {
-        Status::Unavailable
-    };
-    let archived_forecast =
-        if selection.date() < selection.today() && reports.observed(selection.date()).is_none() {
-            station.map_or(Status::Unavailable, |station| {
-                data.archived_forecast(station, selection.date())
-            })
-        } else {
-            Status::Unavailable
-        };
-    let forecast_day = forecast
-        .value()
-        .and_then(|forecast| forecast.day(selection.date(), selection.today()));
-    let sources = observed::DaySources::new(
-        selection.date(),
-        selection.today(),
-        reports,
-        forecast_day,
-        archived_forecast.value(),
-    );
+    let display = HistoryEntries::new(selection, day.as_ref(), station, reports, data);
     let recent_dates = std::iter::successors(selection.today().pred_opt(), |date| date.pred_opt())
         .take(30)
         .filter(|date| reports.observed(*date).is_some())
@@ -102,118 +81,57 @@ pub(crate) fn show(
         ui,
         selection,
         date_bar::Options {
-            history: day.as_ref().map(|day| day.history),
+            history: &display,
             real: station.is_some(),
             recent_dates,
         },
     );
     ui.add_space(10.0);
-    let (map_pick, source_pick) = reading_and_map(
-        ui,
-        place,
-        atlas,
+    let weather = WeatherView {
         mode,
-        |ui| {
-            let Some(station) = station else {
-                if let Some((day, instance)) = day
-                    .as_ref()
-                    .and_then(|day| day.instance().map(|instance| (day, instance)))
-                {
-                    day_reading::show(
-                        ui,
-                        Some(day),
-                        day_reading::Reading::observed(instance.weather, DailySource::Automatic),
-                        units,
-                        mode,
-                        selection.is_today(),
-                    );
-                }
-                return None;
-            };
-            let picked = observed::source_picker(ui, &sources, source);
-            let daily = sources.choose(picked.unwrap_or(source));
-            if let Some(reading) = daily.map(observed::DailyReading::temperatures) {
-                day_reading::show(ui, day.as_ref(), reading, units, mode, selection.is_today());
-            }
-            match daily {
-                Some(observed::DailyReading::Observed { source, .. }) => {
-                    ui.add_space(6.0);
-                    match source {
-                        DailySource::Noaa => observed::archive_source(ui, station),
-                        DailySource::Acis => observed::preliminary_source(ui, station),
-                        _ => unreachable!("an observation has a recorded source"),
-                    }
-                    if (source == DailySource::Noaa && archive.refresh_failed())
-                        || (source == DailySource::Acis && recent.refresh_failed())
-                    {
-                        ui.label("Showing previously downloaded daily reports.");
-                    }
-                }
-                Some(observed::DailyReading::Forecast(_)) => {
-                    if let Some(value) = forecast.value() {
-                        ui.add_space(6.0);
-                        observed::forecast_source(ui, place, station, value);
-                        if forecast.refresh_failed() {
-                            ui.label("Couldn’t refresh; showing the previous forecast.");
-                        }
-                    }
-                }
-                Some(observed::DailyReading::ArchivedForecast(forecast)) => {
-                    ui.add_space(6.0);
-                    observed::archived_forecast_source(ui, place, station, forecast);
-                }
-                None if selection.is_future() => {
-                    let message = match forecast {
-                        Status::Loading => "Loading the NWS forecast…",
-                        _ => "No NWS forecast available for this date.",
-                    };
-                    observed::daily_notice(ui, "NWS forecast", message);
-                }
-                None if !selection.is_today() => {
-                    let message = if matches!(archive, Status::Loading)
-                        || matches!(recent, Status::Loading)
-                    {
-                        "Looking for daily station reports…"
-                    } else if matches!(archived_forecast, Status::Loading) {
-                        "No observation found. Looking up an archived forecast…"
-                    } else if archive.value().is_none() && recent.value().is_none() {
-                        "Daily station reports are unavailable."
-                    } else {
-                        "This station has no complete temperature report for the selected date."
-                    };
-                    observed::daily_notice(ui, "Daily temperatures", message);
-                }
-                None => {
-                    day_reading::show(
-                        ui,
-                        day.as_ref(),
-                        day_reading::Reading::missing(),
-                        units,
-                        mode,
-                        true,
-                    );
-                    ui.add_space(6.0);
-                    let message = if matches!(forecast, Status::Loading) {
-                        "Loading the NWS forecast…"
-                    } else {
-                        "The NWS forecast is unavailable."
-                    };
-                    ui.label(message);
-                }
-            }
-            picked.map(Action::SetDailySource)
-        },
-        |ui| {
-            if let Some(station) = station.filter(|_| selection.is_today()) {
-                ui.add_space(9.0);
-                observed::current(ui, place, station, units, now, data.current(station));
-            }
-        },
-    );
+        source,
+        data,
+        now,
+    };
+    let (map_pick, source_pick) = reading_and_map(ui, place, atlas, mode, |ui| {
+        if let Some(station) = station {
+            show_station_day(
+                ui,
+                selection,
+                day.as_ref(),
+                units,
+                weather,
+                StationDay {
+                    station,
+                    reports,
+                    forecast: data.point_forecast(station, selection.date()),
+                    archived_forecast: data.archived_forecast(station, selection.date()),
+                },
+            )
+        } else if let Some(day) = &day {
+            let reading = day
+                .instance()
+                .map_or_else(day_reading::Reading::missing, |instance| {
+                    day_reading::Reading::observed(instance.weather, DailySource::Automatic)
+                });
+            let frame = day_reading::show(
+                ui,
+                Some(day),
+                reading,
+                units,
+                mode,
+                selection.is_today(),
+                |_| {},
+            );
+            (Some(frame), None)
+        } else {
+            (None, None)
+        }
+    });
 
     ui.add_space(14.0);
     if let Some(station) = station {
-        if day.is_none() {
+        if display.is_empty() {
             let message = if matches!(archive, Status::Loading) || matches!(recent, Status::Loading)
             {
                 "Loading recorded daily history…"
@@ -229,15 +147,15 @@ pub(crate) fn show(
     }
     let jump_to_chart = matches!(date_control, Some(date_bar::Choice::ShowHistory));
     let archive_refresh_failed = archive.refresh_failed() || recent.refresh_failed();
-    let chart_action = day.as_ref().and_then(|day| {
-        let omitted_forecast = day.instance().is_none() && sources.has_standalone_reading();
+    let chart_action = if display.is_empty() {
+        None
+    } else {
         let credits = temperature_chart::HistoryCredits {
             station,
             refresh_failed: archive_refresh_failed,
-            omitted_forecast,
         };
-        temperature_chart::show(ui, day, units, jump_to_chart, credits)
-    });
+        temperature_chart::show(ui, &display, day.as_ref(), units, jump_to_chart, credits)
+    };
 
     let date_pick = match date_control {
         Some(date_bar::Choice::OpenDate(date)) => Some(date),
@@ -250,11 +168,113 @@ pub(crate) fn show(
         .or_else(|| open_city(map_pick))
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct WeatherView<'a> {
     pub(crate) mode: DataMode,
     pub(crate) source: DailySource,
     pub(crate) data: &'a WeatherData,
     pub(crate) now: DateTime<Utc>,
+}
+
+struct StationDay<'a> {
+    station: &'a Station,
+    reports: DailyReports<'a>,
+    forecast: Status<'a, PointForecast>,
+    archived_forecast: Status<'a, ArchivedForecast>,
+}
+
+fn show_station_day(
+    ui: &mut Ui,
+    selection: &Selection,
+    archive_day: Option<&ArchiveDay<'_>>,
+    units: Units,
+    weather: WeatherView<'_>,
+    day: StationDay<'_>,
+) -> (Option<Rect>, Option<Action>) {
+    let StationDay {
+        station,
+        reports,
+        forecast,
+        archived_forecast,
+    } = day;
+    let archive = weather.data.archive(station);
+    let recent = weather.data.recent(station);
+    let sources = observed::DaySources::new(
+        selection.date(),
+        selection.today(),
+        reports,
+        forecast.value().copied(),
+        archived_forecast.value(),
+    );
+    let picked = observed::source_picker(ui, &sources, weather.source);
+    let daily = sources.choose(picked.unwrap_or(weather.source));
+    let reading = daily.map_or_else(
+        day_reading::Reading::missing,
+        observed::DailyReading::temperatures,
+    );
+    let frame = day_reading::show(
+        ui,
+        archive_day,
+        reading,
+        units,
+        DataMode::Real,
+        selection.is_today(),
+        |ui| {
+            if selection.is_today() {
+                observed::current(
+                    ui,
+                    selection.place(),
+                    station,
+                    units,
+                    weather.now,
+                    weather.data.current(station),
+                );
+            }
+        },
+    );
+    ui.add_space(6.0);
+    match daily {
+        Some(observed::DailyReading::Observed { source, .. }) => {
+            match source {
+                DailySource::Noaa => observed::archive_source(ui, station),
+                DailySource::Acis => observed::preliminary_source(ui, station),
+                _ => unreachable!("an observation has a recorded source"),
+            }
+            if (source == DailySource::Noaa && archive.refresh_failed())
+                || (source == DailySource::Acis && recent.refresh_failed())
+            {
+                ui.label("Showing previously downloaded daily reports.");
+            }
+        }
+        Some(observed::DailyReading::Forecast(value)) => {
+            observed::forecast_source(ui, selection.place(), station, &value);
+            if forecast.refresh_failed() {
+                ui.label("Couldn’t refresh; showing the previous forecast.");
+            }
+        }
+        Some(observed::DailyReading::ArchivedForecast(value)) => {
+            observed::archived_forecast_source(ui, selection.place(), station, value);
+        }
+        None => {
+            let message = if selection.date() >= selection.today() {
+                if matches!(forecast, Status::Loading) {
+                    "Loading the NWS forecast…"
+                } else {
+                    "The NWS forecast is unavailable."
+                }
+            } else if matches!(archive, Status::Loading) || matches!(recent, Status::Loading) {
+                "Looking for daily station reports…"
+            } else if matches!(archived_forecast, Status::Loading) {
+                "No observation found. Looking up an archived forecast…"
+            } else if archive.value().is_none() && recent.value().is_none() {
+                "Daily station reports are unavailable."
+            } else {
+                "This station has no complete temperature report for the selected date."
+            };
+            ui.label(message);
+        }
+    }
+    (Some(frame), picked.map(Action::SetDailySource))
 }
 
 /// The selected day's reading and map, side by side or stacked on narrow screens.
@@ -263,21 +283,28 @@ fn reading_and_map(
     place: &Place,
     atlas: &mut Atlas,
     mode: DataMode,
-    show_reading: impl FnOnce(&mut Ui) -> Option<Action>,
-    below_map: impl FnOnce(&mut Ui),
+    show_reading: impl FnOnce(&mut Ui) -> (Option<Rect>, Option<Action>),
 ) -> (Option<&'static Place>, Option<Action>) {
     if ui.available_width() >= TWO_COLUMNS_MIN_WIDTH {
         layout::columns(ui, &[0.623, 0.377], 14.0, |columns| {
-            let action = show_reading(&mut columns[0]);
-            let map = location_panel(&mut columns[1], atlas, place, SIDE_MAP_HEIGHT, mode);
-            below_map(&mut columns[1]);
+            let (frame, action) = show_reading(&mut columns[0]);
+            let map = match (mode, frame) {
+                (DataMode::Real, Some(frame)) => {
+                    let map = &mut columns[1];
+                    let top_gap = frame.top() - map.cursor().top();
+                    if top_gap > 0.0 {
+                        map.add_space(top_gap);
+                    }
+                    atlas.matching_city_card(map, place, frame.height(), mode)
+                }
+                _ => location_panel(&mut columns[1], atlas, place, SIDE_MAP_HEIGHT, mode),
+            };
             (map, action)
         })
     } else {
-        let action = show_reading(ui);
+        let (_, action) = show_reading(ui);
         ui.add_space(12.0);
         let map = location_panel(ui, atlas, place, STACKED_MAP_HEIGHT, mode);
-        below_map(ui);
         (map, action)
     }
 }

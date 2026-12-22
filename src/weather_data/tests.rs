@@ -148,11 +148,11 @@ fn the_point_forecast_pairs_the_day_with_its_following_night() {
         {"startTime":"2026-08-17T18:00:00Z","isDaytime":true,"temperature":null,"temperatureUnit":"F"},
         {"startTime":"2026-08-18T01:00:00Z","isDaytime":false,"temperature":13,"temperatureUnit":"C"}]}}"#;
     let forecast = forecast::parse(response.as_bytes(), chrono_tz::America::Los_Angeles).unwrap();
-    let day = forecast.day(date(2026, 16), date(2026, 16)).unwrap();
+    let day = forecast.reading(date(2026, 16)).unwrap().day;
     assert_eq!(day.high_c, Some(25.0));
     assert_eq!(day.overnight_low_c, Some(15.0));
-    assert!(forecast.day(date(2026, 16), date(2026, 17)).is_none());
-    let next = forecast.day(date(2026, 17), date(2026, 17)).unwrap();
+    assert!(forecast.reading(date(2026, 15)).is_none());
+    let next = forecast.reading(date(2026, 17)).unwrap().day;
     assert_eq!(next.high_c, None);
     assert_eq!(next.overnight_low_c, Some(13.0));
 }
@@ -181,6 +181,24 @@ fn the_archived_forecast_requires_the_requested_station_run_and_local_day() {
     assert!(parse(response, date(2026, 14), run).is_err());
     assert!(parse(&response.replace("KSEA", "KMIA"), date(2026, 15), run).is_err());
     assert!(parse(response, date(2026, 15), run - chrono::TimeDelta::hours(12)).is_err());
+}
+
+#[test]
+fn a_forecast_that_rolls_off_the_feed_keeps_its_original_run_time() {
+    let response = r#"{"properties":{"updateTime":"2026-08-16T16:00:00Z","periods":[
+        {"startTime":"2026-08-16T09:00:00-07:00","isDaytime":true,"temperature":77,"temperatureUnit":"F"}]}}"#;
+    let updated = r#"{"properties":{"updateTime":"2026-08-17T17:00:00Z","periods":[
+        {"startTime":"2026-08-17T10:00:00-07:00","isDaytime":true,"temperature":80,"temperatureUnit":"F"}]}}"#;
+    let zone = chrono_tz::America::Los_Angeles;
+    let old = forecast::parse(response.as_bytes(), zone).unwrap();
+    let mut next = forecast::parse(updated.as_bytes(), zone).unwrap();
+    next.retain_recent(&old, date(2026, 17));
+    let retained = next.reading(date(2026, 16)).unwrap();
+    assert_eq!(
+        retained.issued_at,
+        old.reading(date(2026, 16)).unwrap().issued_at
+    );
+    assert_eq!(retained.day.high_c, Some(25.0));
 }
 
 /// Opt in with `cargo test --locked live_endpoints -- --ignored`.
@@ -228,7 +246,7 @@ fn live_fallback_feeds() {
             .unwrap_or_else(|error| panic!("{} forecast: {error}", place.city));
         assert!(
             forecast
-                .day(today + chrono::TimeDelta::days(1), today)
+                .reading(today + chrono::TimeDelta::days(1))
                 .is_some(),
             "{} upcoming forecast",
             place.city

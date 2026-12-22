@@ -1,7 +1,7 @@
 //! The city and date the user is looking at, whether or not weather data are available.
 
 use crate::{
-    archive::{CalendarDay, DailySource, DataMode, DayHistory, Instance, FIRST_YEAR},
+    archive::{CalendarDay, DataMode, DayHistory, Instance, FIRST_YEAR},
     catalog::Place,
     weather_data::{DailyReports, FORECAST_DAYS},
 };
@@ -20,28 +20,13 @@ pub(crate) struct Selection {
 
 /// A calendar day's history. The selected year may not have a daily report, especially Today.
 pub(crate) struct ArchiveDay<'a> {
-    pub(crate) date: NaiveDate,
+    date: NaiveDate,
     pub(crate) history: &'a DayHistory,
-    pub(crate) reports: DailyReports<'a>,
 }
 
 impl ArchiveDay<'_> {
-    pub(crate) fn date(&self) -> NaiveDate {
-        self.date
-    }
-
-    pub(crate) fn calendar_day(&self) -> CalendarDay {
-        self.date().into()
-    }
-
     pub(crate) fn instance(&self) -> Option<Instance> {
         self.history.in_year(self.date.year())
-    }
-
-    pub(crate) fn is_preliminary(&self, date: NaiveDate) -> bool {
-        self.reports
-            .observed(date)
-            .is_some_and(|(_, source)| source == DailySource::Acis)
     }
 }
 
@@ -71,22 +56,17 @@ impl Selection {
         self.today
     }
 
-    pub(crate) fn archive_day<'a>(
-        &self,
-        history: &'a DayHistory,
-        reports: DailyReports<'a>,
-    ) -> ArchiveDay<'a> {
+    pub(crate) fn archive_day<'a>(&self, history: &'a DayHistory) -> ArchiveDay<'a> {
         ArchiveDay {
             date: self.date,
             history,
-            reports,
         }
     }
 
     pub(crate) fn demo_day(&self) -> Option<ArchiveDay<'_>> {
         self.history
             .as_ref()
-            .map(|history| self.archive_day(history, DailyReports::default()))
+            .map(|history| self.archive_day(history))
     }
 
     pub(crate) fn observed_history(&self, reports: DailyReports<'_>) -> Option<DayHistory> {

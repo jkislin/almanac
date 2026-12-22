@@ -12,7 +12,7 @@ mod nws;
 mod tests;
 
 pub(crate) use archived_forecast::ArchivedForecast;
-pub(crate) use forecast::{forecast_url, Forecast, ForecastDay, FORECAST_DAYS};
+pub(crate) use forecast::{forecast_url, PointForecast, FORECAST_DAYS};
 pub(crate) use nws::observation_url;
 
 use crate::{
@@ -20,6 +20,7 @@ use crate::{
     catalog::{Place, Station},
 };
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
+use forecast::Forecast;
 use std::{
     collections::HashMap,
     sync::mpsc::{self, Receiver, TryRecvError},
@@ -47,6 +48,7 @@ pub(crate) struct Observation {
     pub(crate) temperature_c: f64,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) enum Status<'a, T> {
     Loading,
     Unavailable,
@@ -81,15 +83,19 @@ pub(crate) struct DailyReports<'a> {
 }
 
 impl<'a> DailyReports<'a> {
+    pub(crate) fn noaa_on(self, date: NaiveDate) -> Option<Weather> {
+        self.noaa?.get(&date).copied()
+    }
+
+    pub(crate) fn acis_on(self, date: NaiveDate) -> Option<Weather> {
+        self.acis?.get(&date).copied()
+    }
+
     pub(crate) fn observed(self, date: NaiveDate) -> Option<(Weather, DailySource)> {
-        self.noaa
-            .and_then(|rows| rows.get(&date))
-            .copied()
+        self.noaa_on(date)
             .map(|weather| (weather, DailySource::Noaa))
             .or_else(|| {
-                self.acis
-                    .and_then(|rows| rows.get(&date))
-                    .copied()
+                self.acis_on(date)
                     .map(|weather| (weather, DailySource::Acis))
             })
     }
@@ -121,9 +127,23 @@ impl<T: Send + 'static> Feed<T> {
         wake: impl FnOnce() + Send + 'static,
         fetch: impl FnOnce() -> FetchResult<T> + Send + 'static,
     ) {
+        self.refresh_with(now, interval, wake, fetch, |_, _| {});
+    }
+
+    fn refresh_with(
+        &mut self,
+        now: DateTime<Utc>,
+        interval: chrono::TimeDelta,
+        wake: impl FnOnce() + Send + 'static,
+        fetch: impl FnOnce() -> FetchResult<T> + Send + 'static,
+        merge: impl FnOnce(&mut T, &T),
+    ) {
         if let Some(pending) = &self.pending {
             match pending.try_recv() {
-                Ok(Some(value)) => {
+                Ok(Some(mut value)) => {
+                    if let Some(previous) = &self.value {
+                        merge(&mut value, previous);
+                    }
                     self.value = Some(value);
                     self.refresh_failed = false;
                     self.next_request = Some(now + interval);
@@ -182,8 +202,50 @@ struct StationFeeds {
     recent: Feed<DailyArchive>,
     current: Feed<Observation>,
     forecast: Feed<Forecast>,
-    /// Only keep a request/result for the current historical lookup at this station.
-    archived_forecast: Option<(NaiveDate, Feed<Option<ArchivedForecast>>)>,
+    archived_forecasts: ArchivedForecasts,
+}
+
+/// A small, per-station cache of explicitly opened past dates, including misses.
+#[derive(Default)]
+struct ArchivedForecasts {
+    requested: Option<NaiveDate>,
+    feed: Feed<Option<ArchivedForecast>>,
+    cache: Vec<(NaiveDate, Option<ArchivedForecast>)>,
+}
+
+impl ArchivedForecasts {
+    fn store(&mut self, date: NaiveDate, reading: Option<ArchivedForecast>) {
+        const SAVED_DATES: usize = 45; // Roughly one visited date for every year since 1980.
+        self.cache.retain(|(cached, _)| *cached != date);
+        if self.cache.len() == SAVED_DATES {
+            self.cache.remove(0);
+        }
+        self.cache.push((date, reading));
+    }
+
+    fn reading(&self, date: NaiveDate) -> Option<&ArchivedForecast> {
+        self.cache
+            .iter()
+            .find(|(cached, _)| *cached == date)?
+            .1
+            .as_ref()
+    }
+
+    fn change_target(&mut self, date: NaiveDate) -> bool {
+        if self.requested == Some(date) {
+            return true;
+        }
+        if let (Some(previous), Some(pending)) = (self.requested, &self.feed.pending) {
+            match pending.try_recv() {
+                Err(TryRecvError::Empty) => return false,
+                Ok(Some(reading)) => self.store(previous, reading),
+                _ => {}
+            }
+        }
+        self.requested = Some(date);
+        self.feed = Feed::default();
+        true
+    }
 }
 
 pub(crate) struct WeatherData {
@@ -251,34 +313,61 @@ impl WeatherData {
                     nws::fetch(&agent, station)
                 });
         }
-        if date >= today {
+        // Even when viewing an older instance, an upcoming date with the same month and day
+        // belongs on that chart (including a forecast across New Year's Day).
+        let calendar_day = crate::archive::CalendarDay::from(date);
+        let forecast_on_chart = (0..=FORECAST_DAYS.num_days()).any(|days| {
+            today
+                .checked_add_signed(chrono::TimeDelta::days(days))
+                .is_some_and(|date| crate::archive::CalendarDay::from(date) == calendar_day)
+        });
+        let zone = place.time_zone();
+        if forecast_on_chart {
             let agent = agent.clone();
-            let zone = place.time_zone();
-            feeds
-                .forecast
-                .refresh(now, FORECAST_REFRESH, wake, move || {
-                    forecast::fetch(&agent, station, zone)
-                });
-        } else if archived_forecast::supports(date) {
-            // Wait for observed feeds before requesting a fallback. Avoid fetching an archived
-            // run for every date as someone browses the observed history.
-            let archive = feeds.archive.status();
-            let recent = feeds.recent.status();
-            let reports = DailyReports {
-                noaa: archive.value(),
-                acis: recent.value(),
-            };
-            if reports.observed(date).is_none()
-                && !matches!(archive, Status::Loading)
-                && !matches!(recent, Status::Loading)
-            {
+            feeds.forecast.refresh_with(
+                now,
+                FORECAST_REFRESH,
+                wake.clone(),
+                move || forecast::fetch(&agent, station, zone),
+                |updated, previous| updated.retain_recent(previous, today),
+            );
+        }
+
+        let archive = feeds.archive.status();
+        let recent = feeds.recent.status();
+        let reports = DailyReports {
+            noaa: archive.value(),
+            acis: recent.value(),
+        };
+        let missing = |day| {
+            archived_forecast::supports(day)
+                && reports.observed(day).is_none()
+                && !feeds
+                    .forecast
+                    .value
+                    .as_ref()
+                    .is_some_and(|forecast| forecast.reading(day).is_some())
+                && !feeds
+                    .archived_forecasts
+                    .cache
+                    .iter()
+                    .any(|(cached, _)| *cached == day)
+        };
+        if !matches!(archive, Status::Loading) && !matches!(recent, Status::Loading) {
+            // Look up an open past gap, plus the current year's completed counterpart to an
+            // older selection. Don't issue a request for every empty year in the chart.
+            let selected_gap = (date < today && missing(date)).then_some(date);
+            let recent_gap = calendar_day
+                .in_year(today.year())
+                .filter(|&day| day < today && today - day <= acis::RECENT_DAYS && missing(day));
+            if let Some(target) = selected_gap.or(recent_gap) {
                 refresh_archived_forecast(
-                    feeds,
-                    date,
+                    &mut feeds.archived_forecasts,
+                    target,
                     now,
                     agent,
                     station,
-                    place.time_zone(),
+                    zone,
                     wake,
                 );
             }
@@ -303,10 +392,23 @@ impl WeatherData {
             .map_or_else(|| self.initial_status(), |feeds| feeds.recent.status())
     }
 
-    pub(crate) fn forecast(&self, station: &Station) -> Status<'_, Forecast> {
-        self.stations
+    pub(crate) fn point_forecast(
+        &self,
+        station: &Station,
+        date: NaiveDate,
+    ) -> Status<'_, PointForecast> {
+        let status = self
+            .stations
             .get(station.city_id)
-            .map_or_else(|| self.initial_status(), |feeds| feeds.forecast.status())
+            .map_or_else(|| self.initial_status(), |feeds| feeds.forecast.status());
+        match status {
+            Status::Ready {
+                value,
+                refresh_failed,
+            } => value.status(date, refresh_failed),
+            Status::Loading => Status::Loading,
+            Status::Unavailable => Status::Unavailable,
+        }
     }
 
     pub(crate) fn archived_forecast(
@@ -317,23 +419,24 @@ impl WeatherData {
         if !archived_forecast::supports(date) {
             return Status::Unavailable;
         }
-        let cached = self
-            .stations
-            .get(station.city_id)
-            .and_then(|feeds| feeds.archived_forecast.as_ref());
-        let Some((_, feed)) = cached.filter(|(requested, _)| *requested == date) else {
+        let Some(feeds) = self.stations.get(station.city_id) else {
             return self.initial_status();
         };
-        match feed.status() {
+        let archived = &feeds.archived_forecasts;
+        if let Some(value) = archived.reading(date) {
             Status::Ready {
-                value: Some(value),
-                refresh_failed,
-            } => Status::Ready {
                 value,
-                refresh_failed,
-            },
-            Status::Loading => Status::Loading,
-            _ => Status::Unavailable,
+                refresh_failed: false,
+            }
+        } else if archived.cache.iter().any(|(cached, _)| *cached == date) {
+            Status::Unavailable
+        } else if archived.requested == Some(date) {
+            match archived.feed.status() {
+                Status::Loading => Status::Loading,
+                _ => Status::Unavailable,
+            }
+        } else {
+            self.initial_status()
         }
     }
 
@@ -402,18 +505,13 @@ impl WeatherData {
         self.stations
             .entry(station.city_id)
             .or_default()
-            .archived_forecast = Some((
-            date,
-            Feed {
-                value: Some(forecast),
-                ..Feed::default()
-            },
-        ));
+            .archived_forecasts
+            .store(date, forecast);
     }
 }
 
 fn refresh_archived_forecast(
-    feeds: &mut StationFeeds,
+    forecasts: &mut ArchivedForecasts,
     date: NaiveDate,
     now: DateTime<Utc>,
     agent: &ureq::Agent,
@@ -421,23 +519,16 @@ fn refresh_archived_forecast(
     zone: chrono_tz::Tz,
     wake: impl FnOnce() + Send + 'static,
 ) {
-    if let Some((requested, previous)) = &mut feeds.archived_forecast {
-        if *requested != date {
-            // An obsolete request can finish, but its result must never appear on today's view.
-            // Keep at most one network request in flight here even when dates change quickly.
-            if let Some(pending) = &previous.pending {
-                if matches!(pending.try_recv(), Err(TryRecvError::Empty)) {
-                    return;
-                }
-            }
-            feeds.archived_forecast = None;
-        }
+    if !forecasts.change_target(date) {
+        return;
     }
-    let (_, feed) = feeds
-        .archived_forecast
-        .get_or_insert_with(|| (date, Feed::default()));
     let agent = agent.clone();
-    feed.refresh(now, ARCHIVED_FORECAST_REFRESH, wake, move || {
-        archived_forecast::fetch(&agent, station, date, zone)
-    });
+    forecasts
+        .feed
+        .refresh(now, ARCHIVED_FORECAST_REFRESH, wake, move || {
+            archived_forecast::fetch(&agent, station, date, zone)
+        });
+    if let Some(reading) = forecasts.feed.value.take() {
+        forecasts.store(date, reading);
+    }
 }

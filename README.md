@@ -43,7 +43,7 @@ The GUI uses [egui/eframe](https://github.com/emilk/egui) and needs a graphical 
 
 Alnomac starts in **Real data** mode with five pilot cities: New York, Seattle, San Diego, Chicago, and Miami. Open a city to load its station data. Choose **Demo data** in the top bar for the full city list and the simulated archive shown below, with no network access needed. The switch is available on Home and every city page.
 
-![Alnomac’s full New York location view in dark mode with simulated data, including the day comparison, map, temperature history, and year table](docs/dashboard.png)
+![Alnomac’s New York dashboard in dark mode, with the latest observation beneath Today vs average and forecast diamonds in the history chart](docs/dashboard.png)
 
 ## Explore the data
 
@@ -56,10 +56,10 @@ Both archives start in 1980. Real coverage depends on the selected station and d
 #### Real data sources
 
 - **Daily history:** [NOAA/NCEI GHCN-Daily](https://doi.org/10.7289/V5D21VHZ) is preferred. For recent gaps, [RCC ACIS, the service behind NOAA NOWData](https://www.weather.gov/climateservices/nowdatafaq), supplies **preliminary station observations**. An asterisk marks these reports in the year table. Missing or flagged precipitation is shown as a dash, not zero.
-- **Forecasts:** The [NWS point forecast](https://www.weather.gov/documentation/services-web-api) provides daytime highs and overnight lows for Today and upcoming dates. A past date with no usable observation can show an **archived forecast** from NOAA/NWS GFS MOS via [Iowa State's Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/mos/). Forecast values appear with an asterisk in the same **vs average** card. They never enter the observed chart, records, or averages.
-- **Latest observation:** On Today, the NWS station API separately shows the most recently reported temperature and its observation time. A report more than two hours old is marked as such.
+- **Forecasts:** The [NWS point forecast](https://www.weather.gov/documentation/services-web-api) provides daytime highs and overnight lows for Today and upcoming dates. A past gap can use an **archived forecast** from NOAA/NWS GFS MOS via [Iowa State's Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/mos/). Forecasts appear with an asterisk in the **vs average** card and year table, and as hollow diamonds on the chart. They never change observed records, averages, or range endpoints.
+- **Latest observation:** On Today, the NWS station API's most recent temperature and timestamp appear below the ranges in the **Today vs average** card. This is a snapshot, not a daily high or low. A report more than two hours old is marked as such.
 
-Choose **Daily temperatures source** when more than one source has values for the same date. **Automatic** prefers recorded data. Each display credits its source and station or forecast location. See [how the requests work](docs/weather-data.md) for station IDs, exact endpoints, and live smoke tests.
+Choose **Daily temperatures source** when more than one source has values for the same date. **Automatic** and the history always prefer NOAA/NCEI, then preliminary RCC ACIS, then an available forecast. Each display credits its source and station or forecast location. See [how the requests work](docs/weather-data.md) for station IDs, exact endpoints, and live smoke tests.
 
 ### Using the application
 1. Search for a city, choose one of the suggested cities, or select a dot on the map. Use ↑/↓ and Enter in search, or use Ctrl/⌘+K to jump to the search box.
@@ -69,9 +69,9 @@ Choose **Daily temperatures source** when more than one source has values for th
     - **Last year** and **10 years ago** count back from the city’s current year.
     - In Real data mode, **Yesterday**, the **Day** arrows, and **Recent & upcoming** make it easier to reach recent reports or browse up to a week ahead.
 1. Choose **Temperature history** to see daily highs and lows for that same calendar day across the archive. 
-    - The comparison table includes precipitation and shows up to seven years, with the selected year centered when possible. It sits to the right of the graph, or below it in a narrow window. 
+    - The comparison table shows a seven-year window around the selection. The current year's reading is pinned if it falls outside that window. Use **Other years** to jump to any other available reading. The table sits to the right of the graph, or below it in a narrow window.
     - Hover over the graph to read both temperatures, or click a year in the graph or table to open its instance. 
-    - Years without an instance have no plotted point and show dashes in the table.
+    - Forecasts and preliminary observations are labeled. Years with neither a usable observation nor a forecast show dashes rather than an invented reading.
 
 Use **Home** in the top bar to return to the start page and its world map. To try a new location, simply search for it.
 

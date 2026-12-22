@@ -5,9 +5,7 @@ use crate::{
     archive::{DailySource, Units, Weather},
     catalog::{Place, Station},
     layout, theme,
-    weather_data::{
-        self, ArchivedForecast, DailyReports, Forecast, ForecastDay, Observation, Status,
-    },
+    weather_data::{self, ArchivedForecast, DailyReports, Observation, PointForecast, Status},
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use eframe::egui::{ComboBox, Margin, Ui};
@@ -18,7 +16,7 @@ pub(super) enum DailyReading<'a> {
         weather: Weather,
         source: DailySource,
     },
-    Forecast(ForecastDay),
+    Forecast(PointForecast),
     ArchivedForecast(&'a ArchivedForecast),
 }
 
@@ -26,15 +24,17 @@ impl DailyReading<'_> {
     pub(super) fn temperatures(self) -> Reading {
         match self {
             Self::Observed { weather, source } => Reading::observed(weather, source),
-            Self::Forecast(day) => Reading {
-                high_c: day.high_c,
-                low_c: day.overnight_low_c,
+            Self::Forecast(forecast) => Reading {
+                high_c: forecast.day.high_c,
+                low_c: forecast.day.overnight_low_c,
                 source: DailySource::Forecast,
+                precip_mm: None,
             },
             Self::ArchivedForecast(day) => Reading {
                 high_c: day.high_c,
                 low_c: day.morning_low_c,
                 source: DailySource::ArchivedForecast,
+                precip_mm: None,
             },
         }
     }
@@ -43,7 +43,7 @@ impl DailyReading<'_> {
 pub(super) struct DaySources<'a> {
     noaa: Option<Weather>,
     acis: Option<Weather>,
-    forecast: Option<ForecastDay>,
+    forecast: Option<PointForecast>,
     archived_forecast: Option<&'a ArchivedForecast>,
 }
 
@@ -52,7 +52,7 @@ impl<'a> DaySources<'a> {
         date: NaiveDate,
         today: NaiveDate,
         reports: DailyReports<'_>,
-        forecast: Option<ForecastDay>,
+        forecast: Option<PointForecast>,
         archived_forecast: Option<&'a ArchivedForecast>,
     ) -> Self {
         Self {
@@ -62,7 +62,7 @@ impl<'a> DaySources<'a> {
             acis: (date < today)
                 .then(|| reports.acis?.get(&date).copied())
                 .flatten(),
-            forecast: forecast.filter(|_| date >= today),
+            forecast,
             archived_forecast: archived_forecast
                 .filter(|forecast| date < today && forecast.date == date),
         }
@@ -87,10 +87,6 @@ impl<'a> DaySources<'a> {
     pub(super) fn choose(&self, source: DailySource) -> Option<DailyReading<'a>> {
         self.get(source)
             .or_else(|| SOURCE_ORDER.into_iter().find_map(|source| self.get(source)))
-    }
-
-    pub(super) fn has_standalone_reading(&self) -> bool {
-        self.forecast.is_some() || self.archived_forecast.is_some()
     }
 }
 
@@ -133,7 +129,12 @@ pub(super) fn source_picker(
     (picked != shown).then_some(picked)
 }
 
-pub(super) fn forecast_source(ui: &mut Ui, place: &Place, station: &Station, forecast: &Forecast) {
+pub(super) fn forecast_source(
+    ui: &mut Ui,
+    place: &Place,
+    station: &Station,
+    forecast: &PointForecast,
+) {
     forecast_credit(
         ui,
         "* NWS forecast",
@@ -169,13 +170,16 @@ pub(super) fn archived_forecast_source(
 }
 
 fn forecast_credit(ui: &mut Ui, title: &str, url: &str, station: &str, time: &str) {
-    let colors = theme::colors(ui);
     ui.horizontal_wrapped(|ui| {
-        ui.hyperlink_to(title, url).on_hover_text(time);
+        ui.hyperlink_to(
+            theme::text(title, theme::strong(11.5), theme::ON_FOREST),
+            url,
+        )
+        .on_hover_text(time);
         ui.label(theme::text(
             format!("· {station}"),
-            theme::sans(12.0),
-            colors.muted,
+            theme::sans(11.5),
+            theme::ON_FOREST_MUTED,
         ));
     });
 }
@@ -188,13 +192,18 @@ pub(super) fn current(
     now: DateTime<Utc>,
     report: Status<'_, Observation>,
 ) {
-    let colors = theme::colors(ui);
-    let frame = theme::card(ui).inner_margin(Margin::symmetric(16, 12));
-    layout::full_width_frame(ui, frame, |ui| {
+    ui.add_space(8.0);
+    ui.painter().hline(
+        ui.available_rect_before_wrap().x_range(),
+        ui.cursor().top(),
+        eframe::egui::Stroke::new(1.0_f32, theme::ON_FOREST_MUTED.gamma_multiply(0.35)),
+    );
+    ui.add_space(5.0);
+    ui.horizontal_wrapped(|ui| {
         ui.label(theme::text(
             "Latest observation",
-            theme::display(25.0),
-            colors.ink,
+            theme::strong(12.0),
+            theme::ON_FOREST,
         ));
         match report {
             Status::Ready {
@@ -203,48 +212,60 @@ pub(super) fn current(
             } => {
                 ui.label(theme::text(
                     units.format_temperature(value.temperature_c),
-                    theme::display(32.0),
-                    colors.ink,
+                    theme::strong(16.0),
+                    theme::ON_FOREST,
                 ));
                 let reported_at = place.local_time(value.reported_at);
                 ui.label(theme::text(
                     format!("Observed {}", reported_at.format("%b %-d, %-I:%M %p %Z")),
-                    theme::sans(12.0),
-                    colors.muted,
+                    theme::sans(11.5),
+                    theme::ON_FOREST_MUTED,
                 ));
                 if now - value.reported_at > chrono::TimeDelta::hours(2) {
                     ui.label(theme::text(
                         "This observation is more than two hours old.",
                         theme::sans(12.0),
-                        colors.hot,
+                        theme::ON_FOREST_MUTED,
                     ));
                 }
                 if refresh_failed {
                     ui.label(theme::text(
                         "Couldn’t refresh; showing the last received observation.",
                         theme::sans(12.0),
-                        colors.hot,
+                        theme::ON_FOREST_MUTED,
                     ));
                 }
             }
             Status::Loading => {
-                ui.label("Loading the latest station temperature…");
+                ui.label(theme::text(
+                    "Loading the latest station temperature…",
+                    theme::sans(11.5),
+                    theme::ON_FOREST_MUTED,
+                ));
             }
             Status::Unavailable => {
-                ui.label("The latest station temperature is unavailable.");
+                ui.label(theme::text(
+                    "The latest station temperature is unavailable.",
+                    theme::sans(11.5),
+                    theme::ON_FOREST_MUTED,
+                ));
             }
         }
-        ui.horizontal_wrapped(|ui| {
-            ui.hyperlink_to(
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.hyperlink_to(
+            theme::text(
                 "NWS station observations",
-                weather_data::observation_url(station),
-            );
-            ui.label(theme::text(
-                format!("· {} ({})", station.name, station.nws_id),
-                theme::sans(12.0),
-                colors.muted,
-            ));
-        });
+                theme::sans(11.5),
+                theme::ON_FOREST,
+            ),
+            weather_data::observation_url(station),
+        );
+        ui.label(theme::text(
+            format!("· {} ({})", station.name, station.nws_id),
+            theme::sans(11.5),
+            theme::ON_FOREST_MUTED,
+        ));
     });
 }
 

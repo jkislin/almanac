@@ -2,14 +2,18 @@
 
 mod axes;
 mod comparison;
+mod entries;
 #[cfg(test)]
 mod tests;
 
 use self::axes::Axes;
+use self::entries::Entry;
+pub(in crate::dashboard) use self::entries::HistoryEntries;
+use super::day_reading::Reading;
 use super::LEAP_DAY_NOTE;
 use crate::{
     app::Action,
-    archive::{Instance, Units},
+    archive::{CalendarDay, DailySource, Units},
     catalog::Station,
     layout,
     selection::ArchiveDay,
@@ -17,7 +21,7 @@ use crate::{
 };
 use chrono::{Datelike, NaiveDate};
 use eframe::egui::{
-    pos2, vec2, Align, Color32, CursorIcon, Margin, Painter, Pos2, Rect, Sense, Shape, Stroke,
+    vec2, Align, Color32, CursorIcon, Margin, Painter, Pos2, Rect, Sense, Shape, Stroke,
     StrokeKind, Ui,
 };
 
@@ -27,12 +31,14 @@ const TALL_PLOT_MIN_WIDTH: f32 = 620.0;
 const SIDE_BY_SIDE_MIN_WIDTH: f32 = 900.0;
 /// From this width the "Back to top" button sits beside the title.
 const BACK_BUTTON_BESIDE_TITLE_MIN_WIDTH: f32 = 130.0;
+/// Share the selected marker size with the legend so the diagonal outline stays legible.
+const FORECAST_DIAMOND_RADIUS: f32 = 5.5;
 
 /// One line on the chart. Dashes and square markers distinguish lows without color.
 struct Series {
     name: &'static str,
     color: Color32,
-    celsius: fn(&Instance) -> f64,
+    celsius: fn(Reading) -> Option<f64>,
     dashed: bool,
 }
 
@@ -43,13 +49,13 @@ impl Series {
             Self {
                 name: "Daily high",
                 color: colors.hot,
-                celsius: |instance| instance.weather.high_c,
+                celsius: |reading| reading.high_c,
                 dashed: false,
             },
             Self {
                 name: "Daily low",
                 color: colors.cold,
-                celsius: |instance| instance.weather.low_c,
+                celsius: |reading| reading.low_c,
                 dashed: true,
             },
         ]
@@ -72,17 +78,52 @@ impl Series {
             ui.label(theme::text(self.name, theme::strong(11.5), self.color));
         });
     }
+
+    fn marker(
+        &self,
+        painter: &Painter,
+        at: Pos2,
+        reading: Reading,
+        highlighted: bool,
+        fill: Color32,
+    ) {
+        if reading.is_forecast() {
+            let radius = if highlighted {
+                FORECAST_DIAMOND_RADIUS
+            } else {
+                4.0
+            };
+            forecast_diamond(painter, at, radius, self.color, fill);
+        } else if highlighted {
+            let stroke = Stroke::new(1.5_f32, self.color);
+            if self.dashed {
+                painter.rect(
+                    Rect::from_center_size(at, vec2(9.0, 9.0)),
+                    1,
+                    fill,
+                    stroke,
+                    StrokeKind::Inside,
+                );
+            } else {
+                painter.circle(at, 4.6, fill, stroke);
+            }
+        } else if self.dashed {
+            painter.rect_filled(Rect::from_center_size(at, vec2(4.0, 4.0)), 0, self.color);
+        } else {
+            painter.circle_filled(at, 2.0, self.color);
+        }
+    }
 }
 
 pub(super) struct HistoryCredits<'a> {
     pub(super) station: Option<&'a Station>,
     pub(super) refresh_failed: bool,
-    pub(super) omitted_forecast: bool,
 }
 
 pub(super) fn show(
     ui: &mut Ui,
-    selection: &ArchiveDay<'_>,
+    display: &HistoryEntries,
+    archive: Option<&ArchiveDay<'_>>,
     units: Units,
     jump_to_chart: bool,
     credits: HistoryCredits<'_>,
@@ -92,49 +133,57 @@ pub(super) fn show(
     let frame = theme::card(ui).inner_margin(Margin::symmetric(16, 12));
     let chart = layout::full_width_frame(ui, frame, |ui| {
         let back_to_top = title_row(ui);
+        let archive_count = archive.map_or(0, |day| day.history.instances().len());
+        let forecast_count = display
+            .entries()
+            .iter()
+            .filter(|entry| entry.reading.is_forecast())
+            .count();
+        let forecast_note = match forecast_count {
+            0 => String::new(),
+            1 => " · 1 forecast".to_owned(),
+            count => format!(" · {count} forecasts"),
+        };
         ui.label(theme::text(
             format!(
-                "{} · {} archive instances",
-                selection.date().format("%B %-d"),
-                selection.history.instances().len()
+                "{} · {archive_count} archive instances{forecast_note}",
+                display.date().format("%B %-d"),
             ),
             theme::sans(12.0),
             colors.muted,
         ));
         if let Some(station) = credits.station {
-            if selection
-                .history
-                .instances()
-                .iter()
-                .any(|entry| selection.is_preliminary(entry.date))
-            {
-                if selection
-                    .history
-                    .instances()
+            let includes = |source| {
+                display
+                    .entries()
                     .iter()
-                    .any(|entry| !selection.is_preliminary(entry.date))
-                {
-                    super::observed::archive_source(ui, station);
-                }
-                super::observed::preliminary_source(ui, station);
-            } else {
+                    .any(|entry| entry.reading.source == source)
+            };
+            if includes(DailySource::Noaa) {
                 super::observed::archive_source(ui, station);
+            }
+            if includes(DailySource::Acis) {
+                super::observed::preliminary_source(ui, station);
             }
         }
         if credits.refresh_failed {
             ui.label("Couldn’t refresh the daily archive; showing previously downloaded reports.");
-        }
-        if credits.omitted_forecast {
-            ui.label("* The forecast for the selected date is shown above, not plotted as an observation.");
         }
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().interact_size.y = 20.0;
             high.legend(ui);
             ui.add_space(6.0);
             low.legend(ui);
+            if forecast_count != 0 {
+                ui.add_space(6.0);
+                forecast_legend(ui, colors);
+            }
         });
 
-        plot_and_comparison(ui, selection, units, [&high, &low])
+        let average_high = archive
+            .and_then(|day| day.history.baseline)
+            .map(|baseline| baseline.high.average_c);
+        plot_and_comparison(ui, display, units, [&high, &low], average_high)
             .map(Action::OpenDate)
             .or(back_to_top.then_some(Action::ScrollToTop))
     });
@@ -144,61 +193,105 @@ pub(super) fn show(
     chart.inner
 }
 
+fn forecast_legend(ui: &mut Ui, colors: &Palette) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 5.0;
+        let (rect, _) = ui.allocate_exact_size(vec2(16.0, 15.0), Sense::hover());
+        forecast_diamond(
+            ui.painter(),
+            rect.center(),
+            FORECAST_DIAMOND_RADIUS,
+            colors.ink,
+            colors.card,
+        );
+        ui.label(theme::text("Forecast*", theme::strong(11.5), colors.muted))
+            .on_hover_text(
+                "Forecasts are plotted for context but are not observations or record values.",
+            );
+    });
+}
+
+fn forecast_diamond(painter: &Painter, at: Pos2, radius: f32, outline: Color32, fill: Color32) {
+    let points = [
+        at - vec2(radius, 0.0),
+        at - vec2(0.0, radius),
+        at + vec2(radius, 0.0),
+        at + vec2(0.0, radius),
+    ];
+    painter.add(Shape::convex_polygon(
+        points.to_vec(),
+        fill,
+        Stroke::new(1.5_f32, outline),
+    ));
+}
+
 fn plot_and_comparison(
     ui: &mut Ui,
-    selection: &ArchiveDay<'_>,
+    display: &HistoryEntries,
     units: Units,
     series: [&Series; 2],
+    average_high: Option<f64>,
 ) -> Option<NaiveDate> {
     if ui.available_width() >= SIDE_BY_SIDE_MIN_WIDTH {
         layout::columns(ui, &[0.64, 0.36], 16.0, |columns| {
-            let plot_pick = plot_with_reading(&mut columns[0], selection, units, series);
-            let comparison_pick = comparison::show(&mut columns[1], selection, units);
+            let plot_pick = plot_with_reading(&mut columns[0], display, units, series);
+            let comparison_pick = comparison::show(&mut columns[1], display, units, average_high);
             comparison_pick.or(plot_pick)
         })
     } else {
-        let plot_pick = plot_with_reading(ui, selection, units, series);
+        let plot_pick = plot_with_reading(ui, display, units, series);
         ui.add_space(12.0);
-        comparison::show(ui, selection, units).or(plot_pick)
+        comparison::show(ui, display, units, average_high).or(plot_pick)
     }
 }
 
 fn plot_with_reading(
     ui: &mut Ui,
-    selection: &ArchiveDay<'_>,
+    display: &HistoryEntries,
     units: Units,
     series: [&Series; 2],
 ) -> Option<NaiveDate> {
     let colors = theme::colors(ui);
-    let inspected = show_plot(ui, selection, units, series);
-    if let Some(reading) = inspected.preview.or_else(|| selection.instance()) {
+    let inspected = show_plot(ui, display, units, series);
+    if let Some(entry) = inspected
+        .preview
+        .or_else(|| display.in_year(display.date().year()))
+    {
+        let reading = entry.reading;
+        let display_value = |value: Option<f64>| {
+            value.map_or_else(|| "—".to_owned(), |value| units.format_temperature(value))
+        };
         ui.label(theme::text(
             format!(
-                "{} year: {}{}  ·  High {}  ·  Low {}",
-                if reading.date == selection.date() {
+                "{} year: {}{}  ·  High {}  ·  {} {}",
+                if entry.date == display.date() {
                     "Selected"
                 } else {
                     "Preview"
                 },
-                reading.year(),
-                if selection.is_preliminary(reading.date) {
-                    "*"
-                } else {
-                    ""
-                },
-                units.format_temperature(reading.weather.high_c),
-                units.format_temperature(reading.weather.low_c)
+                entry.date.year(),
+                if reading.marked() { "*" } else { "" },
+                display_value(reading.high_c),
+                reading.low_label(),
+                display_value(reading.low_c),
             ),
             theme::strong(11.5),
             colors.ink,
         ));
+        if reading.source != DailySource::Automatic {
+            ui.label(theme::text(
+                reading.day_type(),
+                theme::sans(11.5),
+                colors.muted,
+            ));
+        }
     }
     ui.label(theme::text(
         "Hover for both temperatures. Click a year to open its instance.",
         theme::sans(11.0),
         colors.muted,
     ));
-    if selection.calendar_day().is_leap_day() {
+    if CalendarDay::from(display.date()).is_leap_day() {
         ui.label(theme::text(LEAP_DAY_NOTE, theme::sans(11.0), colors.muted));
     }
     inspected.open_date
@@ -231,20 +324,18 @@ fn title_row(ui: &mut Ui) -> bool {
 /// A pointer over a year can preview its weather and click to open it.
 #[derive(Default)]
 struct PlotPick {
-    preview: Option<Instance>,
+    preview: Option<Entry>,
     open_date: Option<NaiveDate>,
 }
 
 fn show_plot(
     ui: &mut Ui,
-    selection: &ArchiveDay<'_>,
+    display: &HistoryEntries,
     units: Units,
     series: [&Series; 2],
 ) -> PlotPick {
     let colors = theme::colors(ui);
-    let history = selection.history;
-    let selected = selection.instance();
-    let selected_year = selection.date().year();
+    let selected_year = display.date().year();
     let width = ui.available_width();
     let height = if width >= TALL_PLOT_MIN_WIDTH {
         222.0
@@ -256,25 +347,35 @@ fn show_plot(
         return PlotPick::default();
     }
     let area = Rect::from_min_max(rect.min + vec2(39.0, 24.0), rect.max - vec2(20.0, 26.0));
-    let low = units.convert_temperature(history.records.lowest_low.weather.low_c);
-    let high = units.convert_temperature(history.records.highest_high.weather.high_c);
-    let axes = Axes::new(area, history.years(), low..=high);
+    let degrees = display
+        .entries()
+        .iter()
+        .flat_map(|entry| [entry.reading.high_c, entry.reading.low_c])
+        .flatten();
+    let (low, high) = degrees.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), value| {
+        (low.min(value), high.max(value))
+    });
+    let axes = Axes::new(
+        area,
+        display.years(),
+        units.convert_temperature(low)..=units.convert_temperature(high),
+    );
 
     let response = ui.interact(area, ui.id().with("temperature-plot"), Sense::CLICK);
     let hovered_year = response.hover_pos().map(|point| axes.year_at(point.x));
-    let preview = hovered_year.and_then(|year| history.in_year(year));
+    let preview = hovered_year.and_then(|year| display.in_year(year));
     let open_date = if response.clicked() {
         response
             .interact_pointer_pos()
-            .and_then(|point| history.in_year(axes.year_at(point.x)))
-            .map(|instance| instance.date)
+            .and_then(|point| display.in_year(axes.year_at(point.x)))
+            .map(|entry| entry.date)
     } else {
         None
     };
 
     let painter = ui.painter();
     axes.draw(painter, units.degree_unit(), colors);
-    if history.years().contains(&selected_year) {
+    if display.years().contains(&selected_year) {
         painter.vline(
             axes.year_x(selected_year),
             area.y_range(),
@@ -293,8 +394,8 @@ fn show_plot(
             painter,
             &axes,
             series,
-            history.instances(),
-            [selected, preview],
+            display.entries(),
+            [Some(selected_year), hovered_year],
             units,
             colors.card,
         );
@@ -306,7 +407,7 @@ fn show_plot(
         } else {
             response.on_hover_text(format!(
                 "No {} instance in {year}",
-                selection.date().format("%B %-d")
+                display.date().format("%B %-d")
             ));
         }
     }
@@ -321,41 +422,35 @@ fn draw_series(
     painter: &Painter,
     axes: &Axes,
     series: &Series,
-    instances: &[Instance],
-    highlighted: [Option<Instance>; 2],
+    entries: &[Entry],
+    highlighted: [Option<i32>; 2],
     units: Units,
     marker_fill: Color32,
 ) {
-    let point = |instance: &Instance| {
-        pos2(
-            axes.year_x(instance.year()),
-            axes.temperature_y(units.convert_temperature((series.celsius)(instance))),
-        )
-    };
-    if instances.len() > 1 {
-        series.draw_line(painter, instances.iter().rev().map(point).collect());
-    }
-    for instance in instances {
-        let at = point(instance);
-        if series.dashed {
-            painter.rect_filled(Rect::from_center_size(at, vec2(4.0, 4.0)), 0, series.color);
-        } else {
-            painter.circle_filled(at, 2.0, series.color);
-        }
-    }
-    for instance in highlighted.into_iter().flatten() {
-        let at = point(&instance);
-        let stroke = Stroke::new(1.5_f32, series.color);
-        if series.dashed {
-            painter.rect(
-                Rect::from_center_size(at, vec2(9.0, 9.0)),
-                1,
-                marker_fill,
-                stroke,
-                StrokeKind::Inside,
+    let points: Vec<_> = entries
+        .iter()
+        .rev()
+        .filter_map(|entry| {
+            let degrees = (series.celsius)(entry.reading)?;
+            let at = eframe::egui::pos2(
+                axes.year_x(entry.date.year()),
+                axes.temperature_y(units.convert_temperature(degrees)),
             );
-        } else {
-            painter.circle(at, 4.6, marker_fill, stroke);
+            Some((entry, at))
+        })
+        .collect();
+    let observed: Vec<_> = points
+        .iter()
+        .filter(|(entry, _)| !entry.reading.is_forecast())
+        .map(|(_, at)| *at)
+        .collect();
+    if observed.len() > 1 {
+        series.draw_line(painter, observed);
+    }
+    for (entry, at) in points {
+        series.marker(painter, at, entry.reading, false, marker_fill);
+        if highlighted.contains(&Some(entry.date.year())) {
+            series.marker(painter, at, entry.reading, true, marker_fill);
         }
     }
 }
