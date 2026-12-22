@@ -35,23 +35,7 @@ pub struct Almanac {
 
 impl Almanac {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        // TEMP preview hook
-        let mut app = Self::with_context(&cc.egui_ctx);
-        cc.egui_ctx
-            .all_styles_mut(|style| style.animation_time = 0.0);
-        if let Ok(theme) = std::env::var("ALMANAC_THEME") {
-            cc.egui_ctx.set_theme(if theme == "dark" {
-                Theme::Dark
-            } else {
-                Theme::Light
-            });
-        }
-        if let Ok(id) = std::env::var("ALMANAC_PREVIEW") {
-            if let Some(place) = crate::catalog::PLACES.iter().find(|place| place.id == id) {
-                app.apply(Action::OpenPlace(place), Utc::now(), &cc.egui_ctx);
-            }
-        }
-        app
+        Self::with_context(&cc.egui_ctx)
     }
 
     fn with_context(ctx: &Context) -> Self {
@@ -67,23 +51,6 @@ impl Almanac {
 
     /// Runs one frame. The clock is passed in so tests can control it.
     fn show(&mut self, ctx: &Context, now: DateTime<Utc>) {
-        // TEMP screenshot driver
-        if let Ok(path) = std::env::var("ALMANAC_SHOT") {
-            ctx.request_repaint();
-            if ctx.cumulative_pass_nr() == 15 {
-                ctx.send_viewport_cmd(ViewportCommand::Screenshot(Default::default()));
-            }
-            let shot = ctx.input(|i| {
-                i.raw.events.iter().find_map(|e| match e {
-                    eframe::egui::Event::Screenshot { image, .. } => Some(image.clone()),
-                    _ => None,
-                })
-            });
-            if let Some(image) = shot {
-                write_bmp(&path, &image);
-                std::process::exit(0);
-            }
-        }
         if let Some(selection) = &mut self.selection {
             selection.refresh_today(now);
             // Keep Today's edition current even if the window is left idle.
@@ -113,12 +80,6 @@ impl Almanac {
             .animated(false);
         if std::mem::take(&mut self.scroll_to_top) {
             scroll = scroll.vertical_scroll_offset(0.0);
-        }
-        if let Some(offset) = std::env::var("ALMANAC_SCROLL")
-            .ok()
-            .and_then(|v| v.parse::<f32>().ok())
-        {
-            scroll = scroll.vertical_scroll_offset(offset);
         }
         let top_margin = if self.selection.is_some() { 10 } else { 18 };
         let page_color = Palette::of(&ctx.style().visuals).paper;
@@ -208,28 +169,4 @@ impl eframe::App for Almanac {
     fn clear_color(&self, visuals: &eframe::egui::Visuals) -> [f32; 4] {
         Palette::of(visuals).paper.to_normalized_gamma_f32()
     }
-}
-
-// TEMP: a dependency-free BMP writer for the screenshot driver.
-fn write_bmp(path: &str, image: &eframe::egui::ColorImage) {
-    let [w, h] = image.size;
-    let row = w * 4;
-    let size = 54 + row * h;
-    let mut out = Vec::with_capacity(size);
-    out.extend(b"BM");
-    out.extend((size as u32).to_le_bytes());
-    out.extend([0u8; 4]);
-    out.extend(54u32.to_le_bytes());
-    out.extend(40u32.to_le_bytes());
-    out.extend((w as i32).to_le_bytes());
-    out.extend((-(h as i32)).to_le_bytes());
-    out.extend(1u16.to_le_bytes());
-    out.extend(32u16.to_le_bytes());
-    out.extend(0u32.to_le_bytes());
-    out.extend(((row * h) as u32).to_le_bytes());
-    out.extend([0u8; 16]);
-    for p in &image.pixels {
-        out.extend([p.b(), p.g(), p.r(), 255]);
-    }
-    std::fs::write(path, out).unwrap();
 }
