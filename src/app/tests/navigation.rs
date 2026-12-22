@@ -14,6 +14,7 @@ fn gui_searches_from_the_masthead_and_jumps_to_the_same_day() {
     let mut ui = UiTest::new(1280.0, 810.0);
     assert!(ui.find("Alnomac").is_some());
     assert!(ui.find("Explore the map").is_some());
+    assert!(ui.find("LOCATION ATLAS").is_none());
     assert!(ui.app.selection.is_none());
 
     ui.click("Seattle");
@@ -40,6 +41,38 @@ fn gui_searches_from_the_masthead_and_jumps_to_the_same_day() {
 }
 
 #[test]
+fn the_page_header_shows_the_city_beside_its_region_and_only_the_date() {
+    let mut ui = UiTest::new(1280.0, 810.0);
+    ui.click("Seattle");
+    let city = ui.find("Seattle").unwrap();
+    let region = ui.find("WASHINGTON, UNITED STATES").unwrap();
+    let date = ui.find("August 16, 2026").unwrap();
+    assert!(city.x < region.x && region.x < date.x);
+    assert!((region.y - city.y).abs() < 10.0);
+    assert!(ui.find("Today at this location").is_none());
+
+    ui.click("10 years ago");
+    let date = ui.selected().date();
+    assert!(ui.find(&date.format("%B %-d, %Y").to_string()).is_some());
+    assert!(ui
+        .find(&format!("{} instance", date.format("%A")))
+        .is_none());
+}
+
+#[test]
+fn a_long_region_wraps_below_its_city_in_a_narrow_window() {
+    let mut ui = UiTest::new(440.0, 560.0);
+    ui.search_for("Washington DC");
+    ui.key(Key::Enter, Modifiers::NONE);
+
+    let city = ui.find("Washington").unwrap();
+    let region = ui.find("DISTRICT OF COLUMBIA, UNITED STATES").unwrap();
+    let date = ui.find("August 16, 2026").unwrap();
+    assert!((0.0..45.0).contains(&(region.y - city.y)));
+    assert!(region.y < date.y);
+}
+
+#[test]
 fn calendar_picker_and_year_arrows_keep_february_29() {
     let mut ui = UiTest::new(1280.0, 810.0);
     ui.click("Seattle");
@@ -63,9 +96,7 @@ fn calendar_picker_and_year_arrows_keep_february_29() {
     ui.click("Temperature history ↓");
     let count = ui.selected().history().instances().len();
     assert!(ui
-        .find(&format!(
-            "Seattle · February 29 · {count} archive instances"
-        ))
+        .find(&format!("February 29 · {count} archive instances"))
         .is_some());
     let first_label = ui.find("1980").unwrap();
     let last_label = ui.find("2024").unwrap();

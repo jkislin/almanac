@@ -83,12 +83,10 @@ pub(super) fn show(
     let [high, low] = Series::pair(colors);
     let frame = theme::card(ui).inner_margin(Margin::symmetric(16, 12));
     let chart = layout::full_width_frame(ui, frame, |ui| {
-        ui.label(theme::kicker("YEAR BY YEAR", colors.green));
         let back_to_top = title_row(ui);
         ui.label(theme::text(
             format!(
-                "{} · {} · {} archive instances",
-                selection.place().city,
+                "{} · {} archive instances",
                 selection.date().format("%B %-d"),
                 selection.history().instances().len()
             ),

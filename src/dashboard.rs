@@ -8,18 +8,18 @@ use crate::{
     app::Action,
     archive::{Units, BASELINE_YEARS, FIRST_YEAR},
     catalog::Place,
-    icons::Icon,
     layout,
     map::Atlas,
     selection::Selection,
     theme,
 };
 use chrono::NaiveDate;
-use eframe::egui::{vec2, Align, Layout, Ui};
+use eframe::egui::{Align, FontSelection, Layout, TextWrapMode, Ui, WidgetText};
 
 /// From this width the page splits into a main column and a side column holding the map.
 const TWO_COLUMNS_MIN_WIDTH: f32 = 892.0;
-const SIDE_MAP_HEIGHT: f32 = 214.0;
+/// Use the space beside the day card for the map itself, not a city heading.
+const SIDE_MAP_HEIGHT: f32 = 274.0;
 const STACKED_MAP_HEIGHT: f32 = 230.0;
 /// From this width the date sits beside the city name instead of below it.
 const DATE_BESIDE_TITLE_MIN_WIDTH: f32 = 680.0;
@@ -100,46 +100,53 @@ fn title(ui: &mut Ui, selection: &Selection) {
             place_heading(&mut columns[0], selection.place(), width);
             columns[1].add_space(12.0);
             columns[1].with_layout(Layout::top_down(Align::Max), |ui| {
-                date_heading(ui, selection)
+                date_heading(ui, selection.date())
             });
         });
     } else {
         place_heading(ui, selection.place(), width);
-        date_heading(ui, selection);
+        date_heading(ui, selection.date());
     }
 }
 
 fn place_heading(ui: &mut Ui, place: &Place, page_width: f32) {
+    const AREA_GAP: f32 = 14.0;
     let colors = theme::colors(ui);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().interact_size.y = 19.0;
-        Icon::Pin.show(ui, vec2(17.0, 17.0), 17.0, colors.green);
-        ui.label(theme::kicker(place.area().to_uppercase(), colors.green));
-    });
     let size = if page_width > LARGE_TITLE_MIN_WIDTH {
         43.0
     } else {
         38.0
     };
-    ui.label(theme::text(place.city, theme::display(size), colors.ink));
+    let city = theme::text(place.city, theme::display(size), colors.ink);
+    let area = theme::kicker(place.area().to_uppercase(), colors.green);
+    let text_width = |text| {
+        WidgetText::from(text)
+            .into_galley(
+                ui,
+                Some(TextWrapMode::Extend),
+                f32::INFINITY,
+                FontSelection::Default,
+            )
+            .size()
+            .x
+    };
+    if text_width(city.clone()) + AREA_GAP + text_width(area.clone()) <= ui.available_width() {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = AREA_GAP;
+            ui.label(city);
+            ui.label(area);
+        });
+    } else {
+        ui.label(city);
+        ui.label(area);
+    }
 }
 
-fn date_heading(ui: &mut Ui, selection: &Selection) {
-    let colors = theme::colors(ui);
-    let date = selection.date();
+fn date_heading(ui: &mut Ui, date: NaiveDate) {
     ui.label(theme::text(
         date.format("%B %-d, %Y").to_string(),
         theme::display(24.0),
-        colors.ink,
-    ));
-    ui.label(theme::text(
-        if selection.is_today() {
-            "Today at this location".to_owned()
-        } else {
-            format!("{} instance", date.format("%A"))
-        },
-        theme::sans(12.0),
-        colors.muted,
+        theme::colors(ui).ink,
     ));
 }
 

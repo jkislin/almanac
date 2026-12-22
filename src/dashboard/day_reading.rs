@@ -7,8 +7,8 @@ use crate::{
     theme::{self, FOREST, ON_FOREST, ON_FOREST_MUTED},
 };
 use eframe::egui::{
-    lerp, pos2, vec2, Align2, Color32, Frame, Margin, Mesh, Painter, Pos2, Rect, Response, Sense,
-    Shape, Stroke, Ui,
+    lerp, pos2, vec2, Color32, Frame, Margin, Mesh, Painter, Pos2, Rect, Response, Sense, Shape,
+    Stroke, Ui,
 };
 use std::cmp::Ordering;
 
@@ -55,7 +55,7 @@ pub(super) fn show(ui: &mut Ui, selection: &Selection, units: Units, row_height:
         header(ui, selection);
         title(ui, selection, width, compact, units);
         ui.add_space(3.0);
-        values(ui, selection, units, compact);
+        readings(ui, selection.instance().weather, units, compact);
         ui.add_space(4.0);
         temperature_ranges(ui, selection, units);
     });
@@ -131,44 +131,21 @@ fn departure_blurbs(ui: &mut Ui, weather: Weather, average: Weather, units: Unit
     }
 }
 
-/// The instance's high, low and precipitation, each over the day's average.
-fn values(ui: &mut Ui, selection: &Selection, units: Units, compact: bool) {
-    let weather = selection.instance().weather;
-    let average = selection.history().average();
-    let columns = [
-        (
-            "DAILY HIGH",
-            units.format_temperature(weather.high_c),
-            average.map(|average| units.format_temperature(average.high_c)),
-        ),
-        (
-            "DAILY LOW",
-            units.format_temperature(weather.low_c),
-            average.map(|average| units.format_temperature(average.low_c)),
-        ),
-        (
-            "PRECIPITATION",
-            units.format_precipitation(weather.precip_mm),
-            average.map(|average| units.format_precipitation(average.precip_mm)),
-        ),
-    ];
-    layout::columns(ui, &[0.31, 0.31, 0.38], 8.0, |cells| {
-        for (cell, (label, value, average)) in cells.iter_mut().zip(columns) {
+/// The instance's high and low temperatures. The averages are labeled on the range bars.
+fn readings(ui: &mut Ui, weather: Weather, units: Units, compact: bool) {
+    let columns = [("DAILY HIGH", weather.high_c), ("DAILY LOW", weather.low_c)];
+    layout::columns(ui, &[0.5; 2], 8.0, |cells| {
+        for (cell, (label, value)) in cells.iter_mut().zip(columns) {
             cell.label(theme::text(
                 label,
                 theme::strong(if compact { 9.0 } else { 10.5 }),
                 ON_FOREST_MUTED,
             ));
             cell.label(theme::text(
-                value,
+                units.format_temperature(value),
                 theme::display(if compact { 26.0 } else { 36.0 }),
                 ON_FOREST,
             ));
-            let note = match average {
-                Some(text) => format!("Avg. {text}"),
-                None => "No average".to_owned(),
-            };
-            cell.label(theme::text(note, theme::sans(11.5), ON_FOREST_MUTED));
         }
     });
 }
@@ -285,7 +262,6 @@ impl TemperatureRange {
         ui.painter()
             .circle(position(selected), 5.7, GOLD, Stroke::new(1.0, FOREST));
 
-        let (labels, _) = ui.allocate_exact_size(vec2(ui.available_width(), 15.0), Sense::hover());
         let label = |value, rank, year| {
             format!(
                 "{} {rank} {} ({year})",
@@ -293,20 +269,64 @@ impl TemperatureRange {
                 self.name
             )
         };
-        ui.painter().text(
-            labels.left_center(),
-            Align2::LEFT_CENTER,
-            label(lowest, "lowest", self.minimum.year()),
-            theme::sans(10.5),
+        let average_label = baseline.map(|baseline| {
+            let average = baseline.average_c;
+            (
+                position(average).x,
+                format!("Avg. {}", units.format_temperature(average)),
+            )
+        });
+        range_labels(
+            ui,
+            [
+                label(lowest, "lowest", self.minimum.year()),
+                label(highest, "highest", self.maximum.year()),
+            ],
+            average_label,
+        );
+    }
+}
+
+/// Keep the average under its notch. Give the endpoints their own row if the labels would overlap.
+fn range_labels(ui: &mut Ui, endpoints: [String; 2], average: Option<(f32, String)>) {
+    const ROW_HEIGHT: f32 = 15.0;
+    const LABEL_GAP: f32 = 6.0;
+
+    let galley = |text| {
+        ui.painter()
+            .layout_no_wrap(text, theme::sans(10.5), ON_FOREST_MUTED)
+    };
+    let [minimum, maximum] = endpoints.map(galley);
+    let available = ui.available_rect_before_wrap();
+    let average = average.map(|(notch_x, text)| {
+        let text = galley(text);
+        let width = text.size().x;
+        let left = available.left();
+        let x = (notch_x - width / 2.0).clamp(left, (available.right() - width).max(left));
+        let overlaps = x < left + minimum.size().x + LABEL_GAP
+            || x + width > available.right() - maximum.size().x - LABEL_GAP;
+        (x, text, overlaps)
+    });
+    let height = if average.as_ref().is_some_and(|(_, _, overlaps)| *overlaps) {
+        2.0 * ROW_HEIGHT
+    } else {
+        ROW_HEIGHT
+    };
+    let (rect, _) = ui.allocate_exact_size(vec2(available.width(), height), Sense::hover());
+    let endpoint_y = rect.bottom() - ROW_HEIGHT / 2.0;
+    for (x, text) in [
+        (rect.left(), minimum),
+        (rect.right() - maximum.size().x, maximum),
+    ] {
+        ui.painter().galley(
+            pos2(x, endpoint_y - text.size().y / 2.0),
+            text,
             ON_FOREST_MUTED,
         );
-        ui.painter().text(
-            labels.right_center(),
-            Align2::RIGHT_CENTER,
-            label(highest, "highest", self.maximum.year()),
-            theme::sans(10.5),
-            ON_FOREST_MUTED,
-        );
+    }
+    if let Some((x, text, _)) = average {
+        let y = rect.top() + (ROW_HEIGHT - text.size().y) / 2.0;
+        ui.painter().galley(pos2(x, y), text, ON_FOREST_MUTED);
     }
 }
 

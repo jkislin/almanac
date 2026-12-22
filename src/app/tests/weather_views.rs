@@ -5,12 +5,35 @@ use crate::{archive::Units, theme::Palette};
 use eframe::egui::{lerp, vec2, Color32, Modifiers, Shape, Theme};
 
 #[test]
+fn the_location_map_shows_coordinates_in_the_footer_instead_of_a_title() {
+    let mut ui = UiTest::tall(1280.0);
+    ui.click("Seattle");
+    let coordinates = ui.find("47.61° N  ·  122.33° W").unwrap();
+    let card = ui.background_at(coordinates).rect;
+    let pin = ui.circles(8.6).first().unwrap().center;
+
+    assert!(card.contains(pin) && coordinates.y > pin.y);
+    assert!(card.contains(ui.find("Basemap: Natural Earth").unwrap()));
+    // The title at the top of the page and the map's pin label both remain.
+    assert_eq!(ui.text_positions("Seattle").count(), 2);
+    assert_eq!(
+        ui.text_positions("Seattle")
+            .filter(|&at| card.contains(at))
+            .count(),
+        1
+    );
+}
+
+#[test]
 fn the_day_card_fills_the_row_beside_the_map_and_its_note() {
     for width in [940.0, 1000.0, 1280.0] {
         let mut ui = UiTest::tall(width);
         ui.click("Seattle");
         let reading = ui.background_at(ui.find("Today vs average").unwrap()).rect;
-        let map = ui.background_at(ui.find("LOCATION ATLAS").unwrap()).rect;
+        let map = ui
+            .background_at(ui.find("47.61° N  ·  122.33° W").unwrap())
+            .rect;
+        assert!(ui.find("LOCATION ATLAS").is_none());
         let note = ui
             .output
             .shapes
@@ -99,7 +122,7 @@ fn the_day_comparison_shows_both_ranges_and_their_record_years() {
 }
 
 #[test]
-fn the_archive_ranges_show_their_gradients_and_baseline_deviation_notches() {
+fn the_archive_ranges_show_the_average_below_its_notch_and_keep_the_deviation_marks() {
     let mut ui = UiTest::tall(440.0);
     ui.click("Seattle");
     let panel = ui.background_at(ui.find("Today vs average").unwrap()).rect;
@@ -150,6 +173,19 @@ fn the_archive_ranges_show_their_gradients_and_baseline_deviation_notches() {
         ),
     ] {
         let bounds = track.calc_bounds();
+        let average_label = format!(
+            "Avg. {}",
+            Units::Imperial.format_temperature(stats.average_c)
+        );
+        let label = ui.find(&average_label).unwrap();
+        let average_x = lerp(
+            bounds.left()..=bounds.right(),
+            ((stats.average_c - min) / (max - min)) as f32,
+        );
+        assert_eq!(ui.text_positions(&average_label).count(), 1);
+        assert!(label.y > bounds.bottom());
+        assert!((label.x - average_x).abs() < 2.0);
+
         for value in [
             stats.average_c - stats.std_dev_c,
             stats.average_c + stats.std_dev_c,
@@ -171,6 +207,23 @@ fn the_archive_ranges_show_their_gradients_and_baseline_deviation_notches() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn precipitation_is_shown_in_the_year_table_but_not_in_the_day_card() {
+    let mut ui = UiTest::tall(1280.0);
+    ui.click("Seattle");
+    let day = ui.background_at(ui.find("Today vs average").unwrap()).rect;
+    let table = ui
+        .background_at(ui.find("Compare years for Aug 16").unwrap())
+        .rect;
+    let value = Units::Imperial.format_precipitation(ui.selected().instance().weather.precip_mm);
+    for label in ["PRECIPITATION", "PRECIP.", &value] {
+        assert!(!ui.text_positions(label).any(|at| day.contains(at)));
+    }
+    for label in ["PRECIP.", &value] {
+        assert!(ui.text_positions(label).any(|at| table.contains(at)));
     }
 }
 
@@ -279,8 +332,9 @@ fn temperature_history_plots_the_selected_day_in_both_units_and_opens_a_year() {
 
     ui.click("Temperature history ↓");
     assert!(ui
-        .find(&format!("Seattle · August 16 · {count} archive instances"))
+        .find(&format!("August 16 · {count} archive instances"))
         .is_some());
+    assert!(ui.find("YEAR BY YEAR").is_none());
     assert!(ui.find("Daily high").is_some());
     assert!(ui.find("Daily low").is_some());
 

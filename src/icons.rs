@@ -7,7 +7,6 @@ use eframe::egui::{self, vec2, Color32, Painter, Pos2, Rect, Sense, Stroke, Ui, 
 #[derive(Clone, Copy)]
 pub(crate) enum Icon {
     Search,
-    Pin,
     Calendar,
     Up,
     Clock,
@@ -42,20 +41,6 @@ impl Icon {
             Self::Search => {
                 painter.circle_stroke(p(-1.8, -1.8), 4.6 * scale, stroke);
                 line(1.5, 1.5, 6.3, 6.3);
-            }
-            Self::Pin => {
-                path(&[
-                    (0.0, 7.5),
-                    (-4.6, 1.1),
-                    (-5.1, -2.6),
-                    (-3.4, -5.5),
-                    (0.0, -7.0),
-                    (3.4, -5.5),
-                    (5.1, -2.6),
-                    (4.6, 1.1),
-                    (0.0, 7.5),
-                ]);
-                painter.circle_stroke(p(0.0, -2.4), 1.55 * scale, stroke);
             }
             Self::Calendar => {
                 painter.rect_stroke(

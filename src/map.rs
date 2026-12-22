@@ -1,4 +1,4 @@
-//! The location atlas: an interactive, offline world map inside a titled card.
+//! The location atlas: an interactive, offline world map with controls and a footer.
 
 mod projection;
 mod view;
@@ -46,61 +46,67 @@ impl Atlas {
         selected: Option<&Place>,
         map_height: f32,
     ) -> Option<&'static Place> {
-        let frame = theme::card(ui);
-        let margin = if selected.is_some() { 12 } else { 15 };
-        let header = Frame::new().inner_margin(Margin::symmetric(margin, 9));
+        // Inset the untitled city map so it clears the card's rounded corners.
+        let frame = theme::card(ui).inner_margin(if selected.is_some() { 6 } else { 0 });
         layout::full_width_frame(ui, frame, |ui| {
-            layout::full_width_frame(ui, header, |ui| card_header(ui, selected));
+            if selected.is_none() {
+                let header = Frame::new().inner_margin(Margin::symmetric(15, 9));
+                layout::full_width_frame(ui, header, home_header);
+            }
             let picked = self.view.show(ui, &self.world, map_height, selected);
+            let margin = if selected.is_some() {
+                Margin::symmetric(7, 5)
+            } else {
+                Margin::symmetric(15, 7)
+            };
             Frame::new()
-                .inner_margin(Margin::symmetric(margin, 7))
-                .show(ui, card_caption);
+                .inner_margin(margin)
+                .show(ui, |ui| card_caption(ui, selected));
             picked
         })
         .inner
     }
 }
 
-fn card_header(ui: &mut Ui, selected: Option<&Place>) {
+fn home_header(ui: &mut Ui) {
     let colors = theme::colors(ui);
     ui.horizontal(|ui| {
-        ui.label(theme::kicker("LOCATION ATLAS", colors.green));
-        if selected.is_none() {
-            layout::right_to_left(ui, |ui| {
-                theme::badge(
-                    ui,
-                    theme::kicker(format!("{} DEMO CITIES", PLACES.len()), colors.green),
-                    colors.mint,
-                );
-            });
-        }
-    });
-    ui.label(theme::text(
-        selected.map_or("Explore the map", |place| place.city),
-        theme::display(27.0),
-        colors.ink,
-    ));
-    if let Some(place) = selected {
         ui.label(theme::text(
-            coordinates(place),
-            theme::sans(12.0),
-            colors.muted,
+            "Explore the map",
+            theme::display(27.0),
+            colors.ink,
         ));
-    }
+        layout::right_to_left(ui, |ui| {
+            theme::badge(
+                ui,
+                theme::kicker(format!("{} DEMO CITIES", PLACES.len()), colors.green),
+                colors.mint,
+            );
+        });
+    });
 }
 
-fn card_caption(ui: &mut Ui) {
+fn card_caption(ui: &mut Ui, selected: Option<&Place>) {
     let colors = theme::colors(ui);
     ui.label(theme::text(
         "Drag to pan · + / − to zoom · Select a dot to open",
         theme::sans(11.0),
         colors.muted,
     ));
-    ui.label(theme::text(
-        "Basemap: Natural Earth",
-        theme::sans(10.5),
-        colors.muted,
-    ));
+    let attribution = theme::text("Basemap: Natural Earth", theme::sans(10.5), colors.muted);
+    if let Some(place) = selected {
+        ui.spacing_mut().interact_size.y = 15.0;
+        ui.horizontal(|ui| {
+            ui.label(theme::text(
+                coordinates(place),
+                theme::sans(11.5),
+                colors.muted,
+            ));
+            layout::right_to_left(ui, |ui| ui.label(attribution));
+        });
+    } else {
+        ui.label(attribution);
+    }
 }
 
 /// For example "47.61° N  ·  122.33° W".

@@ -39,8 +39,7 @@ const FEATURES: [Feature; 3] = [
         number: "02",
         icon: Icon::Calendar,
         heading: "What’s typical",
-        detail: "Compare the daily high, low, and precipitation with the same day’s \
-                 historical averages.",
+        detail: "Compare the daily high and low with the same day’s historical averages.",
     },
     Feature {
         number: "03",
