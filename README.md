@@ -21,14 +21,14 @@ The GUI uses [egui/eframe](https://github.com/emilk/egui) and needs a graphical 
 1. Search for a demo city, choose one of the suggested cities, or select a dot on the map. Use ↑/↓ and Enter in search, or use Ctrl/⌘+K to jump to the search box.
 2. The city opens on **today in that city’s time zone**. An **instance** is one year’s entry for the selected city and calendar day.
 3. Change the month and day independently of the year. Use the year menu or arrows to switch between available instances without changing the calendar day; the arrows skip non-leap years for February 29. **Last year** and **10 years ago** count back from the city’s current year.
-4. The **vs average** card compares the selected readings with their averages. Below them, separate lines show the archive ranges for daily highs and lows, with the year that set each endpoint. Each line marks the selected reading and its average.
+4. The **vs average** card compares the selected readings with their averages. The red highs line and blue lows line show their archive ranges and the years that set the endpoints. A dot marks the selected reading and a solid tick marks the average. Dashed notches mark one standard deviation above and below the average when those values fall within the range.
 5. Choose **Temperature history** to see daily highs and lows for that same calendar day across the archive. The comparison table shows up to seven years, with the selected year centered when possible. It sits to the right of the graph, or below it in a narrow window. Hover over the graph to read both temperatures, or click a year in the graph or table to open its instance. Years without an instance have no plotted point and show dashes in the table.
 
 Use **Home** in the top bar to return to the start page and its world map. To try a new location, simply search for it.
 
 The sun/moon button at the right of the top bar switches between light and dark mode. The app starts in your system’s mode and follows it until you choose one.
 
-The demo data start in 1980. The baseline is the average of available instances for the same calendar day in 1991–2020. A single day’s difference from average doesn’t establish a climate trend or identify its cause.
+The demo data start in 1980. The averages and standard deviations use the available instances for the same calendar day in 1991–2020. A single day’s difference from average doesn’t establish a climate trend or identify its cause.
 
 ## Code layout
 

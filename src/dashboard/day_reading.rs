@@ -1,12 +1,15 @@
 //! The selected day's readings, their averages, and the archive ranges for highs and lows.
 
 use crate::{
-    archive::{Instance, Units, Weather, BASELINE_YEARS},
+    archive::{Instance, TemperatureBaseline, Units, Weather, BASELINE_YEARS},
     layout,
     selection::Selection,
     theme::{self, FOREST, ON_FOREST, ON_FOREST_MUTED},
 };
-use eframe::egui::{lerp, pos2, vec2, Align2, Color32, Frame, Margin, Sense, Stroke, Ui};
+use eframe::egui::{
+    lerp, pos2, vec2, Align2, Color32, Frame, Margin, Mesh, Painter, Pos2, Rect, Response, Sense,
+    Shape, Stroke, Ui,
+};
 use std::cmp::Ordering;
 
 /// Below this width the panel uses smaller type and padding.
@@ -15,13 +18,16 @@ const COMPACT_BELOW_WIDTH: f32 = 425.0;
 const BLURBS_BESIDE_TITLE_MIN_WIDTH: f32 = 620.0;
 /// Widths needed for the baseline note and the key of the range bar.
 const BASELINE_NOTE_MIN_WIDTH: f32 = 168.0;
-const RANGE_KEY_MIN_WIDTH: f32 = 110.0;
+const RANGE_KEY_MIN_WIDTH: f32 = 150.0;
 
 const WARMER: Color32 = Color32::from_rgb(249, 209, 159);
 const COOLER: Color32 = Color32::from_rgb(186, 222, 242);
 const BLURB_BACKGROUND: Color32 = Color32::from_rgb(53, 82, 68);
 const GOLD: Color32 = Color32::from_rgb(246, 199, 127);
-const RANGE_TRACK: Color32 = Color32::from_rgb(89, 121, 103);
+const LIGHT_RED: Color32 = Color32::from_rgb(251, 178, 171);
+const DEEP_RED: Color32 = Color32::from_rgb(213, 88, 81);
+const DEEP_BLUE: Color32 = Color32::from_rgb(63, 132, 215);
+const LIGHT_BLUE: Color32 = Color32::from_rgb(164, 210, 249);
 
 /// On a split dashboard, `row_height` is the height of the neighboring map and note.
 pub(super) fn show(ui: &mut Ui, selection: &Selection, units: Units, row_height: Option<f32>) {
@@ -171,13 +177,14 @@ fn temperature_ranges(ui: &mut Ui, selection: &Selection, units: Units) {
     let history = selection.history();
     let records = &history.records;
     let selected = selection.instance().weather;
-    let average = history.average();
+    let baseline = history.baseline;
     let highs = TemperatureRange {
         heading: "HIGHS ACROSS THE ARCHIVE",
         name: "high",
         minimum: records.lowest_high,
         maximum: records.highest_high,
         celsius: |weather| weather.high_c,
+        track_colors: [LIGHT_RED, DEEP_RED],
     };
     let lows = TemperatureRange {
         heading: "LOWS ACROSS THE ARCHIVE",
@@ -185,10 +192,23 @@ fn temperature_ranges(ui: &mut Ui, selection: &Selection, units: Units) {
         minimum: records.lowest_low,
         maximum: records.highest_low,
         celsius: |weather| weather.low_c,
+        track_colors: [DEEP_BLUE, LIGHT_BLUE],
     };
-    highs.show(ui, units, selected, average, true);
+    highs.show(
+        ui,
+        units,
+        selected,
+        baseline.map(|baseline| baseline.high),
+        true,
+    );
     ui.add_space(6.0);
-    lows.show(ui, units, selected, average, false);
+    lows.show(
+        ui,
+        units,
+        selected,
+        baseline.map(|baseline| baseline.low),
+        false,
+    );
 }
 
 /// A high or low temperature range and the instances that set its endpoints.
@@ -198,6 +218,8 @@ struct TemperatureRange {
     minimum: Instance,
     maximum: Instance,
     celsius: fn(Weather) -> f64,
+    /// Colors at the lower and upper ends of the temperature scale, respectively.
+    track_colors: [Color32; 2],
 }
 
 impl TemperatureRange {
@@ -206,24 +228,18 @@ impl TemperatureRange {
         ui: &mut Ui,
         units: Units,
         selected: Weather,
-        average: Option<Weather>,
+        baseline: Option<TemperatureBaseline>,
         show_key: bool,
     ) {
         let celsius = self.celsius;
         let lowest = celsius(self.minimum.weather);
         let highest = celsius(self.maximum.weather);
         let selected = celsius(selected);
-        let average = average.map(celsius);
 
-        ui.horizontal_wrapped(|ui| {
+        ui.horizontal(|ui| {
             ui.label(theme::kicker(self.heading, ON_FOREST_MUTED));
             if show_key && ui.available_width() >= RANGE_KEY_MIN_WIDTH {
-                layout::right_to_left(ui, |ui| {
-                    key_item(ui, "Selected", GOLD, Mark::Dot);
-                    if average.is_some() {
-                        key_item(ui, "Avg.", ON_FOREST_MUTED, Mark::Tick);
-                    }
-                });
+                range_key(ui, baseline.is_some());
             }
         });
 
@@ -238,13 +254,30 @@ impl TemperatureRange {
             };
             pos2(lerp(left..=right, fraction as f32), y)
         };
-        ui.painter().line_segment(
-            [pos2(left, y), pos2(right, y)],
-            Stroke::new(5.0, RANGE_TRACK),
+        let painter = ui.painter();
+        paint_track(
+            painter,
+            Rect::from_min_max(pos2(left, y - 2.5), pos2(right, y + 2.5)),
+            self.track_colors,
         );
-        if let Some(average) = average {
+        if let Some(baseline) = baseline {
+            let average = baseline.average_c;
+            let spread = baseline.std_dev_c;
+            if spread > f64::EPSILON {
+                for value in [average - spread, average + spread] {
+                    // Don't move an out-of-range notch onto the record endpoint.
+                    if (lowest..=highest).contains(&value) {
+                        dashed_notch(
+                            painter,
+                            position(value),
+                            7.0,
+                            Stroke::new(1.5, ON_FOREST_MUTED),
+                        );
+                    }
+                }
+            }
             let tick = position(average);
-            ui.painter().line_segment(
+            painter.line_segment(
                 [tick - vec2(0.0, 6.0), tick + vec2(0.0, 6.0)],
                 Stroke::new(2.0, ON_FOREST_MUTED),
             );
@@ -277,14 +310,53 @@ impl TemperatureRange {
     }
 }
 
+/// A rectangle whose two vertical edges carry the endpoint colors.
+fn paint_track(painter: &Painter, rect: Rect, [low_end, high_end]: [Color32; 2]) {
+    let mut mesh = Mesh::default();
+    mesh.colored_vertex(rect.left_top(), low_end);
+    mesh.colored_vertex(rect.right_top(), high_end);
+    mesh.colored_vertex(rect.right_bottom(), high_end);
+    mesh.colored_vertex(rect.left_bottom(), low_end);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(Shape::mesh(mesh));
+}
+
+fn dashed_notch(painter: &Painter, center: Pos2, half_height: f32, stroke: Stroke) {
+    for direction in [-1.0, 1.0] {
+        let end = direction * half_height;
+        painter.line_segment(
+            [center + vec2(0.0, end * 0.5), center + vec2(0.0, end)],
+            stroke,
+        );
+    }
+}
+
+/// One key for both ranges.
+fn range_key(ui: &mut Ui, has_baseline: bool) {
+    layout::right_to_left(ui, |ui| {
+        key_item(ui, "Selected", GOLD, Mark::Dot);
+        if has_baseline {
+            key_item(ui, "Avg.", ON_FOREST_MUTED, Mark::Tick);
+            key_item(ui, "±1 SD", ON_FOREST_MUTED, Mark::DashedTick).on_hover_text(format!(
+                "One standard deviation above and below the {}–{} average. \
+                 Notches outside the archive range are omitted.",
+                BASELINE_YEARS.start(),
+                BASELINE_YEARS.end(),
+            ));
+        }
+    });
+}
+
 /// The shape used for a marker on the range bar.
 enum Mark {
     Dot,
     Tick,
+    DashedTick,
 }
 
 /// One entry of the range bar's key: a word followed by the marker it stands for.
-fn key_item(ui: &mut Ui, label: &str, color: Color32, mark: Mark) {
+fn key_item(ui: &mut Ui, label: &str, color: Color32, mark: Mark) -> Response {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 3.0;
         ui.label(theme::text(label, theme::sans(10.0), color));
@@ -300,6 +372,10 @@ fn key_item(ui: &mut Ui, label: &str, color: Color32, mark: Mark) {
                     Stroke::new(1.3, color),
                 );
             }
+            Mark::DashedTick => {
+                dashed_notch(ui.painter(), center, 4.0, Stroke::new(1.3, color));
+            }
         }
-    });
+    })
+    .response
 }

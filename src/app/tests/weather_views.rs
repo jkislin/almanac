@@ -2,7 +2,7 @@
 
 use super::harness::UiTest;
 use crate::{archive::Units, theme::Palette};
-use eframe::egui::{vec2, Modifiers, Shape, Theme};
+use eframe::egui::{lerp, vec2, Color32, Modifiers, Shape, Theme};
 
 #[test]
 fn the_day_card_fills_the_row_beside_the_map_and_its_note() {
@@ -95,6 +95,82 @@ fn the_day_comparison_shows_both_ranges_and_their_record_years() {
         assert!(highest_high.y < low_heading.y);
         assert!(highest_low.y < ui.find("Temperature history").unwrap().y);
         assert!(ui.find("The record book").is_none());
+    }
+}
+
+#[test]
+fn the_archive_ranges_show_their_gradients_and_baseline_deviation_notches() {
+    let mut ui = UiTest::tall(440.0);
+    ui.click("Seattle");
+    let panel = ui.background_at(ui.find("Today vs average").unwrap()).rect;
+    assert!(panel.contains(ui.find("±1 SD").unwrap()));
+
+    let mut tracks: Vec<_> = ui
+        .output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            Shape::Mesh(mesh)
+                if mesh.vertices.len() == 4 && panel.contains_rect(mesh.calc_bounds()) =>
+            {
+                Some(mesh)
+            }
+            _ => None,
+        })
+        .collect();
+    tracks.sort_by(|a, b| a.calc_bounds().top().total_cmp(&b.calc_bounds().top()));
+    let [highs, lows] = tracks.as_slice() else {
+        panic!("expected one gradient per range")
+    };
+
+    let brightness =
+        |color: Color32| u16::from(color.r()) + u16::from(color.g()) + u16::from(color.b());
+    let [high_left, high_right] = [highs.vertices[0].color, highs.vertices[1].color];
+    let [low_left, low_right] = [lows.vertices[0].color, lows.vertices[1].color];
+    assert!(high_left.r() > high_left.b() && high_right.r() > high_right.b());
+    assert!(brightness(high_left) > brightness(high_right));
+    assert!(low_left.b() > low_left.r() && low_right.b() > low_right.r());
+    assert!(brightness(low_left) < brightness(low_right));
+
+    let history = ui.selected().history();
+    let baseline = history.baseline.unwrap();
+    let records = &history.records;
+    for (track, stats, min, max) in [
+        (
+            highs,
+            baseline.high,
+            records.lowest_high.weather.high_c,
+            records.highest_high.weather.high_c,
+        ),
+        (
+            lows,
+            baseline.low,
+            records.lowest_low.weather.low_c,
+            records.highest_low.weather.low_c,
+        ),
+    ] {
+        let bounds = track.calc_bounds();
+        for value in [
+            stats.average_c - stats.std_dev_c,
+            stats.average_c + stats.std_dev_c,
+        ] {
+            let fraction = ((value - min) / (max - min)) as f32;
+            let x = lerp(bounds.left()..=bounds.right(), fraction);
+
+            // Both halves of the notch are at the expected temperature, leaving a gap over the line.
+            for side in [-1.0, 1.0] {
+                assert!(
+                    ui.output.shapes.iter().any(|clipped| match &clipped.shape {
+                        Shape::LineSegment { points, .. } => points.iter().all(|point| {
+                            (point.x - x).abs() < 0.01
+                                && (2.5..=8.0).contains(&(side * (point.y - bounds.center().y)))
+                        }),
+                        _ => false,
+                    }),
+                    "missing half of the deviation notch for {value:.2}°C"
+                );
+            }
+        }
     }
 }
 

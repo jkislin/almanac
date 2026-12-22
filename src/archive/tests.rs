@@ -73,6 +73,45 @@ fn records_and_average_match_the_displayed_series() {
 }
 
 #[test]
+fn temperature_deviations_use_the_same_baseline_instances_as_the_averages() {
+    let instance = |year, high_c, low_c| Instance {
+        date: date(year, 2, 29),
+        weather: Weather {
+            high_c,
+            low_c,
+            precip_mm: 0.0,
+        },
+    };
+    let baseline = Baseline::from_instances(&[
+        instance(2024, 30.0, 20.0),
+        instance(2020, 18.0, 6.0),
+        instance(1992, 22.0, 12.0),
+        instance(1988, 2.0, -6.0),
+    ])
+    .unwrap();
+    assert_eq!(baseline.instance_count, 2);
+    assert_eq!(baseline.high.average_c, 20.0);
+    assert_eq!(baseline.high.std_dev_c, 2.0);
+    assert_eq!(baseline.low.average_c, 9.0);
+    assert_eq!(baseline.low.std_dev_c, 3.0);
+}
+
+#[test]
+fn a_single_baseline_instance_has_no_temperature_spread() {
+    let instance = Instance {
+        date: date(1991, 8, 17),
+        weather: Weather {
+            high_c: 25.0,
+            low_c: 15.0,
+            precip_mm: 0.0,
+        },
+    };
+    let baseline = Baseline::from_instances(&[instance]).unwrap();
+    assert_eq!(baseline.high.std_dev_c, 0.0);
+    assert_eq!(baseline.low.std_dev_c, 0.0);
+}
+
+#[test]
 fn there_is_no_average_before_the_baseline_years_exist() {
     let today = date(1985, 6, 1);
     let history = DayHistory::new(place("New York"), today.into(), today).unwrap();

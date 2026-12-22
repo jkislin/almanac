@@ -75,37 +75,69 @@ impl Records {
     }
 }
 
-/// Mean weather over the available instances in [`BASELINE_YEARS`].
+/// Statistics for either the daily highs or the daily lows in the baseline.
+#[derive(Clone, Copy)]
+pub(crate) struct TemperatureBaseline {
+    pub(crate) average_c: f64,
+    /// Population standard deviation of the available temperatures, in °C.
+    pub(crate) std_dev_c: f64,
+}
+
+/// Statistics over the available instances in [`BASELINE_YEARS`].
 #[derive(Clone, Copy)]
 pub(crate) struct Baseline {
-    pub(crate) average: Weather,
+    pub(crate) high: TemperatureBaseline,
+    pub(crate) low: TemperatureBaseline,
+    average_precip_mm: f64,
     pub(crate) instance_count: usize,
 }
 
 impl Baseline {
     fn from_instances(instances: &[Instance]) -> Option<Self> {
+        let samples = instances
+            .iter()
+            .filter(|instance| BASELINE_YEARS.contains(&instance.year()));
         let mut total = Weather::default();
         let mut instance_count = 0;
-        for instance in instances {
-            if BASELINE_YEARS.contains(&instance.year()) {
-                total.high_c += instance.weather.high_c;
-                total.low_c += instance.weather.low_c;
-                total.precip_mm += instance.weather.precip_mm;
-                instance_count += 1;
-            }
+        for instance in samples.clone() {
+            total.high_c += instance.weather.high_c;
+            total.low_c += instance.weather.low_c;
+            total.precip_mm += instance.weather.precip_mm;
+            instance_count += 1;
         }
         if instance_count == 0 {
             return None;
         }
         let count = instance_count as f64;
+        let average_high_c = total.high_c / count;
+        let average_low_c = total.low_c / count;
+
+        let mut high_squared_diffs = 0.0;
+        let mut low_squared_diffs = 0.0;
+        for instance in samples {
+            high_squared_diffs += (instance.weather.high_c - average_high_c).powi(2);
+            low_squared_diffs += (instance.weather.low_c - average_low_c).powi(2);
+        }
         Some(Self {
-            average: Weather {
-                high_c: total.high_c / count,
-                low_c: total.low_c / count,
-                precip_mm: total.precip_mm / count,
+            high: TemperatureBaseline {
+                average_c: average_high_c,
+                std_dev_c: (high_squared_diffs / count).sqrt(),
             },
+            low: TemperatureBaseline {
+                average_c: average_low_c,
+                std_dev_c: (low_squared_diffs / count).sqrt(),
+            },
+            average_precip_mm: total.precip_mm / count,
             instance_count,
         })
+    }
+
+    fn average(self) -> Weather {
+        Weather {
+            high_c: self.high.average_c,
+            low_c: self.low.average_c,
+            precip_mm: self.average_precip_mm,
+        }
     }
 }
 
@@ -152,7 +184,7 @@ impl DayHistory {
     }
 
     pub(crate) fn average(&self) -> Option<Weather> {
-        self.baseline.map(|baseline| baseline.average)
+        self.baseline.map(Baseline::average)
     }
 
     pub(crate) fn in_year(&self, year: i32) -> Option<Instance> {
