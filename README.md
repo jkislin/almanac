@@ -2,7 +2,7 @@
 
 A Rust desktop GUI for exploring what the weather on a particular calendar day is usually like, and how far it has strayed from those averages. This is a GUI prototype: **all weather readings, averages, and records are simulated**, and the app makes no network requests at runtime.
 
-## Run it
+## How to run it
 
 With Rust and Cargo installed, run:
 
@@ -26,11 +26,11 @@ The GUI uses [egui/eframe](https://github.com/emilk/egui) and needs a graphical 
 
 The day comparison shows how far the daily high and daily low each differ from their own averages.
 
-Use **Home** in the top bar to return to the start page and its world map. To try the new location, search for **Saranac Lake, NY**.
+Use **Home** in the top bar to return to the start page and its world map. To try a new location, simply search for it.
 
 The sun/moon button at the right of the top bar switches between light and dark mode. The app starts in your system’s mode and follows it until you choose one.
 
-The demo starts in 1980. The baseline is the average of available instances for the same calendar day in 1991–2020. A single day’s difference from average doesn’t establish a climate trend or identify its cause.
+The demo data start in 1980. The baseline is the average of available instances for the same calendar day in 1991–2020. A single day’s difference from average doesn’t establish a climate trend or identify its cause.
 
 ## Code layout
 
