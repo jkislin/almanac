@@ -1,4 +1,4 @@
-//! Builds a city's history for one calendar day, such as August 16, across the simulated archive.
+//! Groups daily readings by calendar day and calculates historical records and averages.
 
 mod calendar;
 mod demo_weather;
@@ -12,7 +12,7 @@ pub(crate) use units::Units;
 
 use crate::catalog::Place;
 use chrono::{Datelike, NaiveDate};
-use std::ops::RangeInclusive;
+use std::{collections::BTreeMap, ops::RangeInclusive};
 
 /// Which weather data the app should show. Demo data are always a deliberate choice.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -26,12 +26,16 @@ pub(crate) enum DataMode {
 pub(crate) const BASELINE_YEARS: RangeInclusive<i32> = 1991..=2020;
 
 /// One day's weather, in metric units.
-#[derive(Clone, Copy, Default, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Weather {
     pub(crate) high_c: f64,
     pub(crate) low_c: f64,
-    pub(crate) precip_mm: f64,
+    /// Missing precipitation is not a measurement of zero.
+    pub(crate) precip_mm: Option<f64>,
 }
+
+/// Available daily readings for one station, indexed by their reported dates.
+pub(crate) type DailyArchive = BTreeMap<NaiveDate, Weather>;
 
 /// The weather on one date.
 #[derive(Clone, Copy, Debug)]
@@ -96,7 +100,6 @@ pub(crate) struct TemperatureBaseline {
 pub(crate) struct Baseline {
     pub(crate) high: TemperatureBaseline,
     pub(crate) low: TemperatureBaseline,
-    average_precip_mm: f64,
     pub(crate) instance_count: usize,
 }
 
@@ -105,20 +108,19 @@ impl Baseline {
         let samples = instances
             .iter()
             .filter(|instance| BASELINE_YEARS.contains(&instance.year()));
-        let mut total = Weather::default();
+        let (mut high_total, mut low_total) = (0.0, 0.0);
         let mut instance_count = 0;
         for instance in samples.clone() {
-            total.high_c += instance.weather.high_c;
-            total.low_c += instance.weather.low_c;
-            total.precip_mm += instance.weather.precip_mm;
+            high_total += instance.weather.high_c;
+            low_total += instance.weather.low_c;
             instance_count += 1;
         }
         if instance_count == 0 {
             return None;
         }
         let count = instance_count as f64;
-        let average_high_c = total.high_c / count;
-        let average_low_c = total.low_c / count;
+        let average_high_c = high_total / count;
+        let average_low_c = low_total / count;
 
         let mut high_squared_diffs = 0.0;
         let mut low_squared_diffs = 0.0;
@@ -135,17 +137,8 @@ impl Baseline {
                 average_c: average_low_c,
                 std_dev_c: (low_squared_diffs / count).sqrt(),
             },
-            average_precip_mm: total.precip_mm / count,
             instance_count,
         })
-    }
-
-    fn average(self) -> Weather {
-        Weather {
-            high_c: self.high.average_c,
-            low_c: self.low.average_c,
-            precip_mm: self.average_precip_mm,
-        }
     }
 }
 
@@ -158,14 +151,20 @@ pub(crate) struct DayHistory {
 }
 
 impl DayHistory {
-    /// All instances of `day` up to `today`; `None` if there are none.
+    /// The simulated instances of `day` up to `today`.
     pub(crate) fn new(place: &Place, day: CalendarDay, today: NaiveDate) -> Option<Self> {
-        let instances: Vec<Instance> = day
-            .dates_through(today)
-            .map(|date| Instance {
-                date,
-                weather: demo_weather::generate(place, date),
-            })
+        Self::from_readings(day, today, |date| Some(demo_weather::generate(place, date)))
+    }
+
+    /// Build the same-calendar-day history without substituting values for missing years.
+    pub(crate) fn from_readings(
+        day: CalendarDay,
+        through: NaiveDate,
+        reading: impl Fn(NaiveDate) -> Option<Weather>,
+    ) -> Option<Self> {
+        let instances: Vec<_> = day
+            .dates_through(through)
+            .filter_map(|date| reading(date).map(|weather| Instance { date, weather }))
             .collect();
         let (&newest, older) = instances.split_first()?;
         let records = Records::from_instances(newest, older);
@@ -189,10 +188,6 @@ impl DayHistory {
             .last()
             .expect("history has at least one instance");
         oldest.year()..=self.instances[0].year()
-    }
-
-    pub(crate) fn average(&self) -> Option<Weather> {
-        self.baseline.map(Baseline::average)
     }
 
     pub(crate) fn in_year(&self, year: i32) -> Option<Instance> {

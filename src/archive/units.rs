@@ -40,8 +40,11 @@ impl Units {
         }
     }
 
-    /// For example "0.75 in" or "19.1 mm".
-    pub(crate) fn format_precipitation(self, mm: f64) -> String {
+    /// For example "0.75 in" or "19.1 mm". An unreported amount is a dash.
+    pub(crate) fn format_precipitation(self, mm: Option<f64>) -> String {
+        let Some(mm) = mm else {
+            return "—".to_owned();
+        };
         match self {
             Self::Imperial => format!("{:.2} in", mm / 25.4),
             Self::Metric => format!("{mm:.1} mm"),

@@ -3,6 +3,7 @@
 use crate::{
     app::Alnomac,
     selection::{ArchiveDay, Selection},
+    weather_data::WeatherData,
 };
 use chrono::{DateTime, TimeZone, Utc};
 use eframe::egui::{
@@ -33,7 +34,7 @@ impl UiTest {
         let ctx = Context::default();
         ctx.enable_accesskit();
         let mut test = Self {
-            app: Alnomac::with_context(&ctx),
+            app: Alnomac::with_context(&ctx, WeatherData::offline()),
             ctx,
             size: vec2(width, height),
             now: Utc.with_ymd_and_hms(2026, 8, 17, 2, 0, 0).unwrap(),
@@ -243,7 +244,7 @@ impl UiTest {
 
     pub fn archive_day(&self) -> ArchiveDay<'_> {
         self.selected()
-            .archive_day()
-            .expect("archive data are available")
+            .demo_day()
+            .expect("demo archive data are available")
     }
 }

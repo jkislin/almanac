@@ -2,6 +2,7 @@
 
 mod date_bar;
 mod day_reading;
+mod observed;
 mod temperature_chart;
 
 use crate::{
@@ -10,10 +11,11 @@ use crate::{
     catalog::Place,
     layout,
     map::Atlas,
-    selection::{ArchiveDay, Selection},
+    selection::Selection,
     theme,
+    weather_data::{Status, WeatherData},
 };
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use eframe::egui::{Align, FontSelection, Layout, TextWrapMode, Ui, WidgetText};
 
 /// From this width the page splits into a main column and a side column holding the map.
@@ -33,6 +35,8 @@ pub(crate) fn show(
     units: Units,
     atlas: &mut Atlas,
     mode: DataMode,
+    weather: &WeatherData,
+    now: DateTime<Utc>,
 ) -> Option<Action> {
     let place = selection.place();
     let open_city = |picked: Option<&'static Place>| {
@@ -44,17 +48,95 @@ pub(crate) fn show(
     title(ui, selection);
     ui.add_space(4.0);
 
-    let Some(day) = selection.archive_day() else {
-        // The map and city remain useful even when there are no readings to chart.
-        return open_city(atlas.card(ui, Some(place), STACKED_MAP_HEIGHT, mode));
+    let station = if mode == DataMode::Real {
+        place.station()
+    } else {
+        None
     };
-    let date_control = date_bar::show(ui, &day);
+    let archive = station.map(|station| weather.archive(station));
+    let history = match archive {
+        Some(Status::Ready { value, .. }) => selection.observed_history(value),
+        _ => None,
+    };
+    let day = if mode == DataMode::Demo {
+        selection.demo_day()
+    } else {
+        history
+            .as_ref()
+            .map(|history| selection.archive_day(history))
+    };
+    let date_control = date_bar::show(ui, selection, day.as_ref().map(|day| day.history));
     ui.add_space(10.0);
-    let map_pick = day_and_map(ui, place, &day, units, atlas, mode);
+    let map_pick = reading_and_map(ui, place, atlas, mode, |ui| {
+        if let Some((day, instance)) = day
+            .as_ref()
+            .and_then(|day| day.instance().map(|instance| (day, instance)))
+        {
+            day_reading::show(ui, day, instance, units, mode);
+            if let Some(station) = station {
+                ui.add_space(6.0);
+                observed::archive_source(ui, station);
+                if matches!(
+                    archive,
+                    Some(Status::Ready {
+                        refresh_failed: true,
+                        ..
+                    })
+                ) {
+                    ui.label("Showing previously downloaded daily reports.");
+                }
+            }
+        } else if let Some(station) = station.filter(|_| selection.is_today()) {
+            observed::current(ui, place, station, units, now, weather.current(station));
+        } else {
+            let message = match archive {
+                Some(Status::Loading) => "Loading NOAA/NCEI daily summaries…",
+                Some(Status::Ready { .. }) => {
+                    "This station has no complete temperature report for the selected date."
+                }
+                _ => "Daily station reports are unavailable.",
+            };
+            observed::daily_notice(ui, "Daily temperatures", message);
+        }
+    });
 
     ui.add_space(14.0);
+    if let Some(station) = station {
+        if selection.is_today() {
+            ui.label("The archive shows completed days only. Recent daily reports can take time to appear.");
+            ui.add_space(8.0);
+        }
+        if day.is_none() {
+            let message = match archive {
+                Some(Status::Loading) => "Loading NOAA/NCEI daily summaries…",
+                Some(Status::Ready { .. }) => {
+                    "No complete daily temperature reports for this calendar day."
+                }
+                _ => "The NOAA/NCEI archive is unavailable. The app will try again shortly.",
+            };
+            observed::daily_notice(ui, "Temperature history", message);
+            ui.add_space(6.0);
+            observed::archive_source(ui, station);
+        }
+    }
     let jump_to_chart = matches!(date_control, Some(date_bar::Choice::ShowHistory));
-    let chart_action = temperature_chart::show(ui, &day, units, jump_to_chart);
+    let archive_refresh_failed = matches!(
+        archive,
+        Some(Status::Ready {
+            refresh_failed: true,
+            ..
+        })
+    );
+    let chart_action = day.as_ref().and_then(|day| {
+        temperature_chart::show(
+            ui,
+            day,
+            units,
+            jump_to_chart,
+            station,
+            archive_refresh_failed,
+        )
+    });
 
     let date_pick = match date_control {
         Some(date_bar::Choice::OpenDate(date)) => Some(date),
@@ -67,21 +149,20 @@ pub(crate) fn show(
 }
 
 /// The selected day's reading and map, side by side or stacked on narrow screens.
-fn day_and_map(
+fn reading_and_map(
     ui: &mut Ui,
     place: &Place,
-    day: &ArchiveDay<'_>,
-    units: Units,
     atlas: &mut Atlas,
     mode: DataMode,
+    show_reading: impl FnOnce(&mut Ui),
 ) -> Option<&'static Place> {
     if ui.available_width() >= TWO_COLUMNS_MIN_WIDTH {
         layout::columns(ui, &[0.623, 0.377], 14.0, |columns| {
-            day_reading::show(&mut columns[0], day, units);
+            show_reading(&mut columns[0]);
             location_panel(&mut columns[1], atlas, place, SIDE_MAP_HEIGHT, mode)
         })
     } else {
-        day_reading::show(ui, day, units);
+        show_reading(ui);
         ui.add_space(12.0);
         location_panel(ui, atlas, place, STACKED_MAP_HEIGHT, mode)
     }
@@ -95,8 +176,10 @@ fn location_panel(
     mode: DataMode,
 ) -> Option<&'static Place> {
     let picked = atlas.card(ui, Some(place), map_height, mode);
-    ui.add_space(9.0);
-    method_note(ui);
+    if mode == DataMode::Demo {
+        ui.add_space(9.0);
+        method_note(ui);
+    }
     picked
 }
 

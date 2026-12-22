@@ -4,13 +4,13 @@
 mod tests;
 
 use crate::{
-    archive::{Instance, Units, Weather},
+    archive::{Instance, Units},
     dashboard::open_date_hint,
     layout,
     selection::ArchiveDay,
     theme::{self, Palette},
 };
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use eframe::egui::{Color32, Margin, Ui};
 use std::ops::RangeInclusive;
 
@@ -70,7 +70,7 @@ pub(super) fn show(ui: &mut Ui, selection: &ArchiveDay<'_>, units: Units) -> Opt
     } else {
         TableLayout::WIDE
     };
-    let years = comparison_years(selection.instance.year(), selection.history.years());
+    let years = comparison_years(selection.date().year(), selection.history.years());
     theme::card(ui)
         .inner_margin(Margin::symmetric(table.side_margin, 10))
         .show(ui, |ui| {
@@ -130,7 +130,7 @@ fn row(
     let colors = theme::colors(ui);
     let history = selection.history;
     let instance = history.in_year(year);
-    let offset = year - selection.instance.year();
+    let offset = year - selection.date().year();
     let note = table.show_notes.then(|| year_note(offset));
     table.row(ui, |columns| {
         let opened = year_cell(&mut columns[0], year, instance, offset == 0, note);
@@ -141,7 +141,12 @@ fn row(
                     (units.format_temperature(weather.high_c), colors.ink),
                     (units.format_temperature(weather.low_c), colors.ink),
                     (units.format_precipitation(weather.precip_mm), colors.ink),
-                    high_versus_average(weather.high_c, history.average(), units, colors),
+                    high_versus_average(
+                        weather.high_c,
+                        history.baseline.map(|baseline| baseline.high.average_c),
+                        units,
+                        colors,
+                    ),
                 ];
                 for (column, (text, color)) in columns[1..].iter_mut().zip(cells) {
                     column.add_space(3.0);
@@ -201,14 +206,14 @@ fn year_cell(
 /// How far the day's high is from average, such as "+5°F", colored warm or cool.
 fn high_versus_average(
     high_c: f64,
-    average: Option<Weather>,
+    average: Option<f64>,
     units: Units,
     colors: &Palette,
 ) -> (String, Color32) {
     let Some(average) = average else {
         return ("—".to_owned(), colors.muted);
     };
-    let degrees = units.round_temperature_difference(high_c - average.high_c);
+    let degrees = units.round_temperature_difference(high_c - average);
     let unit = units.degree_unit();
     match degrees {
         0 => (format!("0{unit}"), colors.muted),

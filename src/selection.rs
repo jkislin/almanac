@@ -1,7 +1,7 @@
 //! The city and date the user is looking at, whether or not weather data are available.
 
 use crate::{
-    archive::{CalendarDay, DataMode, DayHistory, Instance, FIRST_YEAR},
+    archive::{CalendarDay, DailyArchive, DataMode, DayHistory, Instance, FIRST_YEAR},
     catalog::Place,
 };
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
@@ -17,16 +17,16 @@ pub(crate) struct Selection {
     history: Option<DayHistory>,
 }
 
-/// What the archive panels need when the selected date has an instance.
+/// A calendar day's history. The selected year may not have a daily report, especially Today.
 pub(crate) struct ArchiveDay<'a> {
-    pub(crate) today: NaiveDate,
+    today: NaiveDate,
+    pub(crate) date: NaiveDate,
     pub(crate) history: &'a DayHistory,
-    pub(crate) instance: Instance,
 }
 
 impl ArchiveDay<'_> {
     pub(crate) fn date(&self) -> NaiveDate {
-        self.instance.date
+        self.date
     }
 
     pub(crate) fn calendar_day(&self) -> CalendarDay {
@@ -35,6 +35,10 @@ impl ArchiveDay<'_> {
 
     pub(crate) fn is_today(&self) -> bool {
         self.date() == self.today
+    }
+
+    pub(crate) fn instance(&self) -> Option<Instance> {
+        self.history.in_year(self.date.year())
     }
 }
 
@@ -60,12 +64,27 @@ impl Selection {
         self.date
     }
 
-    pub(crate) fn archive_day(&self) -> Option<ArchiveDay<'_>> {
-        let history = self.history.as_ref()?;
-        Some(ArchiveDay {
+    pub(crate) fn today(&self) -> NaiveDate {
+        self.today
+    }
+
+    pub(crate) fn archive_day<'a>(&self, history: &'a DayHistory) -> ArchiveDay<'a> {
+        ArchiveDay {
             today: self.today,
+            date: self.date,
             history,
-            instance: history.in_year(self.date.year())?,
+        }
+    }
+
+    pub(crate) fn demo_day(&self) -> Option<ArchiveDay<'_>> {
+        self.history
+            .as_ref()
+            .map(|history| self.archive_day(history))
+    }
+
+    pub(crate) fn observed_history(&self, readings: &DailyArchive) -> Option<DayHistory> {
+        DayHistory::from_readings(self.date.into(), self.today.pred_opt()?, |date| {
+            readings.get(&date).copied()
         })
     }
 
@@ -107,7 +126,7 @@ impl Selection {
     /// Rebuild the archive for the selected day without changing the city or date.
     pub(crate) fn update_history(&mut self, mode: DataMode) {
         self.history = match mode {
-            DataMode::Real => None, // No real weather source is connected yet.
+            DataMode::Real => None, // The station cache supplies observed reports separately.
             DataMode::Demo => DayHistory::new(self.place, self.date.into(), self.today),
         };
     }

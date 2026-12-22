@@ -10,11 +10,12 @@ use super::LEAP_DAY_NOTE;
 use crate::{
     app::Action,
     archive::{Instance, Units},
+    catalog::Station,
     layout,
     selection::ArchiveDay,
     theme::{self, Palette},
 };
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use eframe::egui::{
     pos2, vec2, Align, Color32, CursorIcon, Margin, Painter, Pos2, Rect, Sense, Shape, Stroke,
     StrokeKind, Ui,
@@ -78,6 +79,8 @@ pub(super) fn show(
     selection: &ArchiveDay<'_>,
     units: Units,
     jump_to_chart: bool,
+    station: Option<&Station>,
+    archive_refresh_failed: bool,
 ) -> Option<Action> {
     let colors = theme::colors(ui);
     let [high, low] = Series::pair(colors);
@@ -93,6 +96,12 @@ pub(super) fn show(
             theme::sans(12.0),
             colors.muted,
         ));
+        if let Some(station) = station {
+            super::observed::archive_source(ui, station);
+        }
+        if archive_refresh_failed {
+            ui.label("Couldn’t refresh the daily archive; showing previously downloaded reports.");
+        }
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().interact_size.y = 20.0;
             high.legend(ui);
@@ -137,22 +146,23 @@ fn plot_with_reading(
 ) -> Option<NaiveDate> {
     let colors = theme::colors(ui);
     let inspected = show_plot(ui, selection, units, series);
-    let reading = inspected.preview.unwrap_or(selection.instance);
-    ui.label(theme::text(
-        format!(
-            "{} year: {}  ·  High {}  ·  Low {}",
-            if reading.date == selection.date() {
-                "Selected"
-            } else {
-                "Preview"
-            },
-            reading.year(),
-            units.format_temperature(reading.weather.high_c),
-            units.format_temperature(reading.weather.low_c)
-        ),
-        theme::strong(11.5),
-        colors.ink,
-    ));
+    if let Some(reading) = inspected.preview.or_else(|| selection.instance()) {
+        ui.label(theme::text(
+            format!(
+                "{} year: {}  ·  High {}  ·  Low {}",
+                if reading.date == selection.date() {
+                    "Selected"
+                } else {
+                    "Preview"
+                },
+                reading.year(),
+                units.format_temperature(reading.weather.high_c),
+                units.format_temperature(reading.weather.low_c)
+            ),
+            theme::strong(11.5),
+            colors.ink,
+        ));
+    }
     ui.label(theme::text(
         "Hover for both temperatures. Click a year to open its instance.",
         theme::sans(11.0),
@@ -203,7 +213,8 @@ fn show_plot(
 ) -> PlotPick {
     let colors = theme::colors(ui);
     let history = selection.history;
-    let selected = selection.instance;
+    let selected = selection.instance();
+    let selected_year = selection.date().year();
     let width = ui.available_width();
     let height = if width >= TALL_PLOT_MIN_WIDTH {
         222.0
@@ -233,12 +244,14 @@ fn show_plot(
 
     let painter = ui.painter();
     axes.draw(painter, units.degree_unit(), colors);
-    painter.vline(
-        axes.year_x(selected.year()),
-        area.y_range(),
-        Stroke::new(1.5, colors.green),
-    );
-    if let Some(year) = hovered_year.filter(|&year| year != selected.year()) {
+    if history.years().contains(&selected_year) {
+        painter.vline(
+            axes.year_x(selected_year),
+            area.y_range(),
+            Stroke::new(1.5, colors.green),
+        );
+    }
+    if let Some(year) = hovered_year.filter(|&year| year != selected_year) {
         painter.vline(
             axes.year_x(year),
             area.y_range(),
@@ -251,7 +264,7 @@ fn show_plot(
             &axes,
             series,
             history.instances(),
-            [Some(selected), preview],
+            [selected, preview],
             units,
             colors.card,
         );
@@ -263,7 +276,7 @@ fn show_plot(
         } else {
             response.on_hover_text(format!(
                 "No {} instance in {year}",
-                selected.date.format("%B %-d")
+                selection.date().format("%B %-d")
             ));
         }
     }

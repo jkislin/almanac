@@ -83,7 +83,7 @@ fn exact_names_outrank_partial_matches() {
 
 #[test]
 fn the_demo_start_page_suggests_five_known_cities_in_order() {
-    let ids: Vec<_> = featured(Demo).map(|place| place.id).collect();
+    let ids: Vec<_> = featured(Demo).into_iter().map(|place| place.id).collect();
     assert_eq!(ids, ["nyc", "sea", "lon", "syd", "tyo"]);
 }
 
@@ -91,7 +91,10 @@ fn the_demo_start_page_suggests_five_known_cities_in_order() {
 fn real_mode_searches_and_suggests_only_the_five_pilot_cities() {
     let pilot = ["New York", "Seattle", "San Diego", "Chicago", "Miami"];
     assert_eq!(
-        featured(Real).map(|place| place.city).collect::<Vec<_>>(),
+        featured(Real)
+            .into_iter()
+            .map(|place| place.city)
+            .collect::<Vec<_>>(),
         pilot
     );
     assert_eq!(search("", Real).len(), pilot.len());

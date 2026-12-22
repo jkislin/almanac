@@ -21,12 +21,28 @@ const HEIGHT_WITH_SEARCH_ROW: f32 = 98.0;
 const SEARCH_HEIGHT: f32 = 36.0;
 const SEARCH_MAX_WIDTH: f32 = 340.0;
 
+#[derive(Clone, Copy)]
+pub(crate) enum RealNotice {
+    Loading,
+    Unavailable,
+}
+
+impl RealNotice {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Loading => "Loading…",
+            Self::Unavailable => "Unavailable",
+        }
+    }
+}
+
 /// Shows the bar. City controls (Home, search and units) only appear with a city open.
 pub(crate) fn show(
     ctx: &Context,
     search: &mut PlaceSearch,
     city_units: Option<Units>,
     data_mode: DataMode,
+    notice: Option<RealNotice>,
     focus_search: bool,
 ) -> Option<Action> {
     let search_below = city_units.is_some() && ctx.screen_rect().width() < WIDE_MIN_WIDTH;
@@ -51,13 +67,14 @@ pub(crate) fn show(
                     ui,
                     city_units,
                     data_mode,
+                    notice,
                     search,
                     search_below,
                     focus_search,
                 );
                 if search_below {
                     ui.add_space(4.0);
-                    search_row(ui, search, data_mode, focus_search).or(action)
+                    search_row(ui, search, data_mode, notice, focus_search).or(action)
                 } else {
                     action
                 }
@@ -70,6 +87,7 @@ fn main_row(
     ui: &mut Ui,
     city_units: Option<Units>,
     data_mode: DataMode,
+    notice: Option<RealNotice>,
     search: &mut PlaceSearch,
     search_below: bool,
     focus_search: bool,
@@ -88,7 +106,7 @@ fn main_row(
             let mode = if search_below {
                 None
             } else {
-                data_mode_toggle(ui, data_mode)
+                data_mode_toggle(ui, data_mode, notice)
             };
             let place = if city_units.is_some() && !search_below {
                 let width = ui.available_width().min(SEARCH_MAX_WIDTH);
@@ -112,13 +130,14 @@ fn search_row(
     ui: &mut Ui,
     search: &mut PlaceSearch,
     data_mode: DataMode,
+    notice: Option<RealNotice>,
     focus_search: bool,
 ) -> Option<Action> {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         layout::right_to_left(ui, |ui| {
             let appearance = theme_toggle(ui).map(Action::SetTheme);
-            let mode = data_mode_toggle(ui, data_mode);
+            let mode = data_mode_toggle(ui, data_mode, notice);
             let width = ui.available_width();
             search
                 .show(ui, vec2(width, SEARCH_HEIGHT), data_mode, focus_search)
@@ -176,13 +195,13 @@ fn theme_toggle(ui: &mut Ui) -> Option<Theme> {
 }
 
 /// A session-wide choice. The reading panels never silently fall back to demo weather.
-fn data_mode_toggle(ui: &mut Ui, current: DataMode) -> Option<Action> {
+fn data_mode_toggle(ui: &mut Ui, current: DataMode, notice: Option<RealNotice>) -> Option<Action> {
     let demo = current == DataMode::Demo;
     let demo_button =
         theme::chip(ui, "Demo data", demo).on_hover_text("Use simulated weather data");
     demo_button
         .widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, demo, "Demo data"));
-    let real_clicked = real_data_button(ui, !demo);
+    let real_clicked = real_data_button(ui, !demo, notice.filter(|_| !demo));
     if demo && real_clicked {
         Some(Action::SetDataMode(DataMode::Real))
     } else if !demo && demo_button.clicked() {
@@ -192,17 +211,18 @@ fn data_mode_toggle(ui: &mut Ui, current: DataMode) -> Option<Action> {
     }
 }
 
-fn real_data_button(ui: &mut Ui, selected: bool) -> bool {
-    const HELP: &str = "NOAA and NWS data aren’t connected yet. Choose Demo data for simulated weather and the full city list.";
-
+fn real_data_button(ui: &mut Ui, selected: bool, notice: Option<RealNotice>) -> bool {
     let colors = theme::colors(ui);
     let title_color = if selected { colors.green } else { colors.ink };
     let painter = ui.painter();
     let title = painter.layout_no_wrap("Real data".to_owned(), theme::strong(12.0), title_color);
-    let status = painter.layout_no_wrap("Unavailable".to_owned(), theme::sans(10.0), colors.hot);
+    let longest = painter.layout_no_wrap("Unavailable".to_owned(), theme::sans(10.0), colors.hot);
+    let status = notice.map(|notice| {
+        painter.layout_no_wrap(notice.label().to_owned(), theme::sans(10.0), colors.hot)
+    });
 
     // Fit the status inside the existing button, so neither the masthead nor its neighbors shift.
-    let width = title.size().x.max(status.size().x) + 2.0 * ui.spacing().button_padding.x;
+    let width = title.size().x.max(longest.size().x) + 2.0 * ui.spacing().button_padding.x;
     let response = ui.add(
         Button::new("")
             .min_size(vec2(width, ui.spacing().interact_size.y))
@@ -210,10 +230,10 @@ fn real_data_button(ui: &mut Ui, selected: bool) -> bool {
             .corner_radius(7),
     );
     response.widget_info(|| {
-        let label = if selected {
-            "Real data unavailable"
-        } else {
-            "Real data"
+        let label = match notice {
+            Some(RealNotice::Loading) => "Real data loading",
+            Some(RealNotice::Unavailable) => "Real data unavailable",
+            None => "Real data",
         };
         WidgetInfo::selected(WidgetType::SelectableLabel, true, selected, label)
     });
@@ -221,16 +241,24 @@ fn real_data_button(ui: &mut Ui, selected: bool) -> bool {
     let painter = ui.painter();
     let center = response.rect.center();
     let title_height = title.size().y;
-    let status_height = if selected { status.size().y } else { 0.0 };
+    let status_height = status.as_ref().map_or(0.0, |status| status.size().y);
     let top = center.y - (title_height + status_height) / 2.0;
     let text_left = |width| center.x - width / 2.0;
     painter.galley(pos2(text_left(title.size().x), top), title, title_color);
-    if selected {
+    if let Some(status) = status {
         painter.galley(
             pos2(text_left(status.size().x), top + title_height),
             status,
             colors.hot,
         );
     }
-    response.on_hover_text(HELP).clicked()
+    response
+        .on_hover_text(match notice {
+            Some(RealNotice::Loading) => "Loading observed weather from NOAA and NWS.",
+            Some(RealNotice::Unavailable) => {
+                "The station data are unavailable. Demo data still work offline."
+            }
+            None => "Use observed weather from NOAA and NWS.",
+        })
+        .clicked()
 }

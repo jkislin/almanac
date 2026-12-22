@@ -4,7 +4,7 @@ mod range_track;
 
 use self::range_track::RangeScale;
 use crate::{
-    archive::{Instance, TemperatureBaseline, Units, Weather, BASELINE_YEARS},
+    archive::{DataMode, Instance, TemperatureBaseline, Units, Weather, BASELINE_YEARS},
     layout,
     selection::ArchiveDay,
     theme::{self, FOREST, ON_FOREST, ON_FOREST_MUTED},
@@ -26,7 +26,13 @@ const COOLER: Color32 = Color32::from_rgb(186, 222, 242);
 const BLURB_BACKGROUND: Color32 = Color32::from_rgb(53, 82, 68);
 const GOLD: Color32 = Color32::from_rgb(246, 199, 127);
 
-pub(super) fn show(ui: &mut Ui, selection: &ArchiveDay<'_>, units: Units) {
+pub(super) fn show(
+    ui: &mut Ui,
+    selection: &ArchiveDay<'_>,
+    instance: Instance,
+    units: Units,
+    mode: DataMode,
+) {
     let compact = ui.available_width() < COMPACT_BELOW_WIDTH;
     let side_padding = if compact { 14 } else { 19 };
     let frame = Frame::new()
@@ -36,27 +42,35 @@ pub(super) fn show(ui: &mut Ui, selection: &ArchiveDay<'_>, units: Units) {
     layout::full_width_frame(ui, frame, |ui| {
         ui.spacing_mut().interact_size.y = 17.0;
         ui.spacing_mut().item_spacing.y = 3.0;
-        header(ui, selection, compact);
+        header(ui, selection, compact, mode);
         ui.add_space(8.0);
-        temperature_rows(ui, selection, units);
+        temperature_rows(ui, selection, instance.weather, units);
     });
 }
 
-fn header(ui: &mut Ui, selection: &ArchiveDay<'_>, compact: bool) {
+fn header(ui: &mut Ui, selection: &ArchiveDay<'_>, compact: bool, mode: DataMode) {
     let (first_year, last_year) = (BASELINE_YEARS.start(), BASELINE_YEARS.end());
     ui.horizontal(|ui| {
+        let title = if selection.history.baseline.is_none() {
+            "Daily temperatures"
+        } else if selection.is_today() {
+            "Today vs average"
+        } else {
+            "This day vs average"
+        };
         ui.label(theme::text(
-            if selection.is_today() {
-                "Today vs average"
-            } else {
-                "This day vs average"
-            },
+            title,
             theme::display(if compact { 25.0 } else { 30.0 }),
             ON_FOREST,
         ));
         let baseline = selection.history.baseline;
         if let Some(baseline) = baseline.filter(|_| ui.available_width() >= BASELINE_NOTE_MIN_WIDTH)
         {
+            let kind = if mode == DataMode::Demo {
+                "simulated"
+            } else {
+                "observed"
+            };
             layout::right_to_left(ui, |ui| {
                 ui.label(theme::text(
                     format!("{first_year}–{last_year} baseline"),
@@ -64,7 +78,7 @@ fn header(ui: &mut Ui, selection: &ArchiveDay<'_>, compact: bool) {
                     ON_FOREST_MUTED,
                 ))
                 .on_hover_text(format!(
-                    "Average of {} simulated instances from {first_year} through {last_year}",
+                    "Average of {} {kind} instances from {first_year} through {last_year}",
                     baseline.instance_count
                 ));
             });
@@ -87,10 +101,9 @@ fn departure_blurb(ui: &mut Ui, difference: f64, units: Units) {
     );
 }
 
-fn temperature_rows(ui: &mut Ui, selection: &ArchiveDay<'_>, units: Units) {
+fn temperature_rows(ui: &mut Ui, selection: &ArchiveDay<'_>, selected: Weather, units: Units) {
     let history = selection.history;
     let records = &history.records;
-    let selected = selection.instance.weather;
     let baseline = history.baseline;
     let inline = ui.available_width() >= INLINE_RANGE_MIN_WIDTH;
     let highs = TemperatureRange {

@@ -2,10 +2,10 @@
 
 use super::{open_date_hint, LEAP_DAY_NOTE};
 use crate::{
-    archive::{max_days_in_month, CalendarDay},
+    archive::{max_days_in_month, CalendarDay, DayHistory},
     icons::Icon,
     layout,
-    selection::ArchiveDay,
+    selection::Selection,
     theme,
 };
 use chrono::{Datelike, NaiveDate};
@@ -49,17 +49,21 @@ pub(super) enum Choice {
     ShowHistory,
 }
 
-pub(super) fn show(ui: &mut Ui, selection: &ArchiveDay<'_>) -> Option<Choice> {
+pub(super) fn show(
+    ui: &mut Ui,
+    selection: &Selection,
+    history: Option<&DayHistory>,
+) -> Option<Choice> {
     let single_row = ui.available_width() >= SINGLE_ROW_MIN_WIDTH;
     let frame = theme::card(ui).inner_margin(Margin::symmetric(13, 7));
     layout::full_width_frame(ui, frame, |ui| {
         let choice = if single_row {
-            ui.horizontal(|ui| controls(ui, selection, single_row))
+            ui.horizontal(|ui| controls(ui, selection, history, single_row))
                 .inner
         } else {
-            controls(ui, selection, single_row)
+            controls(ui, selection, history, single_row)
         };
-        if selection.calendar_day().is_leap_day() {
+        if CalendarDay::from(selection.date()).is_leap_day() {
             ui.label(theme::text(
                 LEAP_DAY_NOTE,
                 theme::sans(11.0),
@@ -71,18 +75,24 @@ pub(super) fn show(ui: &mut Ui, selection: &ArchiveDay<'_>) -> Option<Choice> {
     .inner
 }
 
-fn controls(ui: &mut Ui, selection: &ArchiveDay<'_>, single_row: bool) -> Option<Choice> {
-    let day = calendar_day_row(ui, selection.date(), selection.today);
-    let year = year_row(ui, selection);
+fn controls(
+    ui: &mut Ui,
+    selection: &Selection,
+    history: Option<&DayHistory>,
+    single_row: bool,
+) -> Option<Choice> {
+    let day = calendar_day_row(ui, selection.date(), selection.today());
+    let year = year_row(ui, selection, history);
     if single_row {
         ui.add_space(8.0);
     }
-    let shortcut = shortcuts(ui, selection);
-    let show_history = if single_row {
-        layout::right_to_left(ui, history_link)
-    } else {
-        history_link(ui)
-    };
+    let shortcut = shortcuts(ui, selection, history);
+    let show_history = history.is_some()
+        && if single_row {
+            layout::right_to_left(ui, history_link)
+        } else {
+            history_link(ui)
+        };
     shortcut
         .or(day)
         .or(year)
@@ -132,9 +142,8 @@ fn calendar_day_row(ui: &mut Ui, date: NaiveDate, today: NaiveDate) -> Option<Na
 }
 
 /// The ‹ and › buttons around a drop-down of every year that has an instance.
-fn year_row(ui: &mut Ui, selection: &ArchiveDay<'_>) -> Option<NaiveDate> {
-    let history = selection.history;
-    let year = selection.instance.year();
+fn year_row(ui: &mut Ui, selection: &Selection, history: Option<&DayHistory>) -> Option<NaiveDate> {
+    let year = selection.date().year();
     let colors = theme::colors(ui);
     ui.horizontal(|ui| {
         ui.label(theme::kicker("YEAR", colors.muted));
@@ -142,15 +151,15 @@ fn year_row(ui: &mut Ui, selection: &ArchiveDay<'_>) -> Option<NaiveDate> {
             ui,
             "‹",
             "Previous available year",
-            history.instance_before(year),
+            history.and_then(|history| history.instance_before(year)),
             false,
         );
         let picked = YEAR_MENU.show(
             ui,
             year.to_string(),
             history
-                .instances()
-                .iter()
+                .into_iter()
+                .flat_map(DayHistory::instances)
                 .map(|instance| (instance.year().to_string(), instance.date)),
             selection.date(),
         );
@@ -158,7 +167,7 @@ fn year_row(ui: &mut Ui, selection: &ArchiveDay<'_>) -> Option<NaiveDate> {
             ui,
             "›",
             "Next available year",
-            history.instance_after(year),
+            history.and_then(|history| history.instance_after(year)),
             false,
         );
         earlier.or(picked).or(later)
@@ -184,15 +193,19 @@ fn date_button(
 }
 
 /// "Today", "Last year" and "10 years ago".
-fn shortcuts(ui: &mut Ui, selection: &ArchiveDay<'_>) -> Option<NaiveDate> {
-    let today = selection.today;
+fn shortcuts(
+    ui: &mut Ui,
+    selection: &Selection,
+    history: Option<&DayHistory>,
+) -> Option<NaiveDate> {
+    let today = selection.today();
     ui.horizontal(|ui| {
         let to_today = theme::chip(ui, "Today", selection.is_today())
             .on_hover_text("Return to the current day in this city")
             .clicked()
             .then_some(today);
-        let last_year = years_back_shortcut(ui, selection, "Last year", 1);
-        let decade_ago = years_back_shortcut(ui, selection, "10 years ago", 10);
+        let last_year = years_back_shortcut(ui, selection, history, "Last year", 1);
+        let decade_ago = years_back_shortcut(ui, selection, history, "10 years ago", 10);
         to_today.or(last_year).or(decade_ago)
     })
     .inner
@@ -201,20 +214,20 @@ fn shortcuts(ui: &mut Ui, selection: &ArchiveDay<'_>) -> Option<NaiveDate> {
 /// Opens the same calendar day `years_back` years before the current local year.
 fn years_back_shortcut(
     ui: &mut Ui,
-    selection: &ArchiveDay<'_>,
+    selection: &Selection,
+    history: Option<&DayHistory>,
     label: &str,
     years_back: i32,
 ) -> Option<NaiveDate> {
-    let target_year = selection.today.year() - years_back;
-    let target = selection
-        .history
-        .in_year(target_year)
+    let target_year = selection.today().year() - years_back;
+    let target = history
+        .and_then(|history| history.in_year(target_year))
         .map(|instance| instance.date);
     let hint = match target {
         Some(date) => open_date_hint(date),
         None => format!(
             "No {} instance in {target_year}",
-            selection.calendar_day().short_label()
+            CalendarDay::from(selection.date()).short_label()
         ),
     };
     date_button(ui, label, &hint, target, target == Some(selection.date()))

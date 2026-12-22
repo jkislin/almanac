@@ -4,4 +4,5 @@ mod appearance;
 mod data_mode;
 mod harness;
 mod navigation;
+mod observed_weather;
 mod weather_views;

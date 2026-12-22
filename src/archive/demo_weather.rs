@@ -36,7 +36,7 @@ pub(super) fn generate(place: &Place, date: NaiveDate) -> Weather {
     Weather {
         high_c,
         low_c,
-        precip_mm,
+        precip_mm: Some(precip_mm),
     }
 }
 

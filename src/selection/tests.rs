@@ -32,7 +32,7 @@ fn today_follows_local_midnight_without_changing_historical_selections() {
     let mut selection = Selection::open(place("London"), now, Demo);
     selection.refresh_today(now + Duration::minutes(2), Demo);
     assert_eq!(selection.date(), date(2027, 1, 1));
-    let instances = selection.archive_day().unwrap().history.instances();
+    let instances = selection.demo_day().unwrap().history.instances();
     assert_eq!(instances[0].date, selection.date());
     assert_eq!(instances.last().unwrap().date, date(FIRST_YEAR, 1, 1));
 }
@@ -48,8 +48,8 @@ fn the_selected_instance_always_matches_the_selected_date() {
         date(1980, 8, 16),
     ] {
         selection.set_date(next, Demo);
-        let day = selection.archive_day().unwrap();
-        assert_eq!(day.instance.date, selection.date());
+        let day = selection.demo_day().unwrap();
+        assert_eq!(day.instance().unwrap().date, selection.date());
         assert_eq!(day.history.in_year(next.year()).unwrap().date, next);
     }
 }

@@ -220,7 +220,8 @@ fn precipitation_is_shown_in_the_year_table_but_not_in_the_day_card() {
     let table = ui
         .background_at(ui.find("Compare years for Aug 16").unwrap())
         .rect;
-    let value = Units::Imperial.format_precipitation(ui.archive_day().instance.weather.precip_mm);
+    let value = Units::Imperial
+        .format_precipitation(ui.archive_day().instance().unwrap().weather.precip_mm);
     for label in ["PRECIPITATION", "PRECIP.", &value] {
         assert!(!ui.text_positions(label).any(|at| day.contains(at)));
     }
@@ -299,8 +300,8 @@ fn the_day_comparison_shows_independent_high_and_low_departures() {
     for (button, units) in [("°F", Units::Imperial), ("°C", Units::Metric)] {
         ui.click(button);
         let day = ui.archive_day();
-        let weather = day.instance.weather;
-        let average = day.history.average().unwrap();
+        let weather = day.instance().unwrap().weather;
+        let average = day.history.baseline.unwrap();
         let blurb = |celsius_difference: f64| {
             let degrees = units.round_temperature_difference(celsius_difference);
             if degrees == 0 {
@@ -311,8 +312,8 @@ fn the_day_comparison_shows_independent_high_and_low_departures() {
             }
         };
         for (name, temperature, baseline) in [
-            ("HIGH", weather.high_c, average.high_c),
-            ("LOW", weather.low_c, average.low_c),
+            ("HIGH", weather.high_c, average.high.average_c),
+            ("LOW", weather.low_c, average.low.average_c),
         ] {
             let heading = ui.find(name).unwrap();
             let badge = ui
@@ -332,7 +333,7 @@ fn temperature_history_plots_the_selected_day_in_both_units_and_opens_a_year() {
     let instances = day.history.instances();
     let count = instances.len();
     let first = *instances.last().unwrap();
-    let current = day.instance;
+    let current = day.instance().unwrap();
 
     ui.click("Temperature history ↓");
     assert!(ui

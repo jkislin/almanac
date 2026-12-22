@@ -9,10 +9,13 @@ use chrono_tz::Tz;
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 mod places;
+mod stations;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use places::PLACES;
+pub(crate) use stations::Station;
+use stations::PILOT_STATIONS;
 
 /// The numbers that shape a city's simulated weather.
 #[derive(Clone, Copy)]
@@ -44,9 +47,19 @@ pub(crate) struct Place {
 }
 
 impl Place {
+    pub(crate) fn local_time(&self, now: DateTime<Utc>) -> DateTime<Tz> {
+        now.with_timezone(&self.time_zone)
+    }
+
     /// The calendar date it is here at the instant `now`.
     pub(crate) fn local_day(&self, now: DateTime<Utc>) -> NaiveDate {
-        now.with_timezone(&self.time_zone).date_naive()
+        self.local_time(now).date_naive()
+    }
+
+    pub(crate) fn station(&self) -> Option<&'static Station> {
+        PILOT_STATIONS
+            .iter()
+            .find(|station| station.city_id == self.id)
     }
 
     /// The region and country, or just the country when there is no region.
@@ -63,12 +76,10 @@ impl Place {
     }
 }
 
-/// Places in the U.S. pilot. Inclusion here doesn't imply that readings are available yet.
-const REAL_CITY_IDS: [&str; 5] = ["nyc", "sea", "san", "ord", "mia"];
 const FEATURED_IDS: [&str; 5] = ["nyc", "sea", "lon", "syd", "tyo"];
 
 pub(crate) fn includes(mode: DataMode, place: &Place) -> bool {
-    mode == DataMode::Demo || REAL_CITY_IDS.contains(&place.id)
+    mode == DataMode::Demo || place.station().is_some()
 }
 
 pub(crate) fn cities(mode: DataMode) -> impl Iterator<Item = &'static Place> {
@@ -76,13 +87,15 @@ pub(crate) fn cities(mode: DataMode) -> impl Iterator<Item = &'static Place> {
 }
 
 /// Home suggests the entire real-data pilot, or a few cities from the demo catalog.
-pub(crate) fn featured(mode: DataMode) -> impl Iterator<Item = &'static Place> {
-    let ids: &[&str] = match mode {
-        DataMode::Real => &REAL_CITY_IDS,
-        DataMode::Demo => &FEATURED_IDS,
-    };
-    ids.iter()
-        .filter_map(|id| PLACES.iter().find(|place| place.id == *id))
+pub(crate) fn featured(mode: DataMode) -> Vec<&'static Place> {
+    let place_by_id = |id| PLACES.iter().find(|place| place.id == id);
+    match mode {
+        DataMode::Real => PILOT_STATIONS
+            .iter()
+            .filter_map(|station| place_by_id(station.city_id))
+            .collect(),
+        DataMode::Demo => FEATURED_IDS.into_iter().filter_map(place_by_id).collect(),
+    }
 }
 
 /// Makes search ignore case, accents, and punctuation: "Montréal, QC" becomes

@@ -49,7 +49,7 @@ fn records_and_average_match_the_displayed_series() {
         .collect();
     let average_high = baseline.iter().map(|e| e.weather.high_c).sum::<f64>() / 30.0;
     assert_eq!(history.baseline.unwrap().instance_count, 30);
-    assert_eq!(history.average().unwrap().high_c, average_high);
+    assert_eq!(history.baseline.unwrap().high.average_c, average_high);
     assert_eq!(history.years(), 1980..=2026);
     assert_eq!(
         history.in_year(2026).unwrap().weather,
@@ -68,7 +68,7 @@ fn records_and_average_match_the_displayed_series() {
             (records.lowest_low.weather.low_c..=records.highest_low.weather.low_c)
                 .contains(&weather.low_c)
         );
-        assert!(weather.precip_mm >= 0.0);
+        assert!(weather.precip_mm.unwrap() >= 0.0);
     }
 }
 
@@ -79,7 +79,7 @@ fn temperature_deviations_use_the_same_baseline_instances_as_the_averages() {
         weather: Weather {
             high_c,
             low_c,
-            precip_mm: 0.0,
+            precip_mm: Some(0.0),
         },
     };
     let baseline = Baseline::from_instances(&[
@@ -103,7 +103,7 @@ fn a_single_baseline_instance_has_no_temperature_spread() {
         weather: Weather {
             high_c: 25.0,
             low_c: 15.0,
-            precip_mm: 0.0,
+            precip_mm: Some(0.0),
         },
     };
     let baseline = Baseline::from_instances(&[instance]).unwrap();
@@ -117,7 +117,6 @@ fn there_is_no_average_before_the_baseline_years_exist() {
     let history = DayHistory::new(place("New York"), today.into(), today).unwrap();
     assert_eq!(history.instances().len(), 6);
     assert!(history.baseline.is_none());
-    assert!(history.average().is_none());
 }
 
 #[test]
@@ -141,7 +140,7 @@ fn the_newest_instance_keeps_a_tied_record() {
     let weather = Weather {
         high_c: 20.0,
         low_c: 10.0,
-        precip_mm: 0.0,
+        precip_mm: Some(0.0),
     };
     let newest = Instance {
         date: date(2026, 8, 17),
@@ -167,5 +166,6 @@ fn temperature_differences_do_not_add_the_fahrenheit_offset() {
     assert_eq!(Units::Imperial.format_temperature(0.0), "32°F");
     assert_eq!(Units::Imperial.round_temperature_difference(5.0), 9);
     assert_eq!(Units::Metric.round_temperature_difference(-3.0), -3);
-    assert_eq!(Units::Imperial.format_precipitation(25.4), "1.00 in");
+    assert_eq!(Units::Imperial.format_precipitation(Some(25.4)), "1.00 in");
+    assert_eq!(Units::Imperial.format_precipitation(None), "—");
 }
