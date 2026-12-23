@@ -3,12 +3,14 @@
 use crate::{
     archive::{max_days_in_month, CalendarDay, DataMode, FIRST_YEAR},
     icons::Icon,
-    layout,
     selection::Selection,
     theme,
 };
 use chrono::{Datelike, NaiveDate};
-use eframe::egui::{vec2, Button, ComboBox, Grid, Margin, Ui};
+use eframe::egui::{vec2, Button, ComboBox, Grid, Ui};
+
+#[cfg(test)]
+mod tests;
 
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -33,7 +35,7 @@ const DAY_MENU: GridMenu = GridMenu {
 const YEAR_MENU: GridMenu = GridMenu {
     id: "archive-year",
     button_width: 72.0,
-    popup_height: Some(288.0),
+    popup_height: Some(375.0),
     columns: 5,
     cell_size: [42.0, 25.0],
     row_gap: 3.0,
@@ -42,20 +44,32 @@ const YEAR_MENU: GridMenu = GridMenu {
 pub(super) fn show(ui: &mut Ui, selection: &Selection, mode: DataMode) -> Option<NaiveDate> {
     let date = selection.date();
     let through = selection.last_selectable_date(mode);
-    let frame = theme::card(ui).inner_margin(Margin::symmetric(13, 7));
-    layout::full_width_frame(ui, frame, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            let day = month_and_day(ui, date, through);
-            let year = year_menu(ui, date, through);
-            let today = theme::chip(ui, "Today", selection.is_today())
-                .on_hover_text("Return to the current day in this city")
-                .clicked()
-                .then_some(selection.today());
-            today.or(day).or(year)
-        })
-        .inner
+    ui.label(theme::text(
+        long_date(date),
+        theme::display(24.0),
+        theme::colors(ui).ink,
+    ));
+    ui.horizontal_wrapped(|ui| {
+        let day = month_and_day(ui, date, through);
+        let year = year_menu(ui, date, through);
+        let today = theme::chip(ui, "Today", selection.is_today())
+            .on_hover_text("Return to the current day in this city")
+            .clicked()
+            .then_some(selection.today());
+        today.or(day).or(year)
     })
     .inner
+}
+
+fn long_date(date: NaiveDate) -> String {
+    let day = date.day();
+    let suffix = match day {
+        1 | 21 | 31 => "st",
+        2 | 22 => "nd",
+        3 | 23 => "rd",
+        _ => "th",
+    };
+    format!("{} {day}{suffix}, {}", date.format("%B"), date.year())
 }
 
 /// Keep month and day together even if the year or Today wraps on a very narrow window.
@@ -151,7 +165,17 @@ impl GridMenu {
             .width(self.button_width)
             .selected_text(theme::text(label, theme::strong(13.0), ink));
         if let Some(height) = self.popup_height {
-            combo = combo.height(height);
+            // Scroll the year grid rather than flipping it above the heading when there's
+            // already room for a useful menu below. Leave space for the popup's frame.
+            let below = ui.ctx().screen_rect().bottom()
+                - ui.next_widget_position().y
+                - ui.spacing().interact_size.y
+                - 18.0;
+            combo = combo.height(if below >= 120.0 {
+                height.min(below)
+            } else {
+                height
+            });
         }
         let response = combo.show_ui(ui, |ui| {
             ui.spacing_mut().interact_size.y = self.cell_size[1];

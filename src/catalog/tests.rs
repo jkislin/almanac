@@ -108,8 +108,15 @@ fn the_demo_start_page_suggests_five_known_cities_in_order() {
 }
 
 #[test]
-fn real_mode_searches_and_suggests_only_the_five_pilot_cities() {
-    let pilot = ["New York", "Seattle", "San Diego", "Chicago", "Miami"];
+fn real_mode_searches_and_suggests_only_the_six_pilot_cities() {
+    let pilot = [
+        "New York",
+        "Seattle",
+        "San Diego",
+        "Chicago",
+        "Miami",
+        "Saranac Lake",
+    ];
     assert_eq!(
         featured(Real)
             .into_iter()
@@ -122,7 +129,6 @@ fn real_mode_searches_and_suggests_only_the_five_pilot_cities() {
         assert_eq!(search(city, Real)[0].city, city);
         assert_eq!(search_demo(city)[0].city, city);
     }
-    assert!(search("Saranac Lake", Real).is_empty());
     assert!(search("Tokyo", Real).is_empty());
     assert!(search("Boston", Real).is_empty());
 }

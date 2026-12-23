@@ -28,9 +28,8 @@ fn gui_searches_from_the_masthead_and_jumps_to_the_same_day() {
     assert_eq!(ui.selected().date(), date(2025, 8, 16));
     ui.click("Today");
     assert!(ui.selected().is_today());
-    ui.click("2026");
-    ui.click("1980");
-    assert_eq!(ui.selected().date(), date(1980, 8, 16));
+    ui.choose_year(1965);
+    assert_eq!(ui.selected().date(), date(1965, 8, 16));
 
     ui.search_for("Portland");
     assert!(ui.find("Portland, Maine, United States").is_some());
@@ -41,11 +40,13 @@ fn gui_searches_from_the_masthead_and_jumps_to_the_same_day() {
 }
 
 #[test]
-fn the_compact_date_bar_keeps_only_the_date_and_today() {
-    for (width, height) in [(1280.0, 810.0), (440.0, 560.0)] {
+fn the_date_controls_stay_grouped_with_the_long_date() {
+    for (width, height) in [(1280.0, 810.0), (750.0, 800.0), (440.0, 560.0)] {
         let mut ui = UiTest::new(width, height);
         ui.click("Seattle");
         let today = ui.find("Today").unwrap();
+        let heading = ui.find("August 16th, 2026").unwrap();
+        assert!((0.0..45.0).contains(&(today.y - heading.y)));
         for label in ["Aug", "16", "2026"] {
             assert!((ui.find(label).unwrap().y - today.y).abs() < 2.0);
         }
@@ -70,19 +71,30 @@ fn the_compact_date_bar_keeps_only_the_date_and_today() {
 }
 
 #[test]
-fn the_page_header_shows_the_city_beside_its_region_and_only_the_date() {
+fn the_year_menu_can_scroll_back_to_1965_in_a_small_window() {
+    let mut ui = UiTest::new(440.0, 560.0);
+    ui.click("Seattle");
+    ui.click("2026");
+    let within_menu = ui.find("2025").expect("opened year menu");
+    ui.scroll_at(within_menu, -400.0);
+    ui.click("1965");
+    assert_eq!(ui.selected().date(), date(1965, 8, 16));
+}
+
+#[test]
+fn the_page_header_shows_the_city_beside_its_region_and_an_ordinal_date() {
     let mut ui = UiTest::demo(1280.0, 810.0);
     ui.click("Seattle");
     let city = ui.find("Seattle").unwrap();
     let region = ui.find("WASHINGTON, UNITED STATES").unwrap();
-    let date = ui.find("August 16, 2026").unwrap();
+    let date = ui.find("August 16th, 2026").unwrap();
     assert!(city.x < region.x && region.x < date.x);
     assert!((region.y - city.y).abs() < 10.0);
     assert!(ui.find("Today at this location").is_none());
 
     ui.choose_year(2016);
     let date = ui.selected().date();
-    assert!(ui.find(&date.format("%B %-d, %Y").to_string()).is_some());
+    assert!(ui.find("August 16th, 2016").is_some());
     assert!(ui
         .find(&format!("{} instance", date.format("%A")))
         .is_none());
@@ -96,7 +108,7 @@ fn a_long_region_wraps_below_its_city_in_a_narrow_window() {
 
     let city = ui.find("Washington").unwrap();
     let region = ui.find("DISTRICT OF COLUMBIA, UNITED STATES").unwrap();
-    let date = ui.find("August 16, 2026").unwrap();
+    let date = ui.find("August 16th, 2026").unwrap();
     assert!((0.0..45.0).contains(&(region.y - city.y)));
     assert!(region.y < date.y);
 }
@@ -121,23 +133,13 @@ fn the_date_selector_preserves_february_29_and_skips_non_leap_years() {
     assert!(ui
         .find(&format!("February 29 · {count} archive instances"))
         .is_some());
-    let first_label = ui.find("1980").unwrap();
+    let first_label = ui.find("1968").unwrap();
     let last_label = ui.find("2024").unwrap();
     let year_2017_x = lerp(
         first_label.x..=last_label.x,
-        (2017.0 - 1980.0) / (2024.0 - 1980.0),
+        (2017.0 - 1968.0) / (2024.0 - 1968.0),
     );
     ui.click_at(pos2(year_2017_x, first_label.y - 100.0));
-    assert_eq!(ui.selected().date(), date(2016, 2, 29));
-
-    // The table keeps the non-leap year as a row, but has no instance to open.
-    let heading = ui.find("Compare years for Feb 29").unwrap();
-    let table = ui.background_at(heading).rect;
-    let non_leap_year = ui
-        .text_positions("2017")
-        .find(|&at| table.contains(at))
-        .unwrap();
-    ui.click_at(non_leap_year);
     assert_eq!(ui.selected().date(), date(2016, 2, 29));
 }
 

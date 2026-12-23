@@ -15,8 +15,8 @@ mod stations;
 mod tests;
 
 pub(crate) use places::PLACES;
-pub(crate) use stations::Station;
 use stations::PILOT_STATIONS;
+pub(crate) use stations::{Station, ThreadExSeries};
 
 /// The numbers that shape a city's simulated weather.
 #[derive(Clone, Copy)]

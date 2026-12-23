@@ -1,5 +1,5 @@
 use super::*;
-use crate::archive::Weather;
+use crate::archive::{DayHistory, Instance, Weather};
 use chrono::NaiveDate;
 
 fn instance(year: i32, high_c: f64, low_c: f64) -> Instance {
@@ -14,37 +14,46 @@ fn instance(year: i32, high_c: f64, low_c: f64) -> Instance {
 }
 
 #[test]
-fn a_centered_window_uses_calendar_years_and_does_not_invent_missing_points() {
-    let readings = [
-        instance(2026, 30.0, 19.0),
-        instance(2025, 25.0, 12.0),
-        instance(2024, 20.0, 8.0),
-        instance(2022, 10.0, 3.0),
-        instance(2021, 5.0, -2.0),
-    ];
-    let [highs, lows] = centered_five_year_averages(&readings);
-    assert_eq!(
-        highs,
-        [
-            (2022, 35.0 / 3.0),
-            (2024, 21.25),
-            (2025, 25.0),
-            (2026, 25.0)
-        ]
-    );
-    assert_eq!(
-        lows,
-        [(2022, 3.0), (2024, 10.5), (2025, 13.0), (2026, 13.0)]
-    );
+fn the_two_baselines_use_their_own_inclusive_periods() {
+    let history = DayHistory::from_instances(vec![
+        instance(2021, 50.0, 40.0),
+        instance(2020, 30.0, 20.0),
+        instance(2000, 24.0, 12.0),
+        instance(1990, 8.0, 2.0),
+        instance(1971, 10.0, 4.0),
+        instance(1970, -2.0, -10.0),
+    ])
+    .unwrap();
+    let view = HistoryView::new(Some(&history), BaselinePeriod::Historical, None);
+    let mut overlays = Overlays::default();
+    assert!(ReferenceLines::new(view, overlays)
+        .0
+        .iter()
+        .all(Option::is_none));
+    overlays.set(BaselinePeriod::Modern, true);
+    overlays.set(BaselinePeriod::Historical, true);
+    let [modern, older] = ReferenceLines::new(view, overlays).0.map(Option::unwrap);
+    assert_eq!(modern.instance_count, 2);
+    assert_eq!(modern.high.average_c, 27.0);
+    assert_eq!(modern.low.average_c, 16.0);
+    assert_eq!(older.instance_count, 3);
+    assert_eq!(older.high.average_c, 14.0);
+    assert_eq!(older.low.average_c, 6.0);
 }
 
 #[test]
-fn sparse_readings_do_not_produce_an_average() {
-    let readings = [
-        instance(2026, 25.0, 10.0),
-        instance(2024, 15.0, 5.0),
-        instance(2020, 5.0, -1.0),
-    ];
-    let [highs, lows] = centered_five_year_averages(&readings);
-    assert!(highs.is_empty() && lows.is_empty());
+fn the_earlier_overlay_can_wait_for_area_history_without_hiding_the_modern_one() {
+    let history = DayHistory::from_instances(vec![instance(1999, 20.0, 10.0)]).unwrap();
+    let view = HistoryView {
+        archive: Some(&history),
+        comparison_period: BaselinePeriod::Historical,
+        historical_ready: false,
+    };
+    let mut overlays = Overlays::default();
+    overlays.set(BaselinePeriod::Modern, true);
+    overlays.set(BaselinePeriod::Historical, true);
+    let [modern, older] = ReferenceLines::new(view, overlays).0;
+    assert!(modern.is_some());
+    assert!(older.is_none());
+    assert!(view.comparison().is_none()); // Never substitute the other period for a missing baseline.
 }

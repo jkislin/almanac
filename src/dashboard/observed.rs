@@ -4,7 +4,9 @@ use crate::{
     archive::Units,
     catalog::{Place, Station},
     layout, theme,
-    weather_data::{self, ArchivedForecast, DailySource, Observation, PointForecast, Status},
+    weather_data::{
+        self, ArchivedForecast, AreaReport, DailySource, Observation, PointForecast, Status,
+    },
 };
 use chrono::{DateTime, Utc};
 use eframe::egui::{ComboBox, Margin, Ui};
@@ -210,6 +212,25 @@ pub(super) fn preliminary_source(ui: &mut Ui, station: &Station) {
         &format!("{} ({})", station.name, station.ghcn_id),
     );
     ui.label("* Preliminary station observation; may be revised.");
+}
+
+pub(super) fn area_source(ui: &mut Ui, report: Option<&AreaReport>) {
+    let sites = report
+        .into_iter()
+        .flat_map(AreaReport::temperature_sites)
+        .collect::<Vec<_>>()
+        .join(" / ");
+    let sites = if sites.is_empty() {
+        "Historical area stations, not the airport"
+    } else {
+        &sites
+    };
+    station_credit(
+        ui,
+        "Saranac Lake Area (ThreadEx)",
+        "https://threadex.rcc-acis.org/",
+        sites,
+    );
 }
 
 fn station_credit(ui: &mut Ui, source: &str, link: &str, site: &str) {

@@ -1,7 +1,8 @@
 //! Daily source priority and display values, independent of the UI.
 
 use super::{
-    archived_forecast, ArchivedForecast, Observation, PointForecast, StationFeeds, Status,
+    acis::AreaArchive, archived_forecast, ArchivedForecast, AreaReport, Observation, PointForecast,
+    StationFeeds, Status,
 };
 use crate::{
     archive::{DailyArchive, Weather},
@@ -31,6 +32,7 @@ pub(crate) enum DailySource {
     Automatic,
     Noaa,
     Acis,
+    ThreadEx,
     Forecast,
     ArchivedForecast,
 }
@@ -41,14 +43,19 @@ impl DailySource {
             Self::Automatic => "Automatic",
             Self::Noaa => "NOAA/NCEI archive",
             Self::Acis => "RCC ACIS (preliminary)",
+            Self::ThreadEx => "Saranac Lake Area (ThreadEx)",
             Self::Forecast => "NWS forecast",
             Self::ArchivedForecast => "Archived forecast* (GFS MOS)",
         }
     }
 }
 
-const BEFORE_ARCHIVED_FORECAST: [DailySource; 3] =
-    [DailySource::Noaa, DailySource::Acis, DailySource::Forecast];
+const BEFORE_ARCHIVED_FORECAST: [DailySource; 4] = [
+    DailySource::Noaa,
+    DailySource::Acis,
+    DailySource::ThreadEx,
+    DailySource::Forecast,
+];
 
 /// A read-only view over one station's feeds, shared by the daily card and its history.
 pub(crate) struct StationWeather<'a> {
@@ -69,16 +76,48 @@ impl<'a> StationWeather<'a> {
             .map_or(self.initial_status(), |feeds| feeds.recent.status())
     }
 
-    pub(crate) fn history_loading(&self) -> bool {
+    fn area(&self) -> Status<'a, AreaArchive> {
+        if self.station.threadex.is_none() {
+            return Status::Unavailable;
+        }
+        self.feeds
+            .map_or(self.initial_status(), |feeds| feeds.area.status())
+    }
+
+    pub(crate) fn station_history_loading(&self) -> bool {
         matches!(self.archive(), Status::Loading) || matches!(self.recent(), Status::Loading)
     }
 
+    pub(crate) fn history_loading(&self) -> bool {
+        self.station_history_loading() || matches!(self.area(), Status::Loading)
+    }
+
+    pub(crate) fn uses_area(&self, date: NaiveDate) -> bool {
+        self.station
+            .threadex
+            .is_some_and(|series| date < series.station_start)
+    }
+
+    pub(crate) fn area_availability(&self) -> Availability {
+        availability(self.area())
+    }
+
+    pub(crate) fn area_refresh_failed(&self) -> bool {
+        self.area().refresh_failed()
+    }
+
     pub(crate) fn has_history(&self) -> bool {
+        self.has_station_history() || self.area().value().is_some()
+    }
+
+    pub(crate) fn has_station_history(&self) -> bool {
         self.archive().value().is_some() || self.recent().value().is_some()
     }
 
     pub(crate) fn history_refresh_failed(&self) -> bool {
-        self.archive().refresh_failed() || self.recent().refresh_failed()
+        self.archive().refresh_failed()
+            || self.recent().refresh_failed()
+            || self.area_refresh_failed()
     }
 
     pub(crate) fn availability(&self, date: NaiveDate) -> Availability {
@@ -89,6 +128,7 @@ impl<'a> StationWeather<'a> {
         };
         availability(self.archive())
             .max(availability(self.recent()))
+            .max(self.area_availability())
             .max(availability(self.forecast(date)))
             .max(availability(self.archived_forecast(date)))
             .max(availability(current))
@@ -147,9 +187,14 @@ impl<'a> StationWeather<'a> {
     }
 
     fn reading(&self, date: NaiveDate, source: DailySource) -> Option<DailyReading<'a>> {
+        let completed = date < self.today;
+        let area = self.uses_area(date);
         let reports = match source {
-            DailySource::Noaa if date < self.today => self.archive(),
-            DailySource::Acis if date < self.today => self.recent(),
+            DailySource::Noaa if completed && !area => self.archive(),
+            DailySource::Acis if completed && !area => self.recent(),
+            DailySource::ThreadEx if completed && area => {
+                return self.area().value()?.get(&date).map(DailyReading::Area);
+            }
             DailySource::Forecast => {
                 return self.forecast(date).value().map(DailyReading::Forecast)
             }
@@ -187,14 +232,24 @@ pub(crate) enum DailyReading<'a> {
         weather: Weather,
         source: DailySource,
     },
+    Area(&'a AreaReport),
     Forecast(&'a PointForecast),
     ArchivedForecast(&'a ArchivedForecast),
 }
 
 impl DailyReading<'_> {
+    pub(crate) fn observation(self) -> Option<Weather> {
+        match self {
+            Self::Observed { weather, .. } => Some(weather),
+            Self::Area(report) => Some(report.weather),
+            Self::Forecast(_) | Self::ArchivedForecast(_) => None,
+        }
+    }
+
     pub(crate) fn temperatures(self) -> Reading {
         match self {
             Self::Observed { weather, source } => Reading::observed(weather, source),
+            Self::Area(report) => Reading::observed(report.weather, DailySource::ThreadEx),
             Self::Forecast(forecast) => Reading {
                 high_c: forecast.day.high_c,
                 low_c: forecast.day.overnight_low_c,
@@ -247,6 +302,7 @@ impl Reading {
             DailySource::Automatic => "Simulated",
             DailySource::Noaa => "NOAA/NCEI observation",
             DailySource::Acis => "Preliminary RCC ACIS observation",
+            DailySource::ThreadEx => "Saranac Lake Area observation (ThreadEx)",
             DailySource::Forecast => "NWS forecast",
             DailySource::ArchivedForecast => "Archived forecast (GFS MOS)",
         }

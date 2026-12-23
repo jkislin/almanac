@@ -7,7 +7,7 @@ mod units;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use calendar::{max_days_in_month, CalendarDay, FIRST_YEAR};
+pub(crate) use calendar::{max_days_in_month, CalendarDay, FIRST_DATE, FIRST_YEAR};
 pub(crate) use units::Units;
 
 use crate::catalog::Place;
@@ -22,8 +22,27 @@ pub(crate) enum DataMode {
     Demo,
 }
 
-/// The years averaged to say what a day is usually like.
-pub(crate) const BASELINE_YEARS: RangeInclusive<i32> = 1991..=2020;
+const BASELINE_YEARS: RangeInclusive<i32> = 1991..=2020;
+const HISTORICAL_BASELINE_YEARS: RangeInclusive<i32> = 1971..=2000;
+
+/// A reference period for same-calendar-day averages.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum BaselinePeriod {
+    #[default]
+    Modern,
+    Historical,
+}
+
+impl BaselinePeriod {
+    pub(crate) const ALL: [Self; 2] = [Self::Modern, Self::Historical];
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Modern => "1991–2020",
+            Self::Historical => "1971–2000",
+        }
+    }
+}
 
 /// One day's weather, in metric units.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -95,7 +114,7 @@ pub(crate) struct TemperatureBaseline {
     pub(crate) std_dev_c: f64,
 }
 
-/// Statistics over the available instances in [`BASELINE_YEARS`].
+/// Statistics over the available instances in one baseline period.
 #[derive(Clone, Copy)]
 pub(crate) struct Baseline {
     pub(crate) high: TemperatureBaseline,
@@ -104,10 +123,10 @@ pub(crate) struct Baseline {
 }
 
 impl Baseline {
-    fn from_instances(instances: &[Instance]) -> Option<Self> {
+    fn from_instances(instances: &[Instance], years: RangeInclusive<i32>) -> Option<Self> {
         let samples = instances
             .iter()
-            .filter(|instance| BASELINE_YEARS.contains(&instance.year()));
+            .filter(|instance| years.contains(&instance.year()));
         let (mut high_total, mut low_total) = (0.0, 0.0);
         let mut instance_count = 0;
         for instance in samples.clone() {
@@ -148,6 +167,7 @@ pub(crate) struct DayHistory {
     pub(crate) records: Records,
     /// Absent if no instance falls in the baseline years.
     pub(crate) baseline: Option<Baseline>,
+    pub(crate) historical_baseline: Option<Baseline>,
 }
 
 impl DayHistory {
@@ -167,17 +187,26 @@ impl DayHistory {
     pub(crate) fn from_instances(instances: Vec<Instance>) -> Option<Self> {
         let (&newest, older) = instances.split_first()?;
         let records = Records::from_instances(newest, older);
-        let baseline = Baseline::from_instances(&instances);
+        let baseline = Baseline::from_instances(&instances, BASELINE_YEARS);
+        let historical_baseline = Baseline::from_instances(&instances, HISTORICAL_BASELINE_YEARS);
         Some(Self {
             instances,
             records,
             baseline,
+            historical_baseline,
         })
     }
 
     /// The available instances, newest first.
     pub(crate) fn instances(&self) -> &[Instance] {
         &self.instances
+    }
+
+    pub(crate) fn baseline_for(&self, period: BaselinePeriod) -> Option<Baseline> {
+        match period {
+            BaselinePeriod::Modern => self.baseline,
+            BaselinePeriod::Historical => self.historical_baseline,
+        }
     }
 
     pub(crate) fn in_year(&self, year: i32) -> Option<Instance> {

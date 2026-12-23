@@ -4,14 +4,13 @@
 use crate::{
     app::Action,
     archive::{DataMode, Units},
-    icons::{self, Icon},
+    icons::Icon,
     layout::{self, PAGE_SIDE_MARGIN},
     search::PlaceSearch,
     theme, APP_NAME,
 };
 use eframe::egui::{
-    pos2, vec2, Button, Context, Frame, Margin, Sense, Theme, TopBottomPanel, Ui, WidgetInfo,
-    WidgetType,
+    pos2, vec2, Button, Context, Frame, Margin, Theme, TopBottomPanel, Ui, WidgetInfo, WidgetType,
 };
 
 /// Below this window width the search field moves to its own row under the brand.
@@ -93,8 +92,13 @@ fn main_row(
     focus_search: bool,
 ) -> Option<Action> {
     ui.horizontal(|ui| {
+        ui.set_min_height(34.0);
         ui.spacing_mut().item_spacing.x = 10.0;
-        brand(ui);
+        ui.label(theme::text(
+            APP_NAME,
+            theme::display(23.0),
+            theme::colors(ui).ink,
+        ));
         let home = city_units.is_some()
             && theme::chip(ui, "Home", false)
                 .on_hover_text("Return to the start page")
@@ -147,16 +151,6 @@ fn search_row(
         })
     })
     .inner
-}
-
-fn brand(ui: &mut Ui) {
-    let (mark, _) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::hover());
-    icons::brand_mark(ui.painter(), mark);
-    ui.label(theme::text(
-        APP_NAME,
-        theme::display(23.0),
-        theme::colors(ui).ink,
-    ));
 }
 
 /// The °C and °F buttons in right-to-left layout order.

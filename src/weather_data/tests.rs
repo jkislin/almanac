@@ -5,6 +5,7 @@ use crate::{
 };
 use chrono::TimeZone;
 
+mod area;
 mod cache;
 
 fn date(year: i32, day: u32) -> NaiveDate {
@@ -54,6 +55,18 @@ fn parses_metric_daily_summaries_without_inventing_missing_measurements() {
 fn rejects_an_http_success_body_that_is_not_the_daily_csv() {
     let html = "<html>Service temporarily unavailable</html>";
     assert!(noaa::parse(html.as_bytes(), seattle(), date(2025, 16)).is_err());
+}
+
+#[test]
+fn the_noaa_archive_starts_in_1965() {
+    let csv = "STATION,DATE,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES,PRCP,PRCP_ATTRIBUTES\n\
+        USW00024233,1964-12-31,10,,5,,,\n\
+        USW00024233,1965-01-01,10,,5,,,\n";
+    let days = noaa::parse(csv.as_bytes(), seattle(), date(2025, 16)).unwrap();
+    assert_eq!(
+        days.keys().copied().collect::<Vec<_>>(),
+        [crate::archive::FIRST_DATE]
+    );
 }
 
 #[test]

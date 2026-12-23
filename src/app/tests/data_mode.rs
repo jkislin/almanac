@@ -18,7 +18,7 @@ fn real_mode_starts_with_a_notice_and_leaves_locations_browsable() {
 
     ui.click("Seattle");
     assert!(ui.find(UNAVAILABLE).is_some());
-    assert!(ui.find("August 16, 2026").is_some());
+    assert!(ui.find("August 16th, 2026").is_some());
     assert!(ui.find("47.61° N  ·  122.33° W").is_some());
     assert!(ui.selected().demo_history().is_none());
     assert!(ui.find("Today vs average").is_some());
@@ -29,25 +29,26 @@ fn real_mode_starts_with_a_notice_and_leaves_locations_browsable() {
     ui.search_for("San Diego");
     ui.key(Key::Enter, Modifiers::NONE);
     assert_eq!(ui.selected().place().id, "san");
-    assert!(ui.find("August 16, 2026").is_some());
+    assert!(ui.find("August 16th, 2026").is_some());
     assert!(ui.selected().demo_history().is_none());
 }
 
 #[test]
-fn saranac_lake_is_only_available_in_demo_mode() {
+fn switching_saranac_lake_to_real_keeps_the_city_and_selected_day() {
     let mut ui = UiTest::demo(1280.0, 810.0);
     ui.search_for("Saranac Lake");
     ui.key(Key::Enter, Modifiers::NONE);
     assert_eq!(ui.selected().place().id, "slk");
-    assert!(ui.find("Today vs average").is_some());
+    ui.choose_year(1965);
+    let date = ui.selected().date();
 
     ui.click("Real data");
-    assert!(ui.app.selection.is_none());
-    assert!(ui.find("Saranac Lake").is_none());
-    ui.search_for("Saranac Lake");
-    assert!(ui.find("No city matches that search.").is_some());
-    ui.key(Key::Enter, Modifiers::NONE);
-    assert!(ui.app.selection.is_none());
+    assert_eq!(ui.selected().place().id, "slk");
+    assert_eq!(ui.selected().date(), date);
+    assert!(ui.selected().demo_history().is_none());
+    assert!(ui
+        .find("Saranac Lake Area reports are unavailable.")
+        .is_some());
 }
 
 #[test]
@@ -59,8 +60,8 @@ fn only_the_pilot_cities_appear_in_real_mode_and_other_cities_remain_in_demo() {
             .filter(|pin| pin.fill == Palette::LIGHT.green)
             .count()
     };
-    assert_eq!(map_pins(&ui), 5);
-    assert!(ui.find("5 CITIES").is_some());
+    assert_eq!(map_pins(&ui), 6);
+    assert!(ui.find("6 CITIES").is_some());
     assert!(ui.find("San Diego").is_some());
     assert!(ui.find("Tokyo").is_none());
 
@@ -71,7 +72,7 @@ fn only_the_pilot_cities_appear_in_real_mode_and_other_cities_remain_in_demo() {
     ui.key(Key::Escape, Modifiers::NONE);
 
     ui.click("Demo data");
-    assert!(map_pins(&ui) > 5);
+    assert!(map_pins(&ui) > 6);
     ui.key(Key::K, Modifiers::COMMAND);
     assert!(ui.find("Tokyo, Japan").is_some());
     ui.key(Key::Enter, Modifiers::NONE);
@@ -79,7 +80,7 @@ fn only_the_pilot_cities_appear_in_real_mode_and_other_cities_remain_in_demo() {
     ui.click("Real data");
     // A city outside the pilot returns to the available choices on Home.
     assert!(ui.app.selection.is_none());
-    assert_eq!(map_pins(&ui), 5);
+    assert_eq!(map_pins(&ui), 6);
     assert!(ui.find(UNAVAILABLE).is_none());
 }
 
@@ -100,10 +101,10 @@ fn the_notice_fits_inside_the_switch_without_moving_the_page() {
         assert!(ui.find(UNAVAILABLE).is_none());
 
         ui.click("Seattle");
-        let city_date = ui.find("August 16, 2026").unwrap();
+        let city_date = ui.find("August 16th, 2026").unwrap();
         let real_button = ui.background_at(ui.find("Real data").unwrap()).rect;
         ui.click("Real data");
-        assert_eq!(ui.find("August 16, 2026").unwrap(), city_date);
+        assert_eq!(ui.find("August 16th, 2026").unwrap(), city_date);
         assert_eq!(
             ui.background_at(ui.find("Real data").unwrap()).rect,
             real_button

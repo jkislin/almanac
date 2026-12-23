@@ -1,7 +1,7 @@
 //! Application state and frame loop. Screens describe what the user clicked with an [`Action`].
 
 use crate::{
-    archive::{DataMode, Units},
+    archive::{BaselinePeriod, DataMode, Units},
     catalog::{self, Place},
     dashboard,
     layout::{self, PAGE_SIDE_MARGIN},
@@ -28,7 +28,8 @@ pub(crate) enum Action {
     OpenDate(NaiveDate),
     SetDataMode(DataMode),
     SetDailySource(DailySource),
-    SetHistoryOverlay(dashboard::Overlay, bool),
+    SetComparisonPeriod(BaselinePeriod),
+    SetHistoryOverlay(BaselinePeriod, bool),
     SetUnits(Units),
     SetTheme(Theme),
     ScrollToTop,
@@ -44,6 +45,7 @@ pub struct Alnomac {
     daily_source: DailySource,
     weather: WeatherData,
     units: Units,
+    comparison_period: BaselinePeriod,
     history_overlays: dashboard::Overlays,
     /// Set when the next frame should start with the page scrolled to the top.
     scroll_to_top: bool,
@@ -65,6 +67,7 @@ impl Alnomac {
             daily_source: DailySource::default(),
             weather,
             units: Units::default(),
+            comparison_period: BaselinePeriod::default(),
             history_overlays: dashboard::Overlays::default(),
             scroll_to_top: false,
         }
@@ -126,6 +129,7 @@ impl Alnomac {
         focus_search: bool,
     ) -> Option<Action> {
         let mut scroll = ScrollArea::vertical()
+            .id_salt("page-scroll")
             .auto_shrink([false, false])
             .animated(false);
         if std::mem::take(&mut self.scroll_to_top) {
@@ -142,6 +146,12 @@ impl Alnomac {
         CentralPanel::default()
             .frame(Frame::new().fill(page_color))
             .show(ctx, |ui| {
+                // Keep the page's scroll handle visible in the gutter.
+                if self.selection.is_some() {
+                    let style = &mut ui.style_mut().spacing.scroll;
+                    style.floating_width = 5.0;
+                    style.dormant_handle_opacity = 0.65;
+                }
                 scroll
                     .show(ui, |ui| {
                         Frame::new()
@@ -175,6 +185,7 @@ impl Alnomac {
                     source: self.daily_source,
                     station: station_weather(&self.weather, selection, self.data_mode),
                     now,
+                    comparison_period: self.comparison_period,
                     overlays: self.history_overlays,
                 },
             ),
@@ -207,6 +218,7 @@ impl Alnomac {
                 self.set_data_mode(mode, ctx);
             }
             Action::SetDailySource(source) => self.daily_source = source,
+            Action::SetComparisonPeriod(period) => self.comparison_period = period,
             Action::SetHistoryOverlay(overlay, enabled) => {
                 self.history_overlays.set(overlay, enabled)
             }

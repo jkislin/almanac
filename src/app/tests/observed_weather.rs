@@ -1,7 +1,11 @@
 //! Exercises the real-data dashboard with NOAA/NWS response fixtures, without HTTP.
 
 use super::harness::UiTest;
-use crate::{archive::DataMode, catalog, weather_data::DailySource};
+use crate::{
+    archive::{BaselinePeriod, DataMode},
+    catalog,
+    weather_data::DailySource,
+};
 use chrono::{NaiveDate, TimeDelta, TimeZone, Utc};
 
 const DAILY: &str = "STATION,DATE,PRCP,PRCP_ATTRIBUTES,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES\n\
@@ -26,7 +30,7 @@ fn open_seattle() -> UiTest {
 }
 
 fn open_seattle_at_width(width: f32) -> UiTest {
-    let mut ui = UiTest::new(width, 1200.0);
+    let mut ui = UiTest::new(width, 1600.0);
     let station = catalog::search("Seattle", DataMode::Real)[0]
         .station()
         .unwrap();
@@ -36,6 +40,89 @@ fn open_seattle_at_width(width: f32) -> UiTest {
         .load_fixture(station, DAILY, LATEST, yesterday);
     ui.click("Seattle");
     ui
+}
+
+#[test]
+fn the_comparison_period_updates_the_day_ranges_without_changing_chart_lines() {
+    let mut ui = UiTest::new(1280.0, 1600.0);
+    let station = catalog::search("Seattle", DataMode::Real)[0]
+        .station()
+        .unwrap();
+    ui.app.weather.load_fixture(
+        station,
+        "STATION,DATE,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES,PRCP,PRCP_ATTRIBUTES\n\
+         USW00024233,1975-08-16,10,,0,,,\n\
+         USW00024233,1985-08-16,14,,4,,,\n\
+         USW00024233,2010-08-16,20,,8,,,\n\
+         USW00024233,2015-08-16,24,,14,,,\n\
+         USW00024233,2025-08-16,26,,17,,,\n",
+        LATEST,
+        NaiveDate::from_ymd_opt(2026, 8, 15).unwrap(),
+    );
+    ui.click("Seattle");
+    ui.choose_year(2025);
+    ui.click("°C");
+    ui.click("1991–2020 averages");
+
+    let day_contains = |ui: &UiTest, labels: &[&str]| {
+        let day = ui
+            .background_at(ui.find("This day vs average").unwrap())
+            .rect;
+        for label in labels {
+            assert!(
+                ui.text_positions(label).any(|at| day.contains(at)),
+                "day card: {label}"
+            );
+        }
+    };
+    day_contains(
+        &ui,
+        &[
+            "Avg. 22°C",
+            "Avg. 11°C",
+            "4°C warmer",
+            "6°C warmer",
+            "−1 SD: 20°C",
+        ],
+    );
+    ui.click("1971–2000");
+    day_contains(
+        &ui,
+        &[
+            "Avg. 12°C",
+            "Avg. 2°C",
+            "14°C warmer",
+            "15°C warmer",
+            "−1 SD: 10°C",
+            "26°C (2025)",
+            "10°C (1975)",
+        ],
+    );
+    assert!(ui.find("1991–2020 average").is_some());
+    assert!(ui.find("1971–2000 average").is_none());
+
+    ui.choose_year(2015);
+    assert_eq!(ui.app.comparison_period, BaselinePeriod::Historical);
+    day_contains(&ui, &["12°C warmer"]);
+    ui.click("1991–2020");
+    day_contains(&ui, &["2°C warmer"]);
+}
+
+#[test]
+fn the_plot_hover_shows_reported_precipitation() {
+    let mut ui = open_seattle();
+    let oldest_high = ui
+        .circles(2.0)
+        .into_iter()
+        .filter(|marker| marker.fill == crate::theme::Palette::LIGHT.hot)
+        .min_by(|a, b| a.center.x.total_cmp(&b.center.x))
+        .expect("a high marker for the oldest observation");
+    ui.hover(oldest_high.center + eframe::egui::vec2(1.0, 0.0));
+    // Let the tooltip delay elapse in the headless clock.
+    for _ in 0..45 {
+        ui.frame(vec![], eframe::egui::Modifiers::NONE);
+    }
+    assert!(ui.find("Precipitation: 0.15 in").is_some());
 }
 
 #[test]
@@ -106,7 +193,7 @@ fn shows_the_live_station_temperature_separately_from_cited_daily_history() {
         .is_some());
 
     ui.choose_year(2025);
-    assert!(ui.find("August 16, 2025").is_some());
+    assert!(ui.find("August 16th, 2025").is_some());
     assert!(ui.find("This day vs average").is_some());
     assert!(ui.find("Latest observation").is_none());
     assert!(ui.find("74°F").is_some());
@@ -156,34 +243,30 @@ fn today_upcoming_and_recent_days_show_the_right_kind_of_temperature() {
         .background_at(ui.find("Temperature history").unwrap())
         .rect;
     assert!(history.contains(ui.find("Forecast*").unwrap()));
-    let table = ui
-        .background_at(ui.find("Compare years for Aug 16").unwrap())
-        .rect;
-    assert!(ui.text_positions("2026*").any(|at| table.contains(at)));
-    assert!(ui.text_positions("77°F").any(|at| table.contains(at)));
-    assert!(ui.text_positions("59°F").any(|at| table.contains(at)));
-    assert!(table.contains(ui.find("Forecast").unwrap()));
-    // The forecast is a real point on the plot, not just a note beside the table.
-    let high = ui
-        .output
-        .shapes
-        .iter()
-        .find_map(|clipped| match &clipped.shape {
-            eframe::egui::Shape::Path(path)
-                if path.closed
-                    && path.points.len() == 4
-                    && path.stroke.color
-                        == eframe::egui::epaint::ColorMode::Solid(
-                            crate::theme::Palette::LIGHT.hot,
-                        ) =>
-            {
-                let center = path.visual_bounding_rect().center();
-                (history.contains(center) && !table.contains(center)).then_some(center)
-            }
-            _ => None,
-        })
-        .unwrap();
-    ui.hover(high);
+    let forecast_high = |ui: &UiTest| {
+        let history = ui
+            .background_at(ui.find("Temperature history").unwrap())
+            .rect;
+        ui.output
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                eframe::egui::Shape::Path(path)
+                    if path.closed
+                        && path.points.len() == 4
+                        && path.stroke.color
+                            == eframe::egui::epaint::ColorMode::Solid(
+                                crate::theme::Palette::LIGHT.hot,
+                            ) =>
+                {
+                    let center = path.visual_bounding_rect().center();
+                    history.contains(center).then_some(center)
+                }
+                _ => None,
+            })
+            .expect("a forecast high diamond on the plot")
+    };
+    ui.hover(forecast_high(&ui));
     assert!(ui
         .find("Selected year: 2026*  ·  High 77°F  ·  Overnight low 59°F")
         .is_some());
@@ -193,26 +276,16 @@ fn today_upcoming_and_recent_days_show_the_right_kind_of_temperature() {
         .is_some());
 
     ui.choose_year(2025);
-    let table = ui
-        .background_at(ui.find("Compare years for Aug 16").unwrap())
-        .rect;
-    let current = ui
-        .text_positions("2026*")
-        .find(|at| table.contains(*at))
-        .unwrap();
+    let current = forecast_high(&ui);
+    ui.hover(current);
+    assert!(ui
+        .find("Preview year: 2026*  ·  High 77°F  ·  Overnight low 59°F")
+        .is_some());
     ui.click_at(current);
     assert_eq!(ui.selected().date(), today);
 
-    ui.choose_year(2016);
-    let table = ui
-        .background_at(ui.find("Compare years for Aug 16").unwrap())
-        .rect;
-    ui.scroll_at(table.center(), 800.0);
-    assert!(ui.text_positions("2026*").any(|at| table.contains(at)));
-    ui.click("Today");
-
     ui.choose_day(17);
-    assert!(ui.find("August 17, 2026").is_some());
+    assert!(ui.find("August 17th, 2026").is_some());
     assert!(ui.find("This day vs average").is_some());
     assert!(ui.find("75°F*").is_some());
     assert!(ui.find("OVERNIGHT LOW").is_some());
@@ -220,12 +293,12 @@ fn today_upcoming_and_recent_days_show_the_right_kind_of_temperature() {
     assert!(ui.find("Latest observation").is_none());
 
     ui.choose_day(15);
-    assert!(ui.find("August 15, 2026").is_some());
+    assert!(ui.find("August 15th, 2026").is_some());
     assert!(ui.find("RCC ACIS / NOAA NOWData").is_some());
     assert!(ui.find("80°F*").is_some());
     assert!(ui.find("* NWS forecast").is_none());
     assert!(ui.find("August 15 · 1 archive instances").is_some());
-    assert!(ui.find("2026*").is_some());
+    assert!(ui.find("Preliminary RCC ACIS observation").is_some());
 }
 
 #[test]
@@ -246,11 +319,10 @@ fn a_past_gap_can_show_an_archived_forecast_without_creating_an_archive_instance
     assert!(ui
         .find("* Archived forecast (GFS MOS via Iowa State IEM)")
         .is_some());
-    let table = ui
-        .background_at(ui.find("Compare years for Aug 14").unwrap())
-        .rect;
-    assert!(ui.text_positions("2026*").any(|at| table.contains(at)));
-    assert!(table.contains(ui.find("Archived forecast").unwrap()));
+    assert!(ui
+        .find("Selected year: 2026*  ·  High 70°F  ·  Morning low 54°F")
+        .is_some());
+    assert!(ui.find("Archived forecast (GFS MOS)").is_some());
     assert!(ui
         .find("August 14 · 0 archive instances · 1 forecast")
         .is_some());
@@ -287,4 +359,46 @@ fn automatic_prefers_noaa_but_the_source_picker_can_show_the_acis_report() {
     ui.choose_year(2016);
     assert_eq!(ui.app.daily_source, DailySource::Automatic);
     assert_eq!(ui.selected().today(), today);
+}
+
+#[test]
+fn saranac_lake_labels_area_and_airport_observations_in_the_same_history() {
+    let mut ui = UiTest::new(1280.0, 1600.0);
+    let station = catalog::search("Saranac Lake", DataMode::Real)[0]
+        .station()
+        .unwrap();
+    ui.app.weather.load_fixture(
+        station,
+        "STATION,DATE,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES,PRCP,PRCP_ATTRIBUTES\n\
+         USW00094740,1998-08-16,24,,12,,,\n\
+         USW00094740,2025-08-16,22,,10,,,\n",
+        LATEST,
+        NaiveDate::from_ymd_opt(2026, 8, 15).unwrap(),
+    );
+    ui.app.weather.load_area_fixture(
+        station,
+        r#"{"meta":{"sids":["SLKthr 9"]},"data":[
+        ["1965-08-16",["80"," ","USC00306459"],["60"," ","USC00306459"],["0.03"," ","USC00306459"]],
+        ["1975-08-16",["70"," ","USC00303102"],["52"," ","USC00303102"],["0.00"," ","USC00303102"]],
+        ["1995-08-16",["68"," ","USC00306957"],["50"," ","USC00306957"],["0.00"," ","USC00306957"]]
+    ]}"#,
+    );
+
+    ui.click("Saranac Lake");
+    ui.choose_year(1965);
+    assert!(ui.find("August 16th, 1965").is_some());
+    assert!(ui.find("· Paul Smiths").is_some());
+    assert!(ui
+        .find("Saranac Lake Area observation (ThreadEx)")
+        .is_some());
+    assert!(ui.find("August 16 · 5 archive instances").is_some());
+    ui.click("1971–2000 averages");
+    assert!(ui.find("1971–2000 average").is_some());
+
+    ui.choose_year(2025);
+    assert!(ui
+        .find("· Adirondack Regional Airport (USW00094740)")
+        .is_some());
+    assert!(ui.find("Airport · NOAA/NCEI observation").is_some());
+    assert!(ui.find("· Paul Smiths").is_none());
 }

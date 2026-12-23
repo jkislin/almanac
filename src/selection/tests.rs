@@ -45,7 +45,7 @@ fn the_selected_instance_always_matches_the_selected_date() {
         date(2016, 8, 16),
         date(2016, 2, 29),
         date(2024, 2, 29),
-        date(1980, 8, 16),
+        date(1965, 8, 16),
     ] {
         selection.set_date(next, Demo);
         let history = selection.demo_history().unwrap();
@@ -58,6 +58,6 @@ fn dates_outside_the_archive_are_ignored() {
     let now = Utc.with_ymd_and_hms(2026, 8, 17, 2, 0, 0).unwrap();
     let mut selection = Selection::open(place("Seattle"), now, Demo);
     selection.set_date(date(2026, 8, 17), Demo); // tomorrow, in Seattle
-    selection.set_date(date(1979, 8, 16), Demo); // before the archive begins
+    selection.set_date(date(1964, 12, 31), Demo); // before the archive begins
     assert_eq!(selection.date(), date(2026, 8, 16));
 }

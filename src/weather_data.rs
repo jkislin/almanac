@@ -12,13 +12,14 @@ mod readings;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use acis::AreaReport;
 pub(crate) use archived_forecast::ArchivedForecast;
 pub(crate) use forecast::{forecast_url, PointForecast, FORECAST_DAYS};
 pub(crate) use nws::observation_url;
 pub(crate) use readings::{Availability, DailyReading, DailySource, Reading, StationWeather};
 
 use crate::{
-    archive::{CalendarDay, DailyArchive, FIRST_YEAR},
+    archive::{CalendarDay, DailyArchive},
     catalog::{Place, Station},
 };
 use chrono::{DateTime, Datelike, NaiveDate, TimeDelta, Utc};
@@ -192,6 +193,7 @@ impl<T: Send + 'static> Feed<T> {
 #[derive(Default)]
 struct StationFeeds {
     archive: Feed<DailyArchive>,
+    area: Feed<acis::AreaArchive>,
     recent: Feed<DailyArchive>,
     current: Feed<Observation>,
     forecast: Feed<Forecast>,
@@ -207,7 +209,7 @@ struct ArchivedForecasts {
 
 impl ArchivedForecasts {
     fn store(&mut self, date: NaiveDate, reading: Option<ArchivedForecast>) {
-        const SAVED_DATES: usize = 45; // Roughly one visited date for every year since 1980.
+        const SAVED_DATES: usize = 45;
         self.cache.retain(|(cached, _)| *cached != date);
         if self.cache.len() == SAVED_DATES {
             self.cache.pop_front();
@@ -324,11 +326,21 @@ impl WeatherData {
             return;
         };
         let feeds = self.stations.entry(station.city_id).or_default();
-        if let Some(yesterday) = today.pred_opt().filter(|date| date.year() >= FIRST_YEAR) {
+        if let Some(yesterday) = today
+            .pred_opt()
+            .filter(|&date| date >= station.archive_start())
+        {
             feeds
                 .archive
                 .refresh(now, ARCHIVE_REFRESH, agent, &wake, move |agent| {
                     noaa::fetch(agent, station, yesterday)
+                });
+        }
+        if let Some(series) = station.threadex {
+            feeds
+                .area
+                .refresh(now, ARCHIVE_REFRESH, agent, &wake, move |agent| {
+                    acis::fetch_area(agent, series)
                 });
         }
         feeds
@@ -411,6 +423,12 @@ impl WeatherData {
     }
 
     #[cfg(test)]
+    pub(crate) fn load_area_fixture(&mut self, station: &Station, data: &str) {
+        self.stations.entry(station.city_id).or_default().area.value =
+            Some(acis::parse_area(data.as_bytes(), station.threadex.unwrap()).unwrap());
+    }
+
+    #[cfg(test)]
     pub(crate) fn load_archived_forecast_fixture(
         &mut self,
         place: &Place,
@@ -450,7 +468,7 @@ fn archived_forecast_target(
         feeds: Some(feeds),
         online: true,
     };
-    if weather.history_loading() {
+    if weather.station_history_loading() {
         return None;
     }
     if weather.needs_archived_forecast(date) {

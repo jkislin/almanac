@@ -2,7 +2,7 @@
 
 use super::{bounded_body, FetchResult};
 use crate::{
-    archive::{DailyArchive, Weather, FIRST_YEAR},
+    archive::{DailyArchive, Weather},
     catalog::Station,
 };
 use chrono::NaiveDate;
@@ -16,7 +16,7 @@ pub(super) fn fetch(
     station: &Station,
     through: NaiveDate,
 ) -> FetchResult<DailyArchive> {
-    let start = format!("{FIRST_YEAR}-01-01");
+    let start = station.archive_start().to_string();
     let end = through.to_string();
     let request = agent
         .get(DAILY_SUMMARIES_URL)
@@ -60,7 +60,7 @@ pub(super) fn parse(
     through: NaiveDate,
 ) -> FetchResult<DailyArchive> {
     let mut days = DailyArchive::new();
-    let start = NaiveDate::from_ymd_opt(FIRST_YEAR, 1, 1).expect("valid archive start date");
+    let dates = station.archive_start()..=through;
     let mut csv = csv::ReaderBuilder::new()
         .trim(csv::Trim::All)
         .from_reader(reader);
@@ -83,7 +83,7 @@ pub(super) fn parse(
             return Err("NCEI returned a different station than requested".into());
         }
         let date = NaiveDate::parse_from_str(&row.date, "%Y-%m-%d")?;
-        if !(start..=through).contains(&date) {
+        if !dates.contains(&date) {
             continue;
         }
 

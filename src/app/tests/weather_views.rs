@@ -213,36 +213,13 @@ fn the_archive_ranges_share_a_palette_but_position_the_green_band_at_their_own_n
 }
 
 #[test]
-fn precipitation_is_shown_in_the_year_table_but_not_in_the_day_card() {
-    let mut ui = UiTest::tall_demo(1280.0);
-    ui.click("Seattle");
-    let day = ui.background_at(ui.find("Today vs average").unwrap()).rect;
-    let table = ui
-        .background_at(ui.find("Compare years for Aug 16").unwrap())
-        .rect;
-    let value = Units::Imperial.format_precipitation(ui.demo_instance().weather.precip_mm);
-    for label in ["PRECIPITATION", "PRECIP.", &value] {
-        assert!(!ui.text_positions(label).any(|at| day.contains(at)));
-    }
-    for label in ["PRECIP.", &value] {
-        assert!(ui.text_positions(label).any(|at| table.contains(at)));
-    }
-}
-
-#[test]
-fn the_comparison_is_inside_the_history_card_beside_or_below_the_plot() {
-    for (width, beside_plot, show_notes) in [
-        (1280.0, true, false),
-        (1000.0, true, false),
-        (800.0, false, true),
-        (440.0, false, false),
-    ] {
+fn the_history_plot_uses_the_full_width_without_a_compare_years_table() {
+    for width in [1280.0, 1000.0, 800.0, 440.0] {
         let mut ui = UiTest::tall_demo(width);
         ui.click("Seattle");
         let title = ui.find("Temperature history").unwrap();
-        let heading = ui.find("Compare years for Aug 16").unwrap();
+        assert!(ui.find("Compare years for Aug 16").is_none());
         let history_card = ui.background_at(title).rect;
-        let comparison_card = ui.background_at(heading).rect;
         let marker = ui
             .circles(2.0)
             .into_iter()
@@ -250,67 +227,26 @@ fn the_comparison_is_inside_the_history_card_beside_or_below_the_plot() {
             .unwrap();
         let plot = ui.background_at(marker.center).rect;
 
-        assert_ne!(comparison_card, history_card);
-        assert!(history_card.contains_rect(comparison_card), "at {width}px");
         assert!(history_card.contains_rect(plot), "at {width}px");
-        assert_eq!(ui.find("SAME CALENDAR DAY").is_some(), show_notes);
-        if beside_plot {
-            assert!(comparison_card.left() > plot.right(), "at {width}px");
-            assert!(comparison_card.y_range().intersects(plot.y_range()));
-        } else {
-            assert!(comparison_card.top() > plot.bottom(), "at {width}px");
-        }
+        assert!(plot.width() >= history_card.width() - 100.0, "at {width}px");
     }
 }
 
 #[test]
-fn the_year_comparison_centers_on_the_selected_year_and_scrolls_to_both_ends() {
-    let mut ui = UiTest::demo(1280.0, 1200.0);
-    ui.click("Seattle");
-    ui.choose_year(2016);
-    let target = ui.demo_history().in_year(1980).unwrap().date;
-    let newest = ui.demo_history().in_year(2026).unwrap().date;
-
-    let table = |ui: &UiTest| {
-        ui.background_at(ui.find("Compare years for Aug 16").unwrap())
-            .rect
-    };
-    let row = |ui: &UiTest, year: &str| {
-        let comparison = table(ui);
-        ui.text_positions(year).find(|&at| comparison.contains(at))
-    };
-    let selected = row(&ui, "2016").unwrap_or_else(|| {
-        panic!(
-            "selected date {:?}; table {:?}; visible years {:?}",
-            ui.selected().date(),
-            table(&ui),
-            (1980..=2026)
-                .filter_map(|year| row(&ui, &year.to_string()).map(|at| (year, at)))
-                .collect::<Vec<_>>()
-        )
-    });
-    assert!(row(&ui, "2017").unwrap().y < selected.y);
-    assert!(row(&ui, "2015").unwrap().y > selected.y);
-    assert_eq!(ui.background_at(selected).fill, Palette::LIGHT.mint);
-    assert!(row(&ui, "1980").is_none());
-    assert!(row(&ui, "2026").is_none());
-    assert!(ui.find("Other years").is_none());
-
-    let scroll_inside = |ui: &mut UiTest, delta| {
-        let table = table(ui);
-        ui.scroll_at(pos2(table.right() - 34.0, table.top() + 100.0), delta);
-    };
-    scroll_inside(&mut ui, 3000.0);
-    assert!(row(&ui, "2026").is_some());
-    scroll_inside(&mut ui, -3000.0);
-    let oldest = row(&ui, "1980").expect("oldest archived year is reachable by scrolling");
-    ui.click_at(oldest);
-    assert_eq!(ui.selected().date(), target);
-    assert!(ui.find("Temperature history").is_some());
-
-    scroll_inside(&mut ui, 3000.0);
-    ui.click_at(row(&ui, "2026").unwrap());
-    assert_eq!(ui.selected().date(), newest);
+fn the_page_can_scroll_to_the_end_of_the_history_plot() {
+    const FOOTER: &str = "Hover for both temperatures. Click a year to open its instance.";
+    for width in [1280.0, 440.0] {
+        let height = 560.0;
+        let mut ui = UiTest::demo(width, height);
+        ui.click("Seattle");
+        assert!(ui.find(FOOTER).is_none(), "at {width}px");
+        ui.scroll_at(pos2(width / 2.0, height - 30.0), -2000.0);
+        let footer = ui
+            .find(FOOTER)
+            .unwrap_or_else(|| panic!("chart footer at {width}px"));
+        let card = ui.background_at(footer).rect;
+        assert!(card.bottom() <= height, "at {width}px: {card:?}");
+    }
 }
 
 #[test]
@@ -349,26 +285,27 @@ fn the_day_comparison_shows_independent_high_and_low_departures() {
 }
 
 #[test]
-fn the_history_overlays_can_be_toggled_independently() {
+fn the_two_baselines_can_be_toggled_independently() {
     let mut ui = UiTest::demo(1280.0, 1200.0);
     ui.click("Seattle");
-    assert!(ui.find("Baseline average").is_none());
-    assert!(ui.find("5-year average").is_none());
+    assert!(ui.find("1991–2020 average").is_none());
+    assert!(ui.find("1971–2000 average").is_none());
 
-    ui.click("Baseline averages");
-    assert!(ui.find("Baseline average").is_some());
-    assert!(ui.find("5-year average").is_none());
+    ui.click("1991–2020 averages");
+    assert!(ui.find("1991–2020 average").is_some());
+    assert!(ui.find("1971–2000 average").is_none());
 
-    ui.click("5-year rolling averages");
-    assert!(ui.find("Baseline average").is_some());
-    assert!(ui.find("5-year average").is_some());
+    ui.click("1971–2000 averages");
+    assert!(ui.find("1991–2020 average").is_some());
+    assert!(ui.find("1971–2000 average").is_some());
 
-    ui.click("Baseline averages");
-    assert!(ui.find("Baseline average").is_none());
-    assert!(ui.find("5-year average").is_some());
+    ui.click("1991–2020 averages");
+    assert!(ui.find("1991–2020 average").is_none());
+    assert!(ui.find("1971–2000 average").is_some());
+    assert!(ui.find("1991–2020 baseline").is_some()); // The comparison card did not change reference.
 
-    ui.click("5-year rolling averages");
-    assert!(ui.find("5-year average").is_none());
+    ui.click("1971–2000 averages");
+    assert!(ui.find("1971–2000 average").is_none());
 }
 
 #[test]

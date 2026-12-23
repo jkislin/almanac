@@ -3,7 +3,7 @@
 use crate::{
     archive::{CalendarDay, DataMode, DayHistory, Instance},
     selection::Selection,
-    weather_data::{DailyReading, DailySource, Reading, StationWeather},
+    weather_data::{DailySource, Reading, StationWeather},
 };
 use chrono::{Datelike, NaiveDate};
 use std::ops::RangeInclusive;
@@ -17,6 +17,7 @@ pub(super) struct Entry {
 pub(in crate::dashboard) struct HistoryEntries {
     date: NaiveDate,
     entries: Vec<Entry>,
+    distinguishes_area: bool,
 }
 
 impl HistoryEntries {
@@ -34,7 +35,7 @@ impl HistoryEntries {
             let Some(reading) = station.choose(date, DailySource::Automatic) else {
                 continue;
             };
-            if let DailyReading::Observed { weather, .. } = reading {
+            if let Some(weather) = reading.observation() {
                 observations.push(Instance { date, weather });
             }
             entries.push(Entry {
@@ -43,7 +44,11 @@ impl HistoryEntries {
             });
         }
         (
-            Self { date, entries },
+            Self {
+                date,
+                entries,
+                distinguishes_area: station.station.threadex.is_some(),
+            },
             DayHistory::from_instances(observations),
         )
     }
@@ -57,7 +62,11 @@ impl HistoryEntries {
                 reading: Reading::observed(instance.weather, DailySource::Automatic),
             })
             .collect();
-        Self { date, entries }
+        Self {
+            date,
+            entries,
+            distinguishes_area: false,
+        }
     }
 
     pub(in crate::dashboard) fn date(&self) -> NaiveDate {
@@ -72,7 +81,15 @@ impl HistoryEntries {
         &self.entries
     }
 
-    /// Keep a row for the date we're browsing even if both observations and forecasts are absent.
+    pub(super) fn reading_detail(&self, reading: Reading) -> String {
+        if self.distinguishes_area && reading.source != DailySource::ThreadEx {
+            format!("Airport · {}", reading.day_type())
+        } else {
+            reading.day_type().to_owned()
+        }
+    }
+
+    /// Keep the selected year on the axis even if its reading is missing.
     pub(super) fn years(&self) -> RangeInclusive<i32> {
         let year = self.date.year();
         let first = self

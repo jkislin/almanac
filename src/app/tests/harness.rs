@@ -238,7 +238,12 @@ impl UiTest {
     pub fn choose_year(&mut self, year: i32) {
         let current = self.selected().date().year().to_string();
         self.click(&current);
-        self.click(&year.to_string());
+        // The plot can show the same year behind the open menu.
+        let choice = self
+            .text_positions(&year.to_string())
+            .last()
+            .expect("year in the date menu");
+        self.click_at(choice);
     }
 
     pub fn choose_day(&mut self, day: u32) {
@@ -247,15 +252,19 @@ impl UiTest {
         self.click(&day.to_string());
     }
 
-    /// Move the outer page to the chart without scrolling the year table.
+    /// Move the page to the chart.
     pub fn scroll_to_history(&mut self) {
+        let target = (self.size.y - 390.0).clamp(115.0, 170.0);
         for _ in 0..15 {
-            if let Some(title) = self.find("Temperature history") {
-                if title.y < (self.size.y - 390.0).clamp(115.0, 170.0) {
-                    return;
-                }
+            let title = self.find("Temperature history");
+            let distance = title.map_or(100.0, |title| (title.y - target).min(100.0));
+            if distance <= 1.0 {
+                return;
             }
-            self.scroll_at(pos2(self.size.x - 17.0, self.size.y / 2.0), -100.0);
+            self.scroll_at(pos2(self.size.x - 17.0, self.size.y / 2.0), -distance);
+            if title.is_some() && self.find("Temperature history") == title {
+                return; // The outer page is already at its scroll limit.
+            }
         }
     }
 

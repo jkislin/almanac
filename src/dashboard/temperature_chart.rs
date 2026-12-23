@@ -1,7 +1,6 @@
-//! The temperature history card: the year-by-year plot and the year comparison table.
+//! The temperature history card and its interactive year-by-year plot.
 
 mod axes;
-mod comparison;
 mod entries;
 mod overlays;
 #[cfg(test)]
@@ -10,26 +9,21 @@ mod tests;
 use self::axes::Axes;
 use self::entries::Entry;
 pub(in crate::dashboard) use self::entries::HistoryEntries;
+pub(crate) use self::overlays::Overlays;
 use self::overlays::ReferenceLines;
-pub(crate) use self::overlays::{Overlay, Overlays};
-use super::LEAP_DAY_NOTE;
+use super::{HistoryView, LEAP_DAY_NOTE};
 use crate::{
     app::Action,
-    archive::{CalendarDay, DayHistory, Units},
-    catalog::Station,
+    archive::{CalendarDay, Units},
     layout,
     theme::{self, Palette},
-    weather_data::{DailySource, Reading},
+    weather_data::{Availability, DailySource, Reading, StationWeather},
 };
 use chrono::{Datelike, NaiveDate};
 use eframe::egui::{
     vec2, Color32, CursorIcon, Margin, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui,
 };
 
-/// From this width the plot is taller.
-const TALL_PLOT_MIN_WIDTH: f32 = 620.0;
-/// Keep both the plot and the five-column comparison readable before putting them side by side.
-const SIDE_BY_SIDE_MIN_WIDTH: f32 = 900.0;
 /// From this width the back button fits beside the title.
 const BACK_BUTTON_BESIDE_TITLE_MIN_WIDTH: f32 = 130.0;
 /// Share the selected marker size with the legend so the diagonal outline stays legible.
@@ -116,26 +110,23 @@ impl Series {
     }
 }
 
-pub(super) struct HistoryCredits<'a> {
-    pub(super) station: Option<&'a Station>,
-    pub(super) refresh_failed: bool,
-}
-
 pub(super) fn show(
     ui: &mut Ui,
     display: &HistoryEntries,
-    archive: Option<&DayHistory>,
+    history: HistoryView<'_>,
     units: Units,
     overlays: Overlays,
-    credits: HistoryCredits<'_>,
+    weather: Option<&StationWeather<'_>>,
 ) -> Option<Action> {
     let colors = theme::colors(ui);
     let [high, low] = Series::pair(colors);
-    let lines = ReferenceLines::new(archive, overlays);
+    let lines = ReferenceLines::new(history, overlays);
     let frame = theme::card(ui).inner_margin(Margin::symmetric(16, 12));
     layout::full_width_frame(ui, frame, |ui| {
         let back_to_top = title_row(ui);
-        let archive_count = archive.map_or(0, |history| history.instances().len());
+        let archive_count = history
+            .archive
+            .map_or(0, |archive| archive.instances().len());
         let forecast_count = display
             .entries()
             .iter()
@@ -154,7 +145,8 @@ pub(super) fn show(
             theme::sans(12.0),
             colors.muted,
         ));
-        if let Some(station) = credits.station {
+        if let Some(weather) = weather {
+            let station = weather.station;
             let includes = |source| {
                 display
                     .entries()
@@ -167,20 +159,37 @@ pub(super) fn show(
             if includes(DailySource::Acis) {
                 super::observed::preliminary_source(ui, station);
             }
-        }
-        if credits.refresh_failed {
-            ui.label("Couldn’t refresh the daily archive; showing previously downloaded reports.");
+            if let Some(series) = station.threadex {
+                ui.label(theme::text(
+                    format!(
+                        "Before {}: Saranac Lake Area · From that date: airport",
+                        series.station_start.format("%B %-d, %Y")
+                    ),
+                    theme::sans(11.5),
+                    colors.muted,
+                ));
+                match weather.area_availability() {
+                    Availability::Available if includes(DailySource::ThreadEx) => {
+                        super::observed::area_source(ui, None)
+                    }
+                    Availability::Loading => {
+                        ui.label("Loading the earlier Saranac Lake Area record…");
+                    }
+                    Availability::Unavailable => {
+                        ui.label("The earlier Saranac Lake Area record is unavailable.");
+                    }
+                    Availability::Available => {}
+                }
+            }
+            if weather.history_refresh_failed() {
+                ui.label(
+                    "Couldn’t refresh the daily archive; showing previously downloaded reports.",
+                );
+            }
         }
         let overlay_change = overlays::controls(ui, overlays)
             .map(|(overlay, enabled)| Action::SetHistoryOverlay(overlay, enabled));
-        if lines.no_baseline(overlays) {
-            ui.label("No 1991–2020 observations for this calendar day.");
-        }
-        if lines.no_rolling_average(overlays) {
-            ui.label(
-                "A rolling average needs at least three observed years in a five-year window.",
-            );
-        }
+        lines.notices(ui, overlays);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().interact_size.y = 20.0;
             high.legend(ui);
@@ -193,10 +202,7 @@ pub(super) fn show(
             lines.legend(ui);
         });
 
-        let average_high = archive
-            .and_then(|history| history.baseline)
-            .map(|baseline| baseline.high.average_c);
-        plot_and_comparison(ui, display, units, [&high, &low], &lines, average_high)
+        plot_with_reading(ui, display, units, [&high, &low], &lines)
             .map(Action::OpenDate)
             .or(overlay_change)
             .or(back_to_top.then_some(Action::ScrollToTop))
@@ -236,27 +242,6 @@ fn forecast_diamond(painter: &Painter, at: Pos2, radius: f32, outline: Color32, 
     ));
 }
 
-fn plot_and_comparison(
-    ui: &mut Ui,
-    display: &HistoryEntries,
-    units: Units,
-    series: [&Series; 2],
-    lines: &ReferenceLines,
-    average_high: Option<f64>,
-) -> Option<NaiveDate> {
-    if ui.available_width() >= SIDE_BY_SIDE_MIN_WIDTH {
-        layout::columns(ui, [0.64, 0.36], 16.0, |[plot, table]| {
-            let plot_pick = plot_with_reading(plot, display, units, series, lines);
-            let comparison_pick = comparison::show(table, display, units, average_high);
-            comparison_pick.or(plot_pick)
-        })
-    } else {
-        let plot_pick = plot_with_reading(ui, display, units, series, lines);
-        ui.add_space(12.0);
-        comparison::show(ui, display, units, average_high).or(plot_pick)
-    }
-}
-
 fn plot_with_reading(
     ui: &mut Ui,
     display: &HistoryEntries,
@@ -293,7 +278,7 @@ fn plot_with_reading(
         ));
         if reading.source != DailySource::Automatic {
             ui.label(theme::text(
-                reading.day_type(),
+                display.reading_detail(reading),
                 theme::sans(11.5),
                 colors.muted,
             ));
@@ -351,11 +336,7 @@ fn show_plot(
     let colors = theme::colors(ui);
     let selected_year = display.date().year();
     let width = ui.available_width();
-    let height = if width >= TALL_PLOT_MIN_WIDTH {
-        222.0
-    } else {
-        170.0
-    };
+    let height = (width * 0.32).clamp(170.0, 265.0);
     let (rect, _) = ui.allocate_exact_size(vec2(width, height + 50.0), Sense::hover());
     if !ui.is_rect_visible(rect) {
         return PlotPick::default();
@@ -416,15 +397,16 @@ fn show_plot(
     }
     lines.paint(painter, area, &axes, units, series);
 
-    if let Some(year) = hovered_year {
-        if preview.is_some() {
-            response.on_hover_cursor(CursorIcon::PointingHand);
-        } else {
-            response.on_hover_text(format!(
-                "No {} instance in {year}",
-                display.date().format("%B %-d")
-            ));
+    if let Some(entry) = preview {
+        let response = response.on_hover_cursor(CursorIcon::PointingHand);
+        if let Some(mm) = entry.reading.precip_mm {
+            response.on_hover_text(format!("Precipitation: {}", units.format_precipitation(mm)));
         }
+    } else if let Some(year) = hovered_year {
+        response.on_hover_text(format!(
+            "No {} instance in {year}",
+            display.date().format("%B %-d")
+        ));
     }
     PlotPick { preview, open_date }
 }
@@ -454,13 +436,19 @@ fn draw_series(
             Some((entry, at))
         })
         .collect();
-    let observed: Vec<_> = points
-        .iter()
-        .filter(|(entry, _)| !entry.reading.is_forecast())
-        .map(|(_, at)| *at)
-        .collect();
-    if observed.len() > 1 {
-        series.draw_line(painter, observed);
+    // Do not connect the older area record to the airport as if they were one station.
+    let handoff =
+        points.partition_point(|(entry, _)| entry.reading.source == DailySource::ThreadEx);
+    let (area, station) = points.split_at(handoff);
+    for segment in [area, station] {
+        let observed: Vec<_> = segment
+            .iter()
+            .filter(|(entry, _)| !entry.reading.is_forecast())
+            .map(|(_, at)| *at)
+            .collect();
+        if observed.len() > 1 {
+            series.draw_line(painter, observed);
+        }
     }
     for (entry, at) in points {
         series.marker(painter, at, entry.reading, false, marker_fill);

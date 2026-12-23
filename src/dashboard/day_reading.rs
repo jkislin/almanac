@@ -3,10 +3,11 @@
 mod range_track;
 
 use self::range_track::RangeScale;
+use super::HistoryView;
 use crate::{
     archive::{
-        Baseline, DataMode, DayHistory, Instance, TemperatureBaseline, Units, Weather,
-        BASELINE_YEARS,
+        Baseline, BaselinePeriod, DataMode, DayHistory, Instance, TemperatureBaseline, Units,
+        Weather,
     },
     layout,
     theme::{self, FOREST, ON_FOREST, ON_FOREST_MUTED},
@@ -30,7 +31,7 @@ const BLURB_BACKGROUND: Color32 = Color32::from_rgb(53, 82, 68);
 const GOLD: Color32 = Color32::from_rgb(246, 199, 127);
 
 pub(super) struct View<'a> {
-    pub(super) history: Option<&'a DayHistory>,
+    pub(super) history: HistoryView<'a>,
     pub(super) units: Units,
     pub(super) mode: DataMode,
     pub(super) is_today: bool,
@@ -50,6 +51,7 @@ pub(super) fn show(
         is_today,
         history_loading,
     } = view;
+    let baseline = history.comparison();
     let compact = ui.available_width() < COMPACT_BELOW_WIDTH;
     let side_padding = if compact { 14 } else { 19 };
     let frame = Frame::new()
@@ -61,21 +63,35 @@ pub(super) fn show(
         ui.spacing_mut().item_spacing.y = 3.0;
         header(
             ui,
-            history.and_then(|history| history.baseline),
+            baseline,
+            history.comparison_period,
             compact,
             mode,
             is_today,
         );
         ui.add_space(8.0);
-        temperature_rows(ui, history, &reading, units, history_loading);
+        temperature_rows(
+            ui,
+            history.archive,
+            baseline,
+            &reading,
+            units,
+            history_loading,
+        );
         footer(ui);
     })
     .response;
     response.rect
 }
 
-fn header(ui: &mut Ui, baseline: Option<Baseline>, compact: bool, mode: DataMode, is_today: bool) {
-    let (first_year, last_year) = (BASELINE_YEARS.start(), BASELINE_YEARS.end());
+fn header(
+    ui: &mut Ui,
+    baseline: Option<Baseline>,
+    period: BaselinePeriod,
+    compact: bool,
+    mode: DataMode,
+    is_today: bool,
+) {
     ui.horizontal_wrapped(|ui| {
         let title = if is_today {
             "Today vs average"
@@ -96,13 +112,14 @@ fn header(ui: &mut Ui, baseline: Option<Baseline>, compact: bool, mode: DataMode
             };
             layout::right_to_left(ui, |ui| {
                 ui.label(theme::text(
-                    format!("{first_year}–{last_year} baseline"),
+                    format!("{} baseline", period.label()),
                     theme::sans(11.0),
                     ON_FOREST_MUTED,
                 ))
                 .on_hover_text(format!(
-                    "Average of {} {kind} instances from {first_year} through {last_year}",
-                    baseline.instance_count
+                    "Average of {} {kind} instances in {}",
+                    baseline.instance_count,
+                    period.label()
                 ));
             });
         } else if baseline.is_none() && ui.available_width() >= BASELINE_NOTE_MIN_WIDTH {
@@ -111,6 +128,10 @@ fn header(ui: &mut Ui, baseline: Option<Baseline>, compact: bool, mode: DataMode
                     "Baseline unavailable",
                     theme::sans(11.0),
                     ON_FOREST_MUTED,
+                ))
+                .on_hover_text(format!(
+                    "The {} comparison baseline is unavailable for this calendar day.",
+                    period.label()
                 ));
             });
         }
@@ -158,11 +179,11 @@ fn reading_value(
 fn temperature_rows(
     ui: &mut Ui,
     history: Option<&DayHistory>,
+    baseline: Option<Baseline>,
     reading: &Reading,
     units: Units,
     history_loading: bool,
 ) {
-    let baseline = history.and_then(|history| history.baseline);
     let inline = ui.available_width() >= INLINE_RANGE_MIN_WIDTH;
     let highs = TemperatureRange {
         name: "High",

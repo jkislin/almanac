@@ -1,7 +1,4 @@
-use super::{
-    forecast_legend, Axes, HistoryEntries, Overlay, Overlays, ReferenceLines,
-    FORECAST_DIAMOND_RADIUS,
-};
+use super::{forecast_legend, Axes, HistoryEntries, FORECAST_DIAMOND_RADIUS};
 use crate::{
     archive::DataMode,
     catalog,
@@ -15,8 +12,8 @@ use eframe::egui::{pos2, vec2, CentralPanel, Context, Rect, Shape};
 #[test]
 fn picking_a_year_inverts_the_horizontal_scale() {
     let area = Rect::from_min_max(pos2(40.0, 20.0), pos2(640.0, 220.0));
-    let axes = Axes::new(area, 1980..=2026, -20.0..=35.0);
-    for year in 1980..=2026 {
+    let axes = Axes::new(area, 1965..=2026, -20.0..=35.0);
+    for year in 1965..=2026 {
         assert_eq!(axes.year_at(axes.year_x(year)), year);
     }
     assert!(axes.temperature_y(-20.0) > axes.temperature_y(35.0));
@@ -99,12 +96,6 @@ fn a_forecast_inside_the_baseline_is_an_entry_but_not_an_observation() {
     assert_eq!(baseline.instance_count, 2);
     assert_eq!(baseline.high.average_c, 21.0);
     assert_eq!(baseline.low.average_c, 12.0);
-    let mut overlays = Overlays::default();
-    overlays.set(Overlay::Baseline, true);
-    overlays.set(Overlay::RollingAverage, true);
-    let lines = ReferenceLines::new(Some(history), overlays);
-    assert!(!lines.no_baseline(overlays));
-    assert!(lines.no_rolling_average(overlays));
 }
 
 #[test]

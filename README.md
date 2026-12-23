@@ -41,17 +41,18 @@ cargo run --locked
 
 Alnomac uses [egui/eframe](https://github.com/emilk/egui) and needs a graphical desktop.
 
-It opens on **Home** in **Real data** mode. Open New York, Seattle, San Diego, Chicago, or Miami to load station weather. Switch to **Demo data** in the top bar for the full city list and simulated weather, without going online.
+It opens on **Home** in **Real data** mode. The original five cities—New York, Seattle, San Diego, Chicago, and Miami—are now joined by Saranac Lake. Switch to **Demo data** in the top bar for the full city list and simulated weather, without going online.
 
-![New York’s Real data dashboard in dark mode, with the optional history overlays turned on](docs/dashboard.png)
+![An earlier version of New York’s Real data dashboard in dark mode](docs/dashboard.png)
 
 ## Using Alnomac
 
 1. Search for a city (Ctrl/⌘+K), pick a suggestion, or click a map pin.
-2. The city opens on its local **Today**. The latest station reading is separate from the daily high and low. Change the month, day, or year to open another date; **Today** takes you back.
-3. Scroll to **Temperature history** to compare the same calendar day across years. Each year's entry is an **instance**. Click a year in the chart or table to open it. Turn on the optional **Baseline averages** or **5-year rolling averages** for more context.
+2. The city opens on its local **Today**. The latest station reading is separate from the daily high and low. Use the month, day, and year controls next to the date heading to open another date; **Today** takes you back.
+3. Use **Compare to** in the city header to set the day card's baseline. The default is **1991–2020**; **1971–2000** is also available.
+4. Scroll to **Temperature history** to compare the same calendar day across years. Hover over a year to preview its readings, including precipitation when reported, or click it to open that year's instance. The two optional baseline lines on the plot are independent of **Compare to**.
 
-The archive starts in 1980; Real coverage varies by station and date. **Automatic** prefers NOAA/NCEI reports, then preliminary RCC ACIS observations, then an available forecast. When alternatives exist, **Daily temperatures source** changes only the day card, not the history. Forecasts are labeled and don't count toward records, reference ranges, or averages. The 1991–2020 baseline is calculated by Alnomac, not taken from NOAA climate normals. See [weather data sources and verification](docs/weather-data.md) for details.
+The archive starts in 1965; Real coverage varies by station and date. Saranac Lake uses the labeled **Area** record before June 6, 1998, and **Airport** observations from that date. **Automatic** prefers NOAA/NCEI reports, then preliminary RCC ACIS observations, then an available forecast for station dates. Forecasts never enter records or averages. See [weather data sources and verification](docs/weather-data.md) for details.
 
 ## Development
 

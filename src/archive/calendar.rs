@@ -3,7 +3,11 @@
 use chrono::{Datelike, NaiveDate};
 
 /// The archive begins in this year.
-pub(crate) const FIRST_YEAR: i32 = 1980;
+pub(crate) const FIRST_YEAR: i32 = 1965;
+pub(crate) const FIRST_DATE: NaiveDate = match NaiveDate::from_ymd_opt(FIRST_YEAR, 1, 1) {
+    Some(date) => date,
+    None => panic!("invalid first archive date"),
+};
 
 const REFERENCE_LEAP_YEAR: i32 = 2000;
 
@@ -22,11 +26,6 @@ impl CalendarDay {
 
     pub(crate) fn is_leap_day(self) -> bool {
         self.0.month() == 2 && self.0.day() == 29
-    }
-
-    /// For example "Aug 16".
-    pub(crate) fn short_label(self) -> String {
-        self.0.format("%b %-d").to_string()
     }
 
     /// The day's position (1–366) in a leap year, so February 29 has a place of its own.
