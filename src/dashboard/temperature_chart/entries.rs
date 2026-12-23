@@ -1,11 +1,9 @@
 //! History display data, separate from the observed readings used for archive statistics.
 
-use super::super::{day_reading::Reading, observed::DaySources};
 use crate::{
-    archive::{CalendarDay, DailySource},
-    catalog::Station,
-    selection::{ArchiveDay, Selection},
-    weather_data::{DailyReports, WeatherData, FORECAST_DAYS},
+    archive::{CalendarDay, DataMode, DayHistory, Instance},
+    selection::Selection,
+    weather_data::{DailyReading, DailySource, Reading, StationWeather},
 };
 use chrono::{Datelike, NaiveDate};
 use std::ops::RangeInclusive;
@@ -22,45 +20,43 @@ pub(in crate::dashboard) struct HistoryEntries {
 }
 
 impl HistoryEntries {
-    pub(in crate::dashboard) fn new(
+    pub(in crate::dashboard) fn real(
         selection: &Selection,
-        archive: Option<&ArchiveDay<'_>>,
-        station: Option<&Station>,
-        reports: DailyReports<'_>,
-        data: &WeatherData,
-    ) -> Self {
+        station: &StationWeather<'_>,
+    ) -> (Self, Option<DayHistory>) {
         let date = selection.date();
         let day = CalendarDay::from(date);
-        let today = selection.today();
-        let entries = if let Some(station) = station {
-            // Include the current year's counterpart even when an older year is selected.
-            let through = today.checked_add_signed(FORECAST_DAYS).unwrap_or(today);
-            day.dates_through(through)
-                .filter_map(|date| {
-                    DaySources::new(
-                        date,
-                        today,
-                        reports,
-                        data.point_forecast(station, date).value().copied(),
-                        data.archived_forecast(station, date).value(),
-                    )
-                    .choose(DailySource::Automatic)
-                    .map(|reading| Entry {
-                        date,
-                        reading: reading.temperatures(),
-                    })
-                })
-                .collect()
-        } else {
-            archive
-                .into_iter()
-                .flat_map(|day| day.history.instances())
-                .map(|instance| Entry {
-                    date: instance.date,
-                    reading: Reading::observed(instance.weather, DailySource::Automatic),
-                })
-                .collect()
-        };
+        // Resolve source priority once per year, keeping forecasts out of archive statistics.
+        let through = selection.last_selectable_date(DataMode::Real);
+        let mut entries = Vec::new();
+        let mut observations = Vec::new();
+        for date in day.dates_through(through) {
+            let Some(reading) = station.choose(date, DailySource::Automatic) else {
+                continue;
+            };
+            if let DailyReading::Observed { weather, .. } = reading {
+                observations.push(Instance { date, weather });
+            }
+            entries.push(Entry {
+                date,
+                reading: reading.temperatures(),
+            });
+        }
+        (
+            Self { date, entries },
+            DayHistory::from_instances(observations),
+        )
+    }
+
+    pub(in crate::dashboard) fn demo(date: NaiveDate, history: Option<&DayHistory>) -> Self {
+        let entries = history
+            .into_iter()
+            .flat_map(DayHistory::instances)
+            .map(|instance| Entry {
+                date: instance.date,
+                reading: Reading::observed(instance.weather, DailySource::Automatic),
+            })
+            .collect();
         Self { date, entries }
     }
 
@@ -91,9 +87,11 @@ impl HistoryEntries {
     }
 
     pub(super) fn in_year(&self, year: i32) -> Option<Entry> {
-        self.entries
-            .iter()
-            .find(|entry| entry.date.year() == year)
-            .copied()
+        // Reverse the comparison because entries are stored newest first.
+        let index = self
+            .entries
+            .binary_search_by(|entry| year.cmp(&entry.date.year()))
+            .ok()?;
+        Some(self.entries[index])
     }
 }

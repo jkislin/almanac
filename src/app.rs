@@ -1,7 +1,7 @@
 //! Application state and frame loop. Screens describe what the user clicked with an [`Action`].
 
 use crate::{
-    archive::{DailySource, DataMode, Units},
+    archive::{DataMode, Units},
     catalog::{self, Place},
     dashboard,
     layout::{self, PAGE_SIDE_MARGIN},
@@ -10,7 +10,7 @@ use crate::{
     search::PlaceSearch,
     selection::Selection,
     theme,
-    weather_data::{Status, WeatherData},
+    weather_data::{Availability, DailySource, StationWeather, WeatherData},
     welcome,
 };
 use chrono::{DateTime, NaiveDate, Utc};
@@ -97,7 +97,7 @@ impl Alnomac {
                 self.weather.refresh(
                     selection.place(),
                     selection.date(),
-                    selection.is_today(),
+                    selection.today(),
                     now,
                     move || context.request_repaint(),
                 );
@@ -110,36 +110,11 @@ impl Alnomac {
 
     fn weather_notice(&self) -> Option<masthead::RealNotice> {
         let selection = self.selection.as_ref()?;
-        let station = selection.place().station()?;
-        let current = if selection.is_today() {
-            self.weather.current(station)
-        } else {
-            Status::Unavailable
-        };
-        let archive = self.weather.archive(station);
-        let recent = self.weather.recent(station);
-        let forecast = self.weather.point_forecast(station, selection.date());
-        let archived_forecast = if selection.date() < selection.today() {
-            self.weather.archived_forecast(station, selection.date())
-        } else {
-            Status::Unavailable
-        };
-        if archive.value().is_some()
-            || recent.value().is_some()
-            || current.value().is_some()
-            || forecast.value().is_some()
-            || archived_forecast.value().is_some()
-        {
-            None
-        } else if matches!(archive, Status::Loading)
-            || matches!(recent, Status::Loading)
-            || matches!(current, Status::Loading)
-            || matches!(forecast, Status::Loading)
-            || matches!(archived_forecast, Status::Loading)
-        {
-            Some(masthead::RealNotice::Loading)
-        } else {
-            Some(masthead::RealNotice::Unavailable)
+        let station = station_weather(&self.weather, selection, self.data_mode)?;
+        match station.availability(selection.date()) {
+            Availability::Available => None,
+            Availability::Loading => Some(masthead::RealNotice::Loading),
+            Availability::Unavailable => Some(masthead::RealNotice::Unavailable),
         }
     }
 
@@ -198,7 +173,7 @@ impl Alnomac {
                 dashboard::WeatherView {
                     mode: self.data_mode,
                     source: self.daily_source,
-                    data: &self.weather,
+                    station: station_weather(&self.weather, selection, self.data_mode),
                     now,
                     overlays: self.history_overlays,
                 },
@@ -244,7 +219,6 @@ impl Alnomac {
 
     fn set_data_mode(&mut self, mode: DataMode, ctx: &Context) {
         self.data_mode = mode;
-        self.daily_source = DailySource::Automatic;
         if self
             .selection
             .as_ref()
@@ -256,6 +230,7 @@ impl Alnomac {
             if let Some(selection) = &mut self.selection {
                 selection.update_history(mode);
             }
+            self.daily_source = DailySource::Automatic;
             self.scroll_to_top = true;
         }
     }
@@ -270,6 +245,17 @@ impl Alnomac {
         self.search.clear(ctx);
         self.scroll_to_top = true;
     }
+}
+
+fn station_weather<'a>(
+    weather: &'a WeatherData,
+    selection: &Selection,
+    mode: DataMode,
+) -> Option<StationWeather<'a>> {
+    if mode == DataMode::Demo {
+        return None;
+    }
+    Some(weather.station_weather(selection.place().station()?, selection.today()))
 }
 
 impl eframe::App for Alnomac {

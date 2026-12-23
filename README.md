@@ -39,72 +39,31 @@ With Rust and Cargo installed, run:
 cargo run --locked
 ```
 
-The GUI uses [egui/eframe](https://github.com/emilk/egui) and needs a graphical desktop. For tests, use `cargo test --locked`.
+Alnomac uses [egui/eframe](https://github.com/emilk/egui) and needs a graphical desktop.
 
-Alnomac starts in **Real data** mode with five pilot cities: New York, Seattle, San Diego, Chicago, and Miami. Open a city to load its station data. Choose **Demo data** in the top bar for the full city list and the simulated archive shown below, with no network access needed. The switch is available on Home and every city page.
+It opens on **Home** in **Real data** mode. Open New York, Seattle, San Diego, Chicago, or Miami to load station weather. Switch to **Demo data** in the top bar for the full city list and simulated weather, without going online.
 
-![Alnomac’s New York dashboard in dark mode, with baseline and rolling average overlays enabled, forecast diamonds, and a scrollable year table](docs/dashboard.png)
+![New York’s Real data dashboard in dark mode, with the optional history overlays turned on](docs/dashboard.png)
 
-## Explore the data
+## Using Alnomac
 
-### Data
+1. Search for a city (Ctrl/⌘+K), pick a suggestion, or click a map pin.
+2. The city opens on its local **Today**. The latest station reading is separate from the daily high and low. Change the month, day, or year to open another date; **Today** takes you back.
+3. Scroll to **Temperature history** to compare the same calendar day across years. Each year's entry is an **instance**. Click a year in the chart or table to open it. Turn on the optional **Baseline averages** or **5-year rolling averages** for more context.
 
-Both archives start in 1980. Real coverage depends on the selected station and date.
-- The averages and standard deviations use available daily temperature pairs for the same calendar day in 1991–2020. They are Alnomac's calculations, not NOAA's published climate normals.
-- __Note:__ A single day’s difference from average doesn’t establish a climate trend or identify its cause.
+The archive starts in 1980; Real coverage varies by station and date. **Automatic** prefers NOAA/NCEI reports, then preliminary RCC ACIS observations, then an available forecast. When alternatives exist, **Daily temperatures source** changes only the day card, not the history. Forecasts are labeled and don't count toward records, reference ranges, or averages. The 1991–2020 baseline is calculated by Alnomac, not taken from NOAA climate normals. See [weather data sources and verification](docs/weather-data.md) for details.
 
-#### Real data sources
+## Development
 
-- **Daily history:** [NOAA/NCEI GHCN-Daily](https://doi.org/10.7289/V5D21VHZ) is preferred. For recent gaps, [RCC ACIS, the service behind NOAA NOWData](https://www.weather.gov/climateservices/nowdatafaq), supplies **preliminary station observations**. An asterisk marks these reports in the year table. Missing or flagged precipitation is shown as a dash, not zero.
-- **Forecasts:** The [NWS point forecast](https://www.weather.gov/documentation/services-web-api) provides daytime highs and overnight lows for Today and upcoming dates. A past gap can use an **archived forecast** from NOAA/NWS GFS MOS via [Iowa State's Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/mos/). Forecasts appear with an asterisk in the **vs average** card and year table, and as hollow diamonds on the chart. They never change observed records, averages, or range endpoints.
-- **Latest observation:** On Today, the NWS station API's most recent temperature and timestamp appear below the ranges in the **Today vs average** card. This is a snapshot, not a daily high or low. A report more than two hours old is marked as such.
+```sh
+cargo fmt --all -- --check
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
+```
 
-Choose **Daily temperatures source** when more than one source has values for the same date. **Automatic** and the history always prefer NOAA/NCEI, then preliminary RCC ACIS, then an available forecast. Each display credits its source and station or forecast location. See [how the requests work](docs/weather-data.md) for station IDs, exact endpoints, and live smoke tests.
-
-### Using the application
-1. Search for a city, choose one of the suggested cities, or select a dot on the map. Use ↑/↓ and Enter in search, or use Ctrl/⌘+K to jump to the search box.
-1. The city opens on **today in that city’s time zone**. In Real data mode, the latest station observation is separate from the daily archive. An **instance** is one year’s daily entry for the selected city and calendar day.
-1. Use the month, day, and year selectors to open another date. Changing the year keeps the calendar day where possible. **Today** returns to the city's current day. In Real data mode, the same selectors reach forecast dates up to a week ahead.
-1. Scroll down to **Temperature history** to see daily highs and lows for that same calendar day across the archive.
-    - The comparison table has a scrollbar for the full year range and centers on the selected year where possible. The table sits to the right of the graph, or below it in a narrow window.
-    - Use **Baseline averages** to show the 1991–2020 mean high and low as thin dashed lines. **5-year rolling averages** adds separate centered curves for highs and lows using observed values within two calendar years either side. At least three observations are required; missing years and forecasts don’t contribute. Both overlays are off by default.
-    - Hover over the graph to read both temperatures, or click a year in the graph or table to open its instance. 
-    - Forecasts and preliminary observations are labeled. Years with neither a usable observation nor a forecast show dashes rather than an invented reading.
-
-Use **Home** in the top bar to return to the start page and its world map. To try a new location, simply search for it.
-
-
-## Code layout
-
-This is one Cargo package. 
-- `src/main.rs` opens the window; 
-- `src/lib.rs` exposes `Alnomac` and lists the internal modules.
-- The archive and city catalog don't depend on egui.
-
-| To change… | Start here |
-| --- | --- |
-| Cities, coordinates, aliases, and demo climate inputs | `src/catalog/places.rs`. Entries have named fields; keep their IDs stable because IDs seed the simulated weather. `src/catalog.rs` ranks search matches. |
-| Real data station IDs and HTTP requests | [`src/catalog/stations.rs`](src/catalog/stations.rs) matches the stations. [`src/weather_data/`](src/weather_data/) has one file per feed. [`src/weather_data.rs`](src/weather_data.rs) handles background refresh and the session cache. |
-| Weather, records, or dates | `src/archive.rs` builds a history of same-calendar-day instances, records, and a baseline average. `src/archive/` contains the calendar, unit conversion, and simulated weather generator. |
-| What the app is showing | `src/app.rs` runs each frame and applies page and settings changes. `src/selection.rs` tracks the city and date even when no instance is available. |
-| The start page, top bar, or city search | `src/welcome.rs`, `src/masthead.rs`, and `src/search.rs`. |
-| The order or content of the city page | `src/dashboard.rs` assembles the panels in `src/dashboard/`. The chart's scales and labels are in `src/dashboard/temperature_chart/axes.rs`. |
-| The offline world map | `src/map.rs` builds the map card. `src/map/` handles the basemap, coordinates, and pan, zoom, and pins. |
-| Fonts, colors, buttons, and spacing | `src/theme.rs` and `src/theme/palette.rs` handle both modes. `src/layout.rs` holds shared layout helpers; `src/icons.rs` draws icons. |
-
-Screens read the current selection and return an `Action` when the user asks to change pages, dates, or settings. `Alnomac::apply` handles those actions. Search and map widgets keep their own input state, such as the highlighted result or zoom level.
-
-### Development
-
-- Use an IDE and/or AI agent to add to the codebase. Make sure you look over diffs and use your own commit messages to keep the codebase somewhat human-maintainable.
-- Use the default formatter and naming conventions from the [Rust Style Guide](https://doc.rust-lang.org/style-guide/). 
-    - Run `cargo fmt --all` and `cargo clippy --locked --all-targets -- -D warnings`.
-- Keep tests beside the code they cover, such as `src/archive/tests.rs`. 
-    - `src/app/tests/` drives navigation, weather views, and themes in a virtual window using `harness.rs`. 
-    - Run tests with `cargo test --locked`.
+Start with [`src/app.rs`](src/app.rs) for navigation, [`src/dashboard/`](src/dashboard/) for the city page, [`src/archive.rs`](src/archive.rs) for statistics, and [`src/weather_data/`](src/weather_data/) for Real data. Tests live next to their modules; the [UI tests](src/app/tests/) run without a desktop or live weather requests.
 
 ## Included assets
 
-- `assets/world.txt` contains public-domain [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) 1:110m map geometry; `python3 scripts/make_map.py` regenerates it (this avoids needing to recompile the crate). 
-    - Regeneration needs internet, but running the app does not.
-- The bundled typefaces are static, subsetted instances of [Fraunces](https://github.com/undercasetype/Fraunces) and [Inter](https://github.com/rsms/inter). Their SIL Open Font License texts are in `assets/`.
+- The offline map uses public-domain [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) geometry. `python3 scripts/make_map.py` regenerates the source asset (requires internet).
+- The bundled [Fraunces](https://github.com/undercasetype/Fraunces) and [Inter](https://github.com/rsms/inter) fonts are licensed under the SIL Open Font License; see [`assets/`](assets/).

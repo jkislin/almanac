@@ -1,6 +1,6 @@
 //! A genuine forecast issued before the selected date, from Iowa State's archive of NWS MOS.
 
-use super::FetchResult;
+use super::{bounded_body, FetchResult, SMALL_JSON_LIMIT};
 use crate::catalog::Station;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Timelike, Utc};
 use chrono_tz::Tz;
@@ -12,7 +12,6 @@ pub(crate) fn supports(date: NaiveDate) -> bool {
 }
 
 pub(crate) struct ArchivedForecast {
-    pub(crate) date: NaiveDate,
     pub(crate) run: DateTime<Utc>,
     pub(crate) high_c: Option<f64>,
     pub(crate) morning_low_c: Option<f64>,
@@ -36,12 +35,9 @@ pub(super) fn fetch(
         station.nws_id,
         run.date_naive()
     );
-    let mut response = agent
-        .get(&url)
-        .header("Accept", "application/json")
-        .call()?;
+    let request = agent.get(&url).header("Accept", "application/json");
     parse(
-        response.body_mut().with_config().limit(256 * 1024).reader(),
+        bounded_body(request, SMALL_JSON_LIMIT)?,
         station,
         date,
         zone,
@@ -108,7 +104,6 @@ pub(super) fn parse(
     }
     Ok(
         (high_c.is_some() || morning_low_c.is_some()).then_some(ArchivedForecast {
-            date,
             run,
             high_c,
             morning_low_c,

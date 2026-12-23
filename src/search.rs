@@ -23,6 +23,14 @@ pub(crate) struct PlaceSearch {
     query: String,
     /// The row of the results list that the arrow keys have selected.
     highlighted: usize,
+    matches: SearchResults,
+}
+
+#[derive(Default)]
+struct SearchResults {
+    query: String,
+    mode: Option<DataMode>,
+    places: Vec<&'static Place>,
 }
 
 /// What the text field and its buttons reported this frame.
@@ -122,7 +130,8 @@ impl PlaceSearch {
             return None;
         }
 
-        let matches = catalog::search(&self.query, mode);
+        self.matches.update(&self.query, mode);
+        let matches = &self.matches.places;
         self.highlighted = self
             .highlighted
             .saturating_add_signed(keys.move_highlight)
@@ -133,7 +142,8 @@ impl PlaceSearch {
             }
         }
         let anchor = field.response.with_new_rect(rect);
-        self.show_results(ui, &anchor, &matches, mode, keys.move_highlight != 0)
+        self.matches
+            .show(ui, &anchor, self.highlighted, keys.move_highlight != 0)
     }
 
     /// The magnifier, the text edit and the clear button, drawn inside `rect`.
@@ -186,14 +196,24 @@ impl PlaceSearch {
             response: text,
         }
     }
+}
+
+impl SearchResults {
+    fn update(&mut self, query: &str, mode: DataMode) {
+        if self.query != query || self.mode != Some(mode) {
+            self.query.clear();
+            self.query.push_str(query);
+            self.mode = Some(mode);
+            self.places = catalog::search(query, mode);
+        }
+    }
 
     /// The dropdown under (or, near the bottom of the window, above) the field.
-    fn show_results(
+    fn show(
         &self,
         ui: &mut Ui,
         anchor: &Response,
-        matches: &[&'static Place],
-        mode: DataMode,
+        highlighted: usize,
         scroll_to_highlight: bool,
     ) -> Option<&'static Place> {
         let screen = ui.ctx().screen_rect();
@@ -214,16 +234,17 @@ impl PlaceSearch {
             |ui| {
                 ui.spacing_mut().item_spacing.y = 3.0;
                 let colors = theme::colors(ui);
-                if matches.is_empty() {
+                if self.places.is_empty() {
                     ui.label(theme::text(
                         "No city matches that search.",
                         theme::strong(13.0),
                         colors.ink,
                     ));
                     ui.label(theme::text(
-                        match mode {
-                            DataMode::Real => "Choose Demo data to search the full city list.",
-                            DataMode::Demo => "Try a city, region, or country.",
+                        if self.mode == Some(DataMode::Real) {
+                            "Choose Demo data to search the full city list."
+                        } else {
+                            "Try a city, region, or country."
                         },
                         theme::sans(12.0),
                         colors.muted,
@@ -236,7 +257,7 @@ impl PlaceSearch {
                     "MATCHING LOCATIONS"
                 };
                 ui.label(theme::kicker(heading, colors.muted));
-                self.show_match_list(ui, matches, list_height, scroll_to_highlight)
+                self.show_match_list(ui, list_height, highlighted, scroll_to_highlight)
             },
         )
         .flatten()
@@ -245,8 +266,8 @@ impl PlaceSearch {
     fn show_match_list(
         &self,
         ui: &mut Ui,
-        matches: &[&'static Place],
         max_height: f32,
+        highlighted: usize,
         scroll_to_highlight: bool,
     ) -> Option<&'static Place> {
         ScrollArea::vertical()
@@ -255,18 +276,18 @@ impl PlaceSearch {
             .show(ui, |ui| {
                 let colors = theme::colors(ui);
                 let mut choice = None;
-                for (index, &place) in matches.iter().enumerate() {
+                for (index, &place) in self.places.iter().enumerate() {
                     let label = if place.city == place.country {
                         place.city.to_owned()
                     } else {
                         place.qualified_name()
                     };
                     let button = Button::new(theme::text(label, theme::sans(13.0), colors.ink))
-                        .selected(index == self.highlighted)
+                        .selected(index == highlighted)
                         .corner_radius(6)
                         .truncate();
                     let row = ui.add_sized([ui.available_width(), RESULT_ROW_HEIGHT], button);
-                    if index == self.highlighted && scroll_to_highlight {
+                    if index == highlighted && scroll_to_highlight {
                         row.scroll_to_me(Some(Align::Center));
                     }
                     if row.clicked() {

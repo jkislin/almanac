@@ -101,11 +101,11 @@ fn month_and_day(ui: &mut Ui, date: NaiveDate, through: NaiveDate) -> Option<Nai
 }
 
 fn year_menu(ui: &mut Ui, date: NaiveDate, through: NaiveDate) -> Option<NaiveDate> {
+    let calendar_day = CalendarDay::from(date);
     let choices = (FIRST_YEAR..=through.year()).rev().filter_map(|year| {
-        let day = CalendarDay::from(date).in_year(year);
         // The newest year plus an in-range month/day lets users reach forecasts over New Year's.
         // Non-leap years still aren't choices for February 29.
-        let day = day?.min(through);
+        let day = calendar_day.in_year(year)?.min(through);
         Some((year.to_string(), day))
     });
     YEAR_MENU.show(ui, date.year().to_string(), choices, date, "Choose year")

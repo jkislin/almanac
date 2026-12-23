@@ -5,6 +5,8 @@ use crate::{
 };
 use chrono::TimeZone;
 
+mod cache;
+
 fn date(year: i32, day: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(year, 8, day).unwrap()
 }
@@ -73,33 +75,6 @@ fn only_a_timestamped_nws_temperature_in_celsius_counts_as_an_observation() {
 }
 
 #[test]
-fn a_failed_refresh_keeps_the_last_value_and_waits_before_retrying() {
-    let (sender, receiver) = mpsc::channel();
-    sender.send(None).unwrap();
-    let mut feed = Feed {
-        value: Some(42),
-        pending: Some(receiver),
-        ..Feed::default()
-    };
-    let now = Utc.with_ymd_and_hms(2026, 8, 17, 2, 0, 0).unwrap();
-    feed.refresh(
-        now,
-        OBSERVATION_REFRESH,
-        || {},
-        || unreachable!("should not retry immediately"),
-    );
-    assert!(matches!(
-        feed.status(),
-        Status::Ready {
-            value: 42,
-            refresh_failed: true
-        }
-    ));
-    assert_eq!(feed.next_request, Some(now + RETRY_DELAY));
-    assert!(feed.pending.is_none());
-}
-
-#[test]
 fn recent_station_data_keep_the_exact_site_skip_missing_and_yield_to_noaa() {
     let response = r#"{"meta":{"sids":["USW00024233 6","KSEA 5"]},"data":[
         ["2026-08-13",["80"," "],["60"," "],["0.10"," "]],
@@ -124,20 +99,37 @@ fn recent_station_data_keep_the_exact_site_skip_missing_and_yield_to_noaa() {
         low_c: 10.0,
         precip_mm: None,
     };
-    let noaa = DailyArchive::from([(date(2026, 13), official)]);
-    let reports = DailyReports {
-        noaa: Some(&noaa),
-        acis: Some(&acis),
+    let feeds = StationFeeds {
+        archive: Feed {
+            value: Some(DailyArchive::from([(date(2026, 13), official)])),
+            ..Feed::default()
+        },
+        recent: Feed {
+            value: Some(acis),
+            ..Feed::default()
+        },
+        ..StationFeeds::default()
+    };
+    let station = StationWeather {
+        station: seattle(),
+        today: date(2026, 17),
+        feeds: Some(&feeds),
+        online: false,
+    };
+    let reading = |day| {
+        station
+            .choose(date(2026, day), DailySource::Automatic)
+            .map(DailyReading::temperatures)
     };
     assert_eq!(
-        reports.observed(date(2026, 13)),
-        Some((official, DailySource::Noaa))
+        reading(13).map(|reading| (reading.high_c, reading.source)),
+        Some((Some(official.high_c), DailySource::Noaa))
     );
     assert_eq!(
-        reports.observed(date(2026, 14)).map(|(_, source)| source),
+        reading(14).map(|reading| reading.source),
         Some(DailySource::Acis)
     );
-    assert!(reports.observed(date(2026, 16)).is_none());
+    assert!(reading(16).is_none());
 }
 
 #[test]

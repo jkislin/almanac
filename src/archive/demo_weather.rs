@@ -1,4 +1,4 @@
-//! Simulated weather standing in for a real data source (that comes later).
+//! Simulated weather for the offline Demo archive.
 //!
 //! The values are deterministic for a place and date: a seasonal cycle plus noise, drawn from
 //! each city's climate numbers. They don't model a climate trend and aren't real weather.

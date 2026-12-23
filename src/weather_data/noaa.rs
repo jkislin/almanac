@@ -1,6 +1,6 @@
 //! NOAA NCEI Access Data Service: completed daily station reports in metric units.
 
-use super::FetchResult;
+use super::{bounded_body, FetchResult};
 use crate::{
     archive::{DailyArchive, Weather, FIRST_YEAR},
     catalog::Station,
@@ -18,7 +18,7 @@ pub(super) fn fetch(
 ) -> FetchResult<DailyArchive> {
     let start = format!("{FIRST_YEAR}-01-01");
     let end = through.to_string();
-    let mut response = agent
+    let request = agent
         .get(DAILY_SUMMARIES_URL)
         .header("Accept", "text/csv")
         .query_pairs([
@@ -30,17 +30,8 @@ pub(super) fn fetch(
             ("units", "metric"),
             ("includeAttributes", "true"),
             ("format", "csv"),
-        ])
-        .call()?;
-    parse(
-        response
-            .body_mut()
-            .with_config()
-            .limit(MAX_CSV_BYTES)
-            .reader(),
-        station,
-        through,
-    )
+        ]);
+    parse(bounded_body(request, MAX_CSV_BYTES)?, station, through)
 }
 
 #[derive(Deserialize)]

@@ -6,7 +6,7 @@ The desktop app makes HTTPS requests directly to public NOAA/NWS, RCC ACIS, and 
 
 1. [`src/catalog/stations.rs`](../src/catalog/stations.rs) maps each pilot city's ID to a named station. We use the same physical station for daily history and current observations; its location may be outside the city center.
 2. [`src/app.rs`](../src/app.rs) asks [`src/weather_data.rs`](../src/weather_data.rs) for only the open city's data in Real mode. The blocking [`ureq`](https://docs.rs/ureq/3.2.1/ureq/) calls run on background threads, identify the app with a `User-Agent`, and time out after 20 seconds. There is at most one outstanding request per station and feed. Returning to a station reuses the data already in memory.
-3. Each feed has its own request and parser in [`src/weather_data/`](../src/weather_data/). [`src/archive.rs`](../src/archive.rs) calculates same-calendar-day statistics from observations only. [`src/dashboard/temperature_chart/entries.rs`](../src/dashboard/temperature_chart/entries.rs) builds a separate view for the chart and table, with a source on every reading.
+3. Each feed has its own request and parser in [`src/weather_data/`](../src/weather_data/). [`readings.rs`](../src/weather_data/readings.rs) defines the source order. The [history view](../src/dashboard/temperature_chart/entries.rs) picks one reading per year for the chart and table and passes only observations to [`src/archive.rs`](../src/archive.rs) for statistics.
 
 | City | Station | NCEI GHCN-Daily ID | NWS ID |
 | --- | --- | --- | --- |

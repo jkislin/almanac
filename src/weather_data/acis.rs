@@ -1,6 +1,6 @@
 //! Recent, potentially preliminary station observations from RCC ACIS (used by NOAA NOWData).
 
-use super::FetchResult;
+use super::{bounded_body, FetchResult, SMALL_JSON_LIMIT};
 use crate::{
     archive::{DailyArchive, Weather},
     catalog::Station,
@@ -30,16 +30,11 @@ pub(super) fn fetch(
             { "name": "pcpn", "add": "f" }
         ]
     });
-    let mut response = agent
+    let request = agent
         .get(STATION_DATA_URL)
         .header("Accept", "application/json")
-        .query("params", params.to_string())
-        .call()?;
-    parse(
-        response.body_mut().with_config().limit(256 * 1024).reader(),
-        station,
-        today,
-    )
+        .query("params", params.to_string());
+    parse(bounded_body(request, SMALL_JSON_LIMIT)?, station, today)
 }
 
 #[derive(Deserialize)]

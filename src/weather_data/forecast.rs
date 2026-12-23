@@ -1,6 +1,6 @@
 //! The NWS point forecast, kept separate from observed daily data.
 
-use super::{FetchResult, Status};
+use super::{bounded_body, FetchResult};
 use crate::catalog::Station;
 use chrono::{DateTime, NaiveDate, TimeDelta, TimeZone, Timelike, Utc};
 use chrono_tz::Tz;
@@ -35,21 +35,8 @@ pub(crate) struct Forecast {
 }
 
 impl Forecast {
-    pub(crate) fn reading(&self, date: NaiveDate) -> Option<PointForecast> {
-        self.days.get(&date).copied()
-    }
-
-    pub(super) fn status(
-        &self,
-        date: NaiveDate,
-        refresh_failed: bool,
-    ) -> Status<'_, PointForecast> {
-        self.days
-            .get(&date)
-            .map_or(Status::Unavailable, |value| Status::Ready {
-                value,
-                refresh_failed,
-            })
+    pub(super) fn reading(&self, date: NaiveDate) -> Option<&PointForecast> {
+        self.days.get(&date)
     }
 
     /// Keep a forecast we already displayed if its date drops out of the next NWS response.
@@ -83,18 +70,10 @@ impl Forecast {
 }
 
 pub(super) fn fetch(agent: &ureq::Agent, station: &Station, zone: Tz) -> FetchResult<Forecast> {
-    let mut response = agent
+    let request = agent
         .get(forecast_url(station))
-        .header("Accept", "application/geo+json")
-        .call()?;
-    parse(
-        response
-            .body_mut()
-            .with_config()
-            .limit(2 * 1024 * 1024)
-            .reader(),
-        zone,
-    )
+        .header("Accept", "application/geo+json");
+    parse(bounded_body(request, 2 * 1024 * 1024)?, zone)
 }
 
 #[derive(Deserialize)]

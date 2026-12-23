@@ -117,7 +117,7 @@ fn the_date_selector_preserves_february_29_and_skips_non_leap_years() {
 
     // Years without a February 29 get no marker, so clicking where 2017 would be does nothing.
     ui.scroll_to_history();
-    let count = ui.archive_day().history.instances().len();
+    let count = ui.demo_history().instances().len();
     assert!(ui
         .find(&format!("February 29 · {count} archive instances"))
         .is_some());

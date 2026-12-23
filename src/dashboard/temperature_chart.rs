@@ -12,15 +12,14 @@ use self::entries::Entry;
 pub(in crate::dashboard) use self::entries::HistoryEntries;
 use self::overlays::ReferenceLines;
 pub(crate) use self::overlays::{Overlay, Overlays};
-use super::day_reading::Reading;
 use super::LEAP_DAY_NOTE;
 use crate::{
     app::Action,
-    archive::{CalendarDay, DailySource, Units},
+    archive::{CalendarDay, DayHistory, Units},
     catalog::Station,
     layout,
-    selection::ArchiveDay,
     theme::{self, Palette},
+    weather_data::{DailySource, Reading},
 };
 use chrono::{Datelike, NaiveDate};
 use eframe::egui::{
@@ -125,18 +124,18 @@ pub(super) struct HistoryCredits<'a> {
 pub(super) fn show(
     ui: &mut Ui,
     display: &HistoryEntries,
-    archive: Option<&ArchiveDay<'_>>,
+    archive: Option<&DayHistory>,
     units: Units,
     overlays: Overlays,
     credits: HistoryCredits<'_>,
 ) -> Option<Action> {
     let colors = theme::colors(ui);
     let [high, low] = Series::pair(colors);
-    let lines = ReferenceLines::new(display, [&high, &low], overlays);
+    let lines = ReferenceLines::new(archive, overlays);
     let frame = theme::card(ui).inner_margin(Margin::symmetric(16, 12));
     layout::full_width_frame(ui, frame, |ui| {
         let back_to_top = title_row(ui);
-        let archive_count = archive.map_or(0, |day| day.history.instances().len());
+        let archive_count = archive.map_or(0, |history| history.instances().len());
         let forecast_count = display
             .entries()
             .iter()
@@ -195,7 +194,7 @@ pub(super) fn show(
         });
 
         let average_high = archive
-            .and_then(|day| day.history.baseline)
+            .and_then(|history| history.baseline)
             .map(|baseline| baseline.high.average_c);
         plot_and_comparison(ui, display, units, [&high, &low], &lines, average_high)
             .map(Action::OpenDate)
@@ -246,9 +245,9 @@ fn plot_and_comparison(
     average_high: Option<f64>,
 ) -> Option<NaiveDate> {
     if ui.available_width() >= SIDE_BY_SIDE_MIN_WIDTH {
-        layout::columns(ui, &[0.64, 0.36], 16.0, |columns| {
-            let plot_pick = plot_with_reading(&mut columns[0], display, units, series, lines);
-            let comparison_pick = comparison::show(&mut columns[1], display, units, average_high);
+        layout::columns(ui, [0.64, 0.36], 16.0, |[plot, table]| {
+            let plot_pick = plot_with_reading(plot, display, units, series, lines);
+            let comparison_pick = comparison::show(table, display, units, average_high);
             comparison_pick.or(plot_pick)
         })
     } else {

@@ -8,19 +8,18 @@ const MAX_CONTENT_WIDTH: f32 = 1216.0;
 pub(crate) const PAGE_SIDE_MARGIN: i8 = 19;
 
 /// A row of columns. `fractions` should add up to 1 and divide the width left after gaps.
-pub(crate) fn columns<R>(
+pub(crate) fn columns<const N: usize, R>(
     ui: &mut Ui,
-    fractions: &[f32],
+    fractions: [f32; N],
     gap: f32,
-    add: impl FnOnce(&mut [Ui]) -> R,
+    add: impl FnOnce(&mut [Ui; N]) -> R,
 ) -> R {
     let outer = ui.available_rect_before_wrap();
-    let available = (outer.width() - gap * fractions.len().saturating_sub(1) as f32).max(0.0);
+    let available = (outer.width() - gap * N.saturating_sub(1) as f32).max(0.0);
     let row_id = ui.next_auto_id();
     let mut left = outer.left();
-    let mut children = Vec::with_capacity(fractions.len());
-    for (index, fraction) in fractions.iter().enumerate() {
-        let width = available * fraction;
+    let mut children = std::array::from_fn(|index| {
+        let width = available * fractions[index];
         let rect = Rect::from_x_y_ranges(left..=(left + width), outer.y_range());
         let mut column = ui.new_child(
             UiBuilder::new()
@@ -29,9 +28,9 @@ pub(crate) fn columns<R>(
                 .layout(Layout::top_down(Align::Min)),
         );
         column.set_width(width);
-        children.push(column);
         left += width + gap;
-    }
+        column
+    });
     let result = add(&mut children);
     let bottom = children
         .iter()

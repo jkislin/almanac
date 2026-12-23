@@ -20,7 +20,7 @@ fn real_mode_starts_with_a_notice_and_leaves_locations_browsable() {
     assert!(ui.find(UNAVAILABLE).is_some());
     assert!(ui.find("August 16, 2026").is_some());
     assert!(ui.find("47.61° N  ·  122.33° W").is_some());
-    assert!(ui.selected().demo_day().is_none());
+    assert!(ui.selected().demo_history().is_none());
     assert!(ui.find("Today vs average").is_some());
     assert!(ui
         .find("The latest station temperature is unavailable.")
@@ -30,7 +30,7 @@ fn real_mode_starts_with_a_notice_and_leaves_locations_browsable() {
     ui.key(Key::Enter, Modifiers::NONE);
     assert_eq!(ui.selected().place().id, "san");
     assert!(ui.find("August 16, 2026").is_some());
-    assert!(ui.selected().demo_day().is_none());
+    assert!(ui.selected().demo_history().is_none());
 }
 
 #[test]
@@ -120,14 +120,14 @@ fn the_switch_stays_at_the_top_and_keeps_the_selected_date_and_units() {
         ui.click("Seattle");
         ui.choose_year(2016);
         ui.click("°C");
-        let saved = ui.archive_day().instance().unwrap();
+        let saved = ui.demo_instance();
         ui.scroll_to_history();
         assert!(ui.find("Temperature history").is_some());
         assert!(ui.find("Real data").unwrap().y < 98.0);
 
         ui.click("Real data");
         assert!(ui.find(UNAVAILABLE).is_some());
-        assert!(ui.selected().demo_day().is_none());
+        assert!(ui.selected().demo_history().is_none());
         assert_eq!(ui.selected().place().id, "sea");
         assert_eq!(ui.selected().date(), saved.date);
         assert!(ui.find("Daily station reports are unavailable.").is_some());
@@ -135,7 +135,7 @@ fn the_switch_stays_at_the_top_and_keeps_the_selected_date_and_units() {
         ui.click("Demo data");
         assert!(ui.find(UNAVAILABLE).is_none());
         assert!(ui.find("This day vs average").is_some());
-        let restored = ui.archive_day().instance().unwrap();
+        let restored = ui.demo_instance();
         assert_eq!(restored.date, saved.date);
         assert_eq!(restored.weather, saved.weather);
         assert!(ui.app.units == Units::Metric);

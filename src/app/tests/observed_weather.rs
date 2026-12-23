@@ -1,7 +1,7 @@
 //! Exercises the real-data dashboard with NOAA/NWS response fixtures, without HTTP.
 
 use super::harness::UiTest;
-use crate::{archive::DataMode, catalog};
+use crate::{archive::DataMode, catalog, weather_data::DailySource};
 use chrono::{NaiveDate, TimeDelta, TimeZone, Utc};
 
 const DAILY: &str = "STATION,DATE,PRCP,PRCP_ATTRIBUTES,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES\n\
@@ -254,13 +254,6 @@ fn a_past_gap_can_show_an_archived_forecast_without_creating_an_archive_instance
     assert!(ui
         .find("August 14 · 0 archive instances · 1 forecast")
         .is_some());
-    assert!(ui
-        .selected()
-        .observed_history(crate::weather_data::DailyReports {
-            noaa: ui.app.weather.archive(seattle.station().unwrap()).value(),
-            acis: ui.app.weather.recent(seattle.station().unwrap()).value(),
-        })
-        .is_none());
 }
 
 #[test]
@@ -288,5 +281,10 @@ fn automatic_prefers_noaa_but_the_source_picker_can_show_the_acis_report() {
     assert!(ui
         .find("August 16 · 3 archive instances · 1 forecast")
         .is_some());
+    assert!(ui
+        .find("Selected year: 2025  ·  High 74°F  ·  Low 59°F")
+        .is_some());
+    ui.choose_year(2016);
+    assert_eq!(ui.app.daily_source, DailySource::Automatic);
     assert_eq!(ui.selected().today(), today);
 }

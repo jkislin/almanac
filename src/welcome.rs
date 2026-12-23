@@ -57,9 +57,9 @@ pub(crate) fn show(
     focus_search: bool,
 ) -> Option<Action> {
     let place = if ui.available_width() >= SIDE_BY_SIDE_MIN_WIDTH {
-        layout::columns(ui, &[0.465, 0.535], 16.0, |columns| {
-            let from_search = intro_card(&mut columns[0], search, mode, focus_search, true);
-            let from_map = atlas.card(&mut columns[1], None, 316.0, mode);
+        layout::columns(ui, [0.465, 0.535], 16.0, |[intro, map]| {
+            let from_search = intro_card(intro, search, mode, focus_search, true);
+            let from_map = atlas.card(map, None, 316.0, mode);
             from_search.or(from_map)
         })
     } else {
@@ -137,7 +137,7 @@ fn intro_card(
 
 fn feature_cards(ui: &mut Ui) {
     if ui.available_width() >= FEATURE_ROW_MIN_WIDTH {
-        layout::columns(ui, &[1.0 / 3.0; 3], 12.0, |columns| {
+        layout::columns(ui, [1.0 / 3.0; 3], 12.0, |columns| {
             for (column, feature) in columns.iter_mut().zip(&FEATURES) {
                 feature_card(column, feature);
             }

@@ -2,10 +2,11 @@
 
 use super::{Entry, HistoryEntries};
 use crate::{
-    archive::{CalendarDay, DailySource, Units},
+    archive::{CalendarDay, Units},
     dashboard::open_date_hint,
     layout,
     theme::{self, Palette},
+    weather_data::DailySource,
 };
 use chrono::{Datelike, NaiveDate};
 use eframe::egui::{
@@ -54,10 +55,10 @@ impl TableLayout {
         show_notes: false,
     };
 
-    fn row<R>(&self, ui: &mut Ui, cells: impl FnOnce(&mut [Ui]) -> R) -> R {
+    fn row<R>(&self, ui: &mut Ui, cells: impl FnOnce(&mut [Ui; 5]) -> R) -> R {
         layout::columns(
             ui,
-            &self.columns.map(|(_, fraction)| fraction),
+            self.columns.map(|(_, fraction)| fraction),
             self.gap,
             cells,
         )

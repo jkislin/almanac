@@ -5,11 +5,12 @@ mod range_track;
 use self::range_track::RangeScale;
 use crate::{
     archive::{
-        DailySource, DataMode, Instance, TemperatureBaseline, Units, Weather, BASELINE_YEARS,
+        Baseline, DataMode, DayHistory, Instance, TemperatureBaseline, Units, Weather,
+        BASELINE_YEARS,
     },
     layout,
-    selection::ArchiveDay,
     theme::{self, FOREST, ON_FOREST, ON_FOREST_MUTED},
+    weather_data::Reading,
 };
 use eframe::egui::{
     lerp, pos2, vec2, Align, Color32, Frame, Layout, Margin, Painter, Pos2, Rect, Sense, Stroke, Ui,
@@ -28,72 +29,12 @@ const COOLER: Color32 = Color32::from_rgb(186, 222, 242);
 const BLURB_BACKGROUND: Color32 = Color32::from_rgb(53, 82, 68);
 const GOLD: Color32 = Color32::from_rgb(246, 199, 127);
 
-#[derive(Clone, Copy)]
-pub(super) struct Reading {
-    pub(super) high_c: Option<f64>,
-    pub(super) low_c: Option<f64>,
-    pub(super) source: DailySource,
-    pub(super) precip_mm: Option<f64>,
-}
-
 pub(super) struct View<'a> {
-    pub(super) day: Option<&'a ArchiveDay<'a>>,
+    pub(super) history: Option<&'a DayHistory>,
     pub(super) units: Units,
     pub(super) mode: DataMode,
     pub(super) is_today: bool,
     pub(super) history_loading: bool,
-}
-
-impl Reading {
-    pub(super) fn observed(weather: Weather, source: DailySource) -> Self {
-        Self {
-            high_c: Some(weather.high_c),
-            low_c: Some(weather.low_c),
-            source,
-            precip_mm: weather.precip_mm,
-        }
-    }
-
-    pub(super) fn missing() -> Self {
-        Self {
-            high_c: None,
-            low_c: None,
-            source: DailySource::Automatic,
-            precip_mm: None,
-        }
-    }
-
-    pub(super) fn low_label(&self) -> &'static str {
-        match self.source {
-            DailySource::Forecast => "Overnight low",
-            DailySource::ArchivedForecast => "Morning low",
-            _ => "Low",
-        }
-    }
-
-    pub(super) fn marked(&self) -> bool {
-        matches!(
-            self.source,
-            DailySource::Acis | DailySource::Forecast | DailySource::ArchivedForecast
-        )
-    }
-
-    pub(super) fn day_type(&self) -> &'static str {
-        match self.source {
-            DailySource::Automatic => "Simulated",
-            DailySource::Noaa => "NOAA/NCEI observation",
-            DailySource::Acis => "Preliminary RCC ACIS observation",
-            DailySource::Forecast => "NWS forecast",
-            DailySource::ArchivedForecast => "Archived forecast (GFS MOS)",
-        }
-    }
-
-    pub(super) fn is_forecast(&self) -> bool {
-        matches!(
-            self.source,
-            DailySource::Forecast | DailySource::ArchivedForecast
-        )
-    }
 }
 
 pub(super) fn show(
@@ -103,7 +44,7 @@ pub(super) fn show(
     footer: impl FnOnce(&mut Ui),
 ) -> Rect {
     let View {
-        day,
+        history,
         units,
         mode,
         is_today,
@@ -118,22 +59,22 @@ pub(super) fn show(
     let response = layout::full_width_frame(ui, frame, |ui| {
         ui.spacing_mut().interact_size.y = 17.0;
         ui.spacing_mut().item_spacing.y = 3.0;
-        header(ui, day, compact, mode, is_today);
+        header(
+            ui,
+            history.and_then(|history| history.baseline),
+            compact,
+            mode,
+            is_today,
+        );
         ui.add_space(8.0);
-        temperature_rows(ui, day, &reading, units, history_loading);
+        temperature_rows(ui, history, &reading, units, history_loading);
         footer(ui);
     })
     .response;
     response.rect
 }
 
-fn header(
-    ui: &mut Ui,
-    day: Option<&ArchiveDay<'_>>,
-    compact: bool,
-    mode: DataMode,
-    is_today: bool,
-) {
+fn header(ui: &mut Ui, baseline: Option<Baseline>, compact: bool, mode: DataMode, is_today: bool) {
     let (first_year, last_year) = (BASELINE_YEARS.start(), BASELINE_YEARS.end());
     ui.horizontal_wrapped(|ui| {
         let title = if is_today {
@@ -146,7 +87,6 @@ fn header(
             theme::display(if compact { 25.0 } else { 30.0 }),
             ON_FOREST,
         ));
-        let baseline = day.and_then(|day| day.history.baseline);
         if let Some(baseline) = baseline.filter(|_| ui.available_width() >= BASELINE_NOTE_MIN_WIDTH)
         {
             let kind = if mode == DataMode::Demo {
@@ -217,12 +157,11 @@ fn reading_value(
 
 fn temperature_rows(
     ui: &mut Ui,
-    selection: Option<&ArchiveDay<'_>>,
+    history: Option<&DayHistory>,
     reading: &Reading,
     units: Units,
     history_loading: bool,
 ) {
-    let history = selection.map(|selection| selection.history);
     let baseline = history.and_then(|history| history.baseline);
     let inline = ui.available_width() >= INLINE_RANGE_MIN_WIDTH;
     let highs = TemperatureRange {
@@ -294,14 +233,14 @@ impl TemperatureRange {
             let track_width = 1.0 - reading_width - departure_width;
             layout::columns(
                 ui,
-                &[reading_width, track_width, departure_width],
+                [reading_width, track_width, departure_width],
                 COLUMN_GAP,
-                |columns| {
-                    reading(&mut columns[0]);
-                    columns[1].add_space(10.0);
-                    self.track(&mut columns[1], units, current, baseline);
-                    columns[2].add_space(7.0);
-                    columns[2].with_layout(Layout::top_down(Align::Max), departure);
+                |[value, range, difference]| {
+                    reading(value);
+                    range.add_space(10.0);
+                    self.track(range, units, current, baseline);
+                    difference.add_space(7.0);
+                    difference.with_layout(Layout::top_down(Align::Max), departure);
                 },
             );
         } else {

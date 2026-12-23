@@ -48,7 +48,7 @@ impl Atlas {
         map_height: f32,
         mode: DataMode,
     ) -> Option<&'static Place> {
-        self.show_card(ui, selected, |_| map_height, mode)
+        self.show_card(ui, selected, |_, _| map_height, mode)
     }
 
     /// Match the neighboring day card, counting the map's own border and footer.
@@ -62,7 +62,10 @@ impl Atlas {
         self.show_card(
             ui,
             Some(place),
-            |chrome| (outer_height - chrome).max(0.0),
+            |ui, vertical_margin| {
+                let footer = city_footer_height(ui, place) + ui.spacing().item_spacing.y;
+                (outer_height - (vertical_margin + footer)).max(0.0)
+            },
             mode,
         )
     }
@@ -71,7 +74,7 @@ impl Atlas {
         &mut self,
         ui: &mut Ui,
         selected: Option<&Place>,
-        height: impl FnOnce(f32) -> f32,
+        height: impl FnOnce(&mut Ui, f32) -> f32,
         mode: DataMode,
     ) -> Option<&'static Place> {
         // Inset the untitled city map so it clears the card's rounded corners.
@@ -81,15 +84,7 @@ impl Atlas {
                 let header = Frame::new().inner_margin(Margin::symmetric(15, 9));
                 layout::full_width_frame(ui, header, |ui| home_header(ui, mode));
             }
-            let map_height = if let Some(place) = selected {
-                height(
-                    frame.total_margin().sum().y
-                        + city_footer_height(ui, place)
-                        + ui.spacing().item_spacing.y,
-                )
-            } else {
-                height(0.0)
-            };
+            let map_height = height(ui, frame.total_margin().sum().y);
             let picked = self.view.show(ui, &self.world, map_height, selected, mode);
             map_caption(ui, selected);
             picked

@@ -1,6 +1,6 @@
 //! National Weather Service station observations. These never enter the daily archive.
 
-use super::{FetchResult, Observation};
+use super::{bounded_body, FetchResult, Observation, SMALL_JSON_LIMIT};
 use crate::catalog::Station;
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -13,11 +13,10 @@ pub(crate) fn observation_url(station: &Station) -> String {
 }
 
 pub(super) fn fetch(agent: &ureq::Agent, station: &Station) -> FetchResult<Observation> {
-    let mut response = agent
+    let request = agent
         .get(observation_url(station))
-        .header("Accept", "application/geo+json")
-        .call()?;
-    parse(response.body_mut().with_config().limit(256 * 1024).reader())
+        .header("Accept", "application/geo+json");
+    parse(bounded_body(request, SMALL_JSON_LIMIT)?)
 }
 
 #[derive(Deserialize)]

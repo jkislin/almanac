@@ -54,6 +54,26 @@ fn search_handles_aliases_accents_and_ambiguous_names() {
 }
 
 #[test]
+fn search_normalizes_separators_and_keeps_catalog_order_for_ties() {
+    assert_eq!(
+        normalize(" • MONTRE\u{301}AL,,\t  Québec — "),
+        "montreal quebec"
+    );
+    let portlands: Vec<_> = search_demo("— Portland —")
+        .iter()
+        .map(|place| place.id)
+        .collect();
+    assert_eq!(
+        portlands,
+        PLACES
+            .iter()
+            .filter(|place| place.city == "Portland")
+            .map(|place| place.id)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(search_demo("...!").len(), PLACES.len());
+}
+#[test]
 fn search_finds_cities_by_nickname_region_and_country() {
     let ids = |query: &str| -> Vec<&'static str> {
         search_demo(query).iter().map(|place| place.id).collect()

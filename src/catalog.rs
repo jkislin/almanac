@@ -6,6 +6,7 @@
 use crate::archive::DataMode;
 use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::Tz;
+use std::sync::LazyLock;
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 mod places;
@@ -105,20 +106,45 @@ pub(crate) fn featured(mode: DataMode) -> Vec<&'static Place> {
 /// Makes search ignore case, accents, and punctuation: "Montréal, QC" becomes
 /// "montreal qc".
 fn normalize(text: &str) -> String {
-    let plain: String = text
+    let mut normalized = String::new();
+    let mut needs_space = false;
+    for character in text
         .nfd()
-        .filter(|&character| !is_combining_mark(character))
+        .filter(|&c| !is_combining_mark(c))
         .flat_map(char::to_lowercase)
-        .map(|character| {
-            if character.is_alphanumeric() {
-                character
-            } else {
-                ' '
+    {
+        if character.is_alphanumeric() {
+            if needs_space {
+                normalized.push(' ');
+                needs_space = false;
             }
-        })
-        .collect();
-    plain.split_whitespace().collect::<Vec<_>>().join(" ")
+            normalized.push(character);
+        } else {
+            needs_space = !normalized.is_empty();
+        }
+    }
+    normalized
 }
+
+/// City names and aliases are immutable. Index them once, not every time the popup repaints.
+struct SearchEntry {
+    place: &'static Place,
+    city: String,
+    full_name: String,
+    aliases: Vec<String>,
+}
+
+static SEARCH_INDEX: LazyLock<Vec<SearchEntry>> = LazyLock::new(|| {
+    PLACES
+        .iter()
+        .map(|place| SearchEntry {
+            place,
+            city: normalize(place.city),
+            full_name: normalize(&place.qualified_name()),
+            aliases: place.aliases.iter().map(|alias| normalize(alias)).collect(),
+        })
+        .collect()
+});
 
 /// How well a city matches a search, best first.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -130,22 +156,19 @@ enum Relevance {
 }
 
 /// `query` must already be normalized.
-fn relevance(place: &Place, query: &str) -> Option<Relevance> {
-    let city = normalize(place.city);
-    let full_name = normalize(&place.qualified_name());
-    if city == query || full_name == query {
+fn relevance(entry: &SearchEntry, query: &str) -> Option<Relevance> {
+    if entry.city == query || entry.full_name == query {
         return Some(Relevance::ExactName);
     }
-    let aliases: Vec<_> = place.aliases.iter().map(|alias| normalize(alias)).collect();
-    if aliases.iter().any(|alias| alias == query) {
+    if entry.aliases.iter().any(|alias| alias == query) {
         return Some(Relevance::Alias);
     }
-    if city.starts_with(query) || full_name.starts_with(query) {
+    if entry.city.starts_with(query) || entry.full_name.starts_with(query) {
         return Some(Relevance::NamePrefix);
     }
-    let contains_all_words = query
-        .split_whitespace()
-        .all(|word| full_name.contains(word) || aliases.iter().any(|alias| alias.contains(word)));
+    let contains_all_words = query.split_whitespace().all(|word| {
+        entry.full_name.contains(word) || entry.aliases.iter().any(|alias| alias.contains(word))
+    });
     contains_all_words.then_some(Relevance::ContainsAllWords)
 }
 
@@ -155,8 +178,10 @@ pub(crate) fn search(query: &str, mode: DataMode) -> Vec<&'static Place> {
     if query.is_empty() {
         return cities(mode).collect();
     }
-    let mut ranked_matches: Vec<_> = cities(mode)
-        .filter_map(|place| relevance(place, &query).map(|rank| (rank, place)))
+    let mut ranked_matches: Vec<_> = SEARCH_INDEX
+        .iter()
+        .filter(|entry| includes(mode, entry.place))
+        .filter_map(|entry| relevance(entry, &query).map(|rank| (rank, entry.place)))
         .collect();
     // The sort is stable, so equally relevant cities keep their order in the table.
     ranked_matches.sort_by_key(|&(rank, _)| rank);

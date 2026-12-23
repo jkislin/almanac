@@ -1,11 +1,10 @@
 //! Optional reference lines for the same calendar day. Forecasts are not observations.
 
-use super::{Axes, HistoryEntries, Series};
+use super::{Axes, Series};
 use crate::{
-    archive::{Units, BASELINE_YEARS},
+    archive::{DayHistory, Instance, Units},
     theme,
 };
-use chrono::Datelike;
 use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Sense, Shape, Stroke, Ui};
 
 #[derive(Clone, Copy)]
@@ -42,39 +41,25 @@ struct TemperatureLines {
 }
 
 impl ReferenceLines {
-    pub(super) fn new(display: &HistoryEntries, series: [&Series; 2], overlays: Overlays) -> Self {
-        let for_series = |series: &Series| {
-            let observed = || {
-                display
-                    .entries()
-                    .iter()
-                    .filter(|entry| !entry.reading.is_forecast())
-                    .filter_map(|entry| {
-                        (series.celsius)(entry.reading).map(|value| (entry.date.year(), value))
-                    })
-            };
-            let baseline = if overlays.baseline {
-                mean(
-                    observed()
-                        .filter(|(year, _)| BASELINE_YEARS.contains(year))
-                        .map(|(_, value)| value),
-                )
-            } else {
-                None
-            };
-            let rolling_average = if overlays.rolling_average {
-                centered_five_year_average(&observed().collect::<Vec<_>>())
-            } else {
-                Vec::new()
-            };
-            TemperatureLines {
-                baseline,
-                rolling_average,
-            }
+    pub(super) fn new(history: Option<&DayHistory>, overlays: Overlays) -> Self {
+        let Some(history) = history else {
+            return Self::default();
+        };
+        let baseline = history.baseline.filter(|_| overlays.baseline);
+        let [highs, lows] = if overlays.rolling_average {
+            centered_five_year_averages(history.instances())
+        } else {
+            [Vec::new(), Vec::new()]
         };
         Self {
-            high: for_series(series[0]),
-            low: for_series(series[1]),
+            high: TemperatureLines {
+                baseline: baseline.map(|baseline| baseline.high.average_c),
+                rolling_average: highs,
+            },
+            low: TemperatureLines {
+                baseline: baseline.map(|baseline| baseline.low.average_c),
+                rolling_average: lows,
+            },
         }
     }
 
@@ -165,11 +150,15 @@ fn paint_baseline(painter: &Painter, line: &[Pos2], color: Color32) {
 }
 
 fn paint_rolling_average(painter: &Painter, line: &[Pos2], color: Color32) {
-    let dashed = Shape::dashed_line(line, Stroke::new(2.5_f32, color), 11.0, 3.0);
     if let [point] = line {
         painter.circle_stroke(*point, 3.5, Stroke::new(1.8_f32, color));
     } else {
-        painter.extend(dashed);
+        painter.extend(Shape::dashed_line(
+            line,
+            Stroke::new(2.5_f32, color),
+            11.0,
+            3.0,
+        ));
     }
 }
 
@@ -187,28 +176,28 @@ fn legend_sample(ui: &mut Ui, label: &str, paint: impl FnOnce(&Painter, &[Pos2],
     });
 }
 
-fn mean(values: impl Iterator<Item = f64>) -> Option<f64> {
-    let (sum, count) = values.fold((0.0, 0), |(sum, count), value| (sum + value, count + 1));
-    (count != 0).then(|| sum / f64::from(count))
-}
-
 /// A centered five-calendar-year window, evaluated only on years that have a reading.
 /// The ends and gaps use available observations, provided at least three years contribute.
-/// The input is newest first, like the history table.
-fn centered_five_year_average(readings: &[(i32, f64)]) -> Vec<(i32, f64)> {
-    readings
-        .iter()
-        .rev()
-        .filter_map(|&(year, _)| {
-            let (sum, count) = readings
-                .iter()
-                .filter(|&&(neighbor, _)| (neighbor - year).abs() <= 2)
-                .fold((0.0, 0), |(sum, count), &(_, value)| {
-                    (sum + value, count + 1)
-                });
-            (count >= 3).then(|| (year, sum / f64::from(count)))
-        })
-        .collect()
+fn centered_five_year_averages(instances: &[Instance]) -> [Vec<(i32, f64)>; 2] {
+    let (mut highs, mut lows) = (Vec::new(), Vec::new());
+    // At most two entries on either side can be within two years in a newest-first archive.
+    for (index, instance) in instances.iter().enumerate().rev() {
+        let year = instance.year();
+        let neighbors = &instances[index.saturating_sub(2)..(index + 3).min(instances.len())];
+        let (mut high, mut low, mut count) = (0.0, 0.0, 0);
+        for neighbor in neighbors {
+            if (neighbor.year() - year).abs() <= 2 {
+                high += neighbor.weather.high_c;
+                low += neighbor.weather.low_c;
+                count += 1;
+            }
+        }
+        if count >= 3 {
+            highs.push((year, high / f64::from(count)));
+            lows.push((year, low / f64::from(count)));
+        }
+    }
+    [highs, lows]
 }
 
 #[cfg(test)]

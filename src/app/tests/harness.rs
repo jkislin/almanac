@@ -2,7 +2,8 @@
 
 use crate::{
     app::Alnomac,
-    selection::{ArchiveDay, Selection},
+    archive::{DayHistory, Instance},
+    selection::Selection,
     weather_data::WeatherData,
 };
 use chrono::{DateTime, Datelike, TimeZone, Utc};
@@ -288,9 +289,15 @@ impl UiTest {
         self.app.selection.as_ref().expect("a city is open")
     }
 
-    pub fn archive_day(&self) -> ArchiveDay<'_> {
+    pub fn demo_history(&self) -> &DayHistory {
         self.selected()
-            .demo_day()
+            .demo_history()
             .expect("demo archive data are available")
+    }
+
+    pub fn demo_instance(&self) -> Instance {
+        self.demo_history()
+            .in_year(self.selected().year())
+            .expect("selected demo instance exists")
     }
 }

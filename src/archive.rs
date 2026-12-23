@@ -37,28 +37,6 @@ pub(crate) struct Weather {
 /// Available daily readings for one station, indexed by their reported dates.
 pub(crate) type DailyArchive = BTreeMap<NaiveDate, Weather>;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum DailySource {
-    #[default]
-    Automatic,
-    Noaa,
-    Acis,
-    Forecast,
-    ArchivedForecast,
-}
-
-impl DailySource {
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::Automatic => "Automatic",
-            Self::Noaa => "NOAA/NCEI archive",
-            Self::Acis => "RCC ACIS (preliminary)",
-            Self::Forecast => "NWS forecast",
-            Self::ArchivedForecast => "Archived forecast* (GFS MOS)",
-        }
-    }
-}
-
 /// The weather on one date.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Instance {
@@ -175,19 +153,18 @@ pub(crate) struct DayHistory {
 impl DayHistory {
     /// The simulated instances of `day` up to `today`.
     pub(crate) fn new(place: &Place, day: CalendarDay, today: NaiveDate) -> Option<Self> {
-        Self::from_readings(day, today, |date| Some(demo_weather::generate(place, date)))
+        Self::from_instances(
+            day.dates_through(today)
+                .map(|date| Instance {
+                    date,
+                    weather: demo_weather::generate(place, date),
+                })
+                .collect(),
+        )
     }
 
-    /// Build the same-calendar-day history without substituting values for missing years.
-    pub(crate) fn from_readings(
-        day: CalendarDay,
-        through: NaiveDate,
-        reading: impl Fn(NaiveDate) -> Option<Weather>,
-    ) -> Option<Self> {
-        let instances: Vec<_> = day
-            .dates_through(through)
-            .filter_map(|date| reading(date).map(|weather| Instance { date, weather }))
-            .collect();
+    /// Build statistics from dated observations in newest-first order.
+    pub(crate) fn from_instances(instances: Vec<Instance>) -> Option<Self> {
         let (&newest, older) = instances.split_first()?;
         let records = Records::from_instances(newest, older);
         let baseline = Baseline::from_instances(&instances);

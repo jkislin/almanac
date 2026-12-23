@@ -72,7 +72,7 @@ fn the_day_comparison_shows_both_ranges_and_their_record_years() {
         let low_heading = ui.find("LOW").unwrap();
         assert!(ui.find("HIGHS ACROSS THE ARCHIVE").is_none());
         assert!(ui.find("LOWS ACROSS THE ARCHIVE").is_none());
-        let records = ui.archive_day().history.records;
+        let records = ui.demo_history().records;
         let endpoint = |celsius, year| {
             let label = format!("{} ({year})", units.format_temperature(celsius));
             ui.find(&label)
@@ -145,7 +145,7 @@ fn the_archive_ranges_share_a_palette_but_position_the_green_band_at_their_own_n
     assert_eq!(colors(highs), colors(lows));
     assert_eq!(colors(highs).len(), 7);
 
-    let history = ui.archive_day().history;
+    let history = ui.demo_history();
     let baseline = history.baseline.unwrap();
     let records = &history.records;
     for (track, stats, min, max) in [
@@ -220,8 +220,7 @@ fn precipitation_is_shown_in_the_year_table_but_not_in_the_day_card() {
     let table = ui
         .background_at(ui.find("Compare years for Aug 16").unwrap())
         .rect;
-    let value = Units::Imperial
-        .format_precipitation(ui.archive_day().instance().unwrap().weather.precip_mm);
+    let value = Units::Imperial.format_precipitation(ui.demo_instance().weather.precip_mm);
     for label in ["PRECIPITATION", "PRECIP.", &value] {
         assert!(!ui.text_positions(label).any(|at| day.contains(at)));
     }
@@ -269,8 +268,8 @@ fn the_year_comparison_centers_on_the_selected_year_and_scrolls_to_both_ends() {
     let mut ui = UiTest::demo(1280.0, 1200.0);
     ui.click("Seattle");
     ui.choose_year(2016);
-    let target = ui.archive_day().history.in_year(1980).unwrap().date;
-    let newest = ui.archive_day().history.in_year(2026).unwrap().date;
+    let target = ui.demo_history().in_year(1980).unwrap().date;
+    let newest = ui.demo_history().in_year(2026).unwrap().date;
 
     let table = |ui: &UiTest| {
         ui.background_at(ui.find("Compare years for Aug 16").unwrap())
@@ -324,9 +323,8 @@ fn the_day_comparison_shows_independent_high_and_low_departures() {
 
     for (button, units) in [("°F", Units::Imperial), ("°C", Units::Metric)] {
         ui.click(button);
-        let day = ui.archive_day();
-        let weather = day.instance().unwrap().weather;
-        let average = day.history.baseline.unwrap();
+        let weather = ui.demo_instance().weather;
+        let average = ui.demo_history().baseline.unwrap();
         let blurb = |celsius_difference: f64| {
             let degrees = units.round_temperature_difference(celsius_difference);
             if degrees == 0 {
@@ -377,11 +375,10 @@ fn the_history_overlays_can_be_toggled_independently() {
 fn temperature_history_plots_the_selected_day_in_both_units_and_opens_a_year() {
     let mut ui = UiTest::demo(1280.0, 810.0);
     ui.click("Seattle");
-    let day = ui.archive_day();
-    let instances = day.history.instances();
+    let instances = ui.demo_history().instances();
     let count = instances.len();
     let first = *instances.last().unwrap();
-    let current = day.instance().unwrap();
+    let current = ui.demo_instance();
 
     ui.scroll_to_history();
     assert!(ui

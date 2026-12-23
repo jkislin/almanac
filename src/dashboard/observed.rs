@@ -1,116 +1,22 @@
 //! Separate displays for station observations and completed daily reports.
 
-use super::day_reading::Reading;
 use crate::{
-    archive::{DailySource, Units, Weather},
+    archive::Units,
     catalog::{Place, Station},
     layout, theme,
-    weather_data::{self, ArchivedForecast, DailyReports, Observation, PointForecast, Status},
+    weather_data::{self, ArchivedForecast, DailySource, Observation, PointForecast, Status},
 };
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Utc};
 use eframe::egui::{ComboBox, Margin, Ui};
-
-#[derive(Clone, Copy)]
-pub(super) enum DailyReading<'a> {
-    Observed {
-        weather: Weather,
-        source: DailySource,
-    },
-    Forecast(PointForecast),
-    ArchivedForecast(&'a ArchivedForecast),
-}
-
-impl DailyReading<'_> {
-    pub(super) fn temperatures(self) -> Reading {
-        match self {
-            Self::Observed { weather, source } => Reading::observed(weather, source),
-            Self::Forecast(forecast) => Reading {
-                high_c: forecast.day.high_c,
-                low_c: forecast.day.overnight_low_c,
-                source: DailySource::Forecast,
-                precip_mm: None,
-            },
-            Self::ArchivedForecast(day) => Reading {
-                high_c: day.high_c,
-                low_c: day.morning_low_c,
-                source: DailySource::ArchivedForecast,
-                precip_mm: None,
-            },
-        }
-    }
-}
-
-pub(super) struct DaySources<'a> {
-    noaa: Option<Weather>,
-    acis: Option<Weather>,
-    forecast: Option<PointForecast>,
-    archived_forecast: Option<&'a ArchivedForecast>,
-}
-
-impl<'a> DaySources<'a> {
-    pub(super) fn new(
-        date: NaiveDate,
-        today: NaiveDate,
-        reports: DailyReports<'_>,
-        forecast: Option<PointForecast>,
-        archived_forecast: Option<&'a ArchivedForecast>,
-    ) -> Self {
-        Self {
-            noaa: (date < today)
-                .then(|| reports.noaa?.get(&date).copied())
-                .flatten(),
-            acis: (date < today)
-                .then(|| reports.acis?.get(&date).copied())
-                .flatten(),
-            forecast,
-            archived_forecast: archived_forecast
-                .filter(|forecast| date < today && forecast.date == date),
-        }
-    }
-
-    fn get(&self, source: DailySource) -> Option<DailyReading<'a>> {
-        match source {
-            DailySource::Automatic => None,
-            DailySource::Noaa => self
-                .noaa
-                .map(|weather| DailyReading::Observed { weather, source }),
-            DailySource::Acis => self
-                .acis
-                .map(|weather| DailyReading::Observed { weather, source }),
-            DailySource::Forecast => self.forecast.map(DailyReading::Forecast),
-            DailySource::ArchivedForecast => {
-                self.archived_forecast.map(DailyReading::ArchivedForecast)
-            }
-        }
-    }
-
-    pub(super) fn choose(&self, source: DailySource) -> Option<DailyReading<'a>> {
-        self.get(source)
-            .or_else(|| SOURCE_ORDER.into_iter().find_map(|source| self.get(source)))
-    }
-}
-
-const SOURCE_ORDER: [DailySource; 4] = [
-    DailySource::Noaa,
-    DailySource::Acis,
-    DailySource::Forecast,
-    DailySource::ArchivedForecast,
-];
 
 pub(super) fn source_picker(
     ui: &mut Ui,
-    sources: &DaySources<'_>,
+    sources: impl Iterator<Item = DailySource> + Clone,
     current: DailySource,
 ) -> Option<DailySource> {
-    let available = || {
-        SOURCE_ORDER
-            .into_iter()
-            .filter(|&source| sources.get(source).is_some())
-    };
-    if available().count() < 2 {
-        return None;
-    }
-    let shown = if sources.get(current).is_some() {
+    // Hide the picker unless there are at least two alternatives.
+    sources.clone().nth(1)?;
+    let shown = if sources.clone().any(|source| source == current) {
         current
     } else {
         DailySource::Automatic
@@ -121,7 +27,7 @@ pub(super) fn source_picker(
         ComboBox::from_id_salt("daily-temperatures-source")
             .selected_text(shown.label())
             .show_ui(ui, |ui| {
-                for source in std::iter::once(DailySource::Automatic).chain(available()) {
+                for source in std::iter::once(DailySource::Automatic).chain(sources) {
                     ui.selectable_value(&mut picked, source, source.label());
                 }
             });
