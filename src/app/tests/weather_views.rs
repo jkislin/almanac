@@ -2,7 +2,7 @@
 
 use super::harness::UiTest;
 use crate::{archive::Units, theme::Palette};
-use eframe::egui::{lerp, vec2, Mesh, Shape};
+use eframe::egui::{lerp, pos2, vec2, Mesh, Shape};
 
 #[test]
 fn the_location_map_shows_coordinates_in_the_footer_instead_of_a_title() {
@@ -62,7 +62,7 @@ fn the_day_comparison_shows_both_ranges_and_their_record_years() {
     for (width, units) in [(1280.0, Units::Imperial), (440.0, Units::Metric)] {
         let mut ui = UiTest::tall_demo(width);
         ui.click("Seattle");
-        ui.click("10 years ago");
+        ui.choose_year(2016);
         ui.click(units.degree_unit());
 
         let panel = ui
@@ -265,28 +265,53 @@ fn the_comparison_is_inside_the_history_card_beside_or_below_the_plot() {
 }
 
 #[test]
-fn the_year_comparison_centers_on_a_historical_year_and_opens_instances() {
-    let mut ui = UiTest::demo(1280.0, 810.0);
+fn the_year_comparison_centers_on_the_selected_year_and_scrolls_to_both_ends() {
+    let mut ui = UiTest::demo(1280.0, 1200.0);
     ui.click("Seattle");
-    ui.click("10 years ago");
-    let target = ui.archive_day().history.in_year(2019).unwrap().date;
-    ui.click("Temperature history ↓");
+    ui.choose_year(2016);
+    let target = ui.archive_day().history.in_year(1980).unwrap().date;
+    let newest = ui.archive_day().history.in_year(2026).unwrap().date;
 
-    let heading = ui.find("Compare years for Aug 16").unwrap();
-    let comparison = ui.background_at(heading).rect;
-    let rows = ["2019", "2018", "2017", "2016", "2015", "2014", "2013"].map(|year| {
-        ui.text_positions(year)
-            .find(|&at| comparison.contains(at))
-            .unwrap_or_else(|| panic!("missing comparison row for {year}"))
+    let table = |ui: &UiTest| {
+        ui.background_at(ui.find("Compare years for Aug 16").unwrap())
+            .rect
+    };
+    let row = |ui: &UiTest, year: &str| {
+        let comparison = table(ui);
+        ui.text_positions(year).find(|&at| comparison.contains(at))
+    };
+    let selected = row(&ui, "2016").unwrap_or_else(|| {
+        panic!(
+            "selected date {:?}; table {:?}; visible years {:?}",
+            ui.selected().date(),
+            table(&ui),
+            (1980..=2026)
+                .filter_map(|year| row(&ui, &year.to_string()).map(|at| (year, at)))
+                .collect::<Vec<_>>()
+        )
     });
-    assert!(rows.windows(2).all(|pair| pair[0].y < pair[1].y));
-    assert_eq!(ui.background_at(rows[3]).fill, Palette::LIGHT.mint);
-    for outside in ["2020", "2012"] {
-        assert!(!ui.text_positions(outside).any(|at| comparison.contains(at)));
-    }
-    ui.click_at(rows[0]);
+    assert!(row(&ui, "2017").unwrap().y < selected.y);
+    assert!(row(&ui, "2015").unwrap().y > selected.y);
+    assert_eq!(ui.background_at(selected).fill, Palette::LIGHT.mint);
+    assert!(row(&ui, "1980").is_none());
+    assert!(row(&ui, "2026").is_none());
+    assert!(ui.find("Other years").is_none());
+
+    let scroll_inside = |ui: &mut UiTest, delta| {
+        let table = table(ui);
+        ui.scroll_at(pos2(table.right() - 34.0, table.top() + 100.0), delta);
+    };
+    scroll_inside(&mut ui, 3000.0);
+    assert!(row(&ui, "2026").is_some());
+    scroll_inside(&mut ui, -3000.0);
+    let oldest = row(&ui, "1980").expect("oldest archived year is reachable by scrolling");
+    ui.click_at(oldest);
     assert_eq!(ui.selected().date(), target);
     assert!(ui.find("Temperature history").is_some());
+
+    scroll_inside(&mut ui, 3000.0);
+    ui.click_at(row(&ui, "2026").unwrap());
+    assert_eq!(ui.selected().date(), newest);
 }
 
 #[test]
@@ -294,7 +319,7 @@ fn the_day_comparison_shows_independent_high_and_low_departures() {
     let mut ui = UiTest::demo(1280.0, 810.0);
     ui.click("Seattle");
     assert!(ui.find("Today vs average").is_some());
-    ui.click("10 years ago");
+    ui.choose_year(2016);
     assert!(ui.find("This day vs average").is_some());
 
     for (button, units) in [("°F", Units::Imperial), ("°C", Units::Metric)] {
@@ -326,6 +351,29 @@ fn the_day_comparison_shows_independent_high_and_low_departures() {
 }
 
 #[test]
+fn the_history_overlays_can_be_toggled_independently() {
+    let mut ui = UiTest::demo(1280.0, 1200.0);
+    ui.click("Seattle");
+    assert!(ui.find("Baseline average").is_none());
+    assert!(ui.find("5-year average").is_none());
+
+    ui.click("Baseline averages");
+    assert!(ui.find("Baseline average").is_some());
+    assert!(ui.find("5-year average").is_none());
+
+    ui.click("5-year rolling averages");
+    assert!(ui.find("Baseline average").is_some());
+    assert!(ui.find("5-year average").is_some());
+
+    ui.click("Baseline averages");
+    assert!(ui.find("Baseline average").is_none());
+    assert!(ui.find("5-year average").is_some());
+
+    ui.click("5-year rolling averages");
+    assert!(ui.find("5-year average").is_none());
+}
+
+#[test]
 fn temperature_history_plots_the_selected_day_in_both_units_and_opens_a_year() {
     let mut ui = UiTest::demo(1280.0, 810.0);
     ui.click("Seattle");
@@ -335,7 +383,7 @@ fn temperature_history_plots_the_selected_day_in_both_units_and_opens_a_year() {
     let first = *instances.last().unwrap();
     let current = day.instance().unwrap();
 
-    ui.click("Temperature history ↓");
+    ui.scroll_to_history();
     assert!(ui
         .find(&format!("August 16 · {count} archive instances"))
         .is_some());
@@ -380,7 +428,7 @@ fn temperature_history_plots_the_selected_day_in_both_units_and_opens_a_year() {
     assert!(ui.find(&selected_reading).is_some());
 
     ui.click("Back to top ↑");
-    assert!(ui.find("CALENDAR DAY").is_some());
+    assert!(ui.find("Today").is_some());
     ui.click("Today");
     assert_eq!(ui.selected().date(), current.date);
 }

@@ -83,6 +83,10 @@ impl Selection {
         self.date > self.today
     }
 
+    pub(crate) fn last_selectable_date(&self, mode: DataMode) -> NaiveDate {
+        Self::last_allowed_date(self.today, mode)
+    }
+
     /// Follows the clock past local midnight. If "today" was selected it stays selected; a
     /// historical date stays on the same year.
     pub(crate) fn refresh_today(&mut self, now: DateTime<Utc>, mode: DataMode) {

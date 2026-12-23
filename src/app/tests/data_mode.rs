@@ -118,10 +118,10 @@ fn the_switch_stays_at_the_top_and_keeps_the_selected_date_and_units() {
         let mut ui = UiTest::demo(width, height);
         assert!(ui.find(UNAVAILABLE).is_none());
         ui.click("Seattle");
-        ui.click("10 years ago");
+        ui.choose_year(2016);
         ui.click("°C");
         let saved = ui.archive_day().instance().unwrap();
-        ui.click("Temperature history ↓");
+        ui.scroll_to_history();
         assert!(ui.find("Temperature history").is_some());
         assert!(ui.find("Real data").unwrap().y < 98.0);
 

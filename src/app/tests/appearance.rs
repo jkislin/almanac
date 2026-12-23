@@ -53,7 +53,7 @@ fn colors_painted_on_a_tour(ui: &mut UiTest) -> HashSet<Color32> {
     ui.click("Aug");
     colors.extend(ui.painted_colors());
     ui.click("Feb");
-    ui.click("Temperature history ↓");
+    ui.scroll_to_history();
     colors.extend(ui.painted_colors());
     colors
 }

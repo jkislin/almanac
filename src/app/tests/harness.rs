@@ -5,7 +5,7 @@ use crate::{
     selection::{ArchiveDay, Selection},
     weather_data::WeatherData,
 };
-use chrono::{DateTime, TimeZone, Utc};
+use chrono::{DateTime, Datelike, TimeZone, Utc};
 use eframe::egui::{
     accesskit::Role,
     epaint::{CircleShape, ColorMode, RectShape, TextShape},
@@ -21,6 +21,7 @@ pub struct UiTest {
     pub size: Vec2,
     /// The app's clock. Tests may move it.
     pub now: DateTime<Utc>,
+    input_time: f64,
     /// The theme the operating system reports. `None` is a system that can't say, like this one.
     pub system_theme: Option<Theme>,
     /// Everything painted by the most recent frame.
@@ -38,6 +39,7 @@ impl UiTest {
             ctx,
             size: vec2(width, height),
             now: Utc.with_ymd_and_hms(2026, 8, 17, 2, 0, 0).unwrap(),
+            input_time: 0.0,
             system_theme: None,
             output: FullOutput::default(),
         };
@@ -60,9 +62,11 @@ impl UiTest {
 
     /// Runs one frame with the given input events.
     pub fn frame(&mut self, events: Vec<Event>, modifiers: Modifiers) {
+        self.input_time += 1.0 / 60.0;
         self.output = self.ctx.run(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
+                time: Some(self.input_time),
                 events,
                 modifiers,
                 system_theme: self.system_theme,
@@ -210,6 +214,48 @@ impl UiTest {
 
     pub fn hover(&mut self, position: Pos2) {
         self.frame(vec![Event::PointerMoved(position)], Modifiers::NONE);
+    }
+
+    /// Scroll the pane under the pointer, just as a wheel or trackpad would.
+    pub fn scroll_at(&mut self, position: Pos2, delta_y: f32) {
+        self.hover(position);
+        self.frame(
+            vec![Event::MouseWheel {
+                unit: eframe::egui::MouseWheelUnit::Point,
+                delta: vec2(0.0, delta_y),
+                modifiers: Modifiers::NONE,
+            }],
+            Modifiers::NONE,
+        );
+        // Let egui's smoothed wheel delta settle before inspecting the viewport.
+        for _ in 0..12 {
+            self.frame(vec![], Modifiers::NONE);
+        }
+    }
+
+    /// Open the numeric year selector near the top of the city page.
+    pub fn choose_year(&mut self, year: i32) {
+        let current = self.selected().date().year().to_string();
+        self.click(&current);
+        self.click(&year.to_string());
+    }
+
+    pub fn choose_day(&mut self, day: u32) {
+        let current = self.selected().date().day().to_string();
+        self.click(&current);
+        self.click(&day.to_string());
+    }
+
+    /// Move the outer page to the chart without scrolling the year table.
+    pub fn scroll_to_history(&mut self) {
+        for _ in 0..15 {
+            if let Some(title) = self.find("Temperature history") {
+                if title.y < (self.size.y - 390.0).clamp(115.0, 170.0) {
+                    return;
+                }
+            }
+            self.scroll_at(pos2(self.size.x - 17.0, self.size.y / 2.0), -100.0);
+        }
     }
 
     pub fn key(&mut self, key: Key, modifiers: Modifiers) {

@@ -135,17 +135,26 @@ pub(super) fn forecast_source(
     station: &Station,
     forecast: &PointForecast,
 ) {
+    let updated = format!(
+        "Updated {}",
+        place
+            .local_time(forecast.issued_at)
+            .format("%b %-d, %-I:%M %p %Z")
+    );
+    let time = if let Some(earlier) = forecast.earlier_issue {
+        format!(
+            "{updated}. One temperature is from the earlier {} forecast.",
+            place.local_time(earlier).format("%b %-d, %-I:%M %p %Z")
+        )
+    } else {
+        updated
+    };
     forecast_credit(
         ui,
         "* NWS forecast",
         &weather_data::forecast_url(station),
         &format!("Near {} ({})", station.name, station.nws_id),
-        &format!(
-            "Updated {}",
-            place
-                .local_time(forecast.issued_at)
-                .format("%b %-d, %-I:%M %p %Z")
-        ),
+        &time,
     );
 }
 

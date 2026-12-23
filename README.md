@@ -43,7 +43,7 @@ The GUI uses [egui/eframe](https://github.com/emilk/egui) and needs a graphical 
 
 Alnomac starts in **Real data** mode with five pilot cities: New York, Seattle, San Diego, Chicago, and Miami. Open a city to load its station data. Choose **Demo data** in the top bar for the full city list and the simulated archive shown below, with no network access needed. The switch is available on Home and every city page.
 
-![Alnomac’s New York dashboard in dark mode, with the latest observation beneath Today vs average and forecast diamonds in the history chart](docs/dashboard.png)
+![Alnomac’s New York dashboard in dark mode, with baseline and rolling average overlays enabled, forecast diamonds, and a scrollable year table](docs/dashboard.png)
 
 ## Explore the data
 
@@ -64,12 +64,10 @@ Choose **Daily temperatures source** when more than one source has values for th
 ### Using the application
 1. Search for a city, choose one of the suggested cities, or select a dot on the map. Use ↑/↓ and Enter in search, or use Ctrl/⌘+K to jump to the search box.
 1. The city opens on **today in that city’s time zone**. In Real data mode, the latest station observation is separate from the daily archive. An **instance** is one year’s daily entry for the selected city and calendar day.
-1. Change the month and day independently of the year. 
-    - Use the year menu or arrows to switch between available instances without changing the calendar day. 
-    - **Last year** and **10 years ago** count back from the city’s current year.
-    - In Real data mode, **Yesterday**, the **Day** arrows, and **Recent & upcoming** make it easier to reach recent reports or browse up to a week ahead.
-1. Choose **Temperature history** to see daily highs and lows for that same calendar day across the archive. 
-    - The comparison table shows a seven-year window around the selection. The current year's reading is pinned if it falls outside that window. Use **Other years** to jump to any other available reading. The table sits to the right of the graph, or below it in a narrow window.
+1. Use the month, day, and year selectors to open another date. Changing the year keeps the calendar day where possible. **Today** returns to the city's current day. In Real data mode, the same selectors reach forecast dates up to a week ahead.
+1. Scroll down to **Temperature history** to see daily highs and lows for that same calendar day across the archive.
+    - The comparison table has a scrollbar for the full year range and centers on the selected year where possible. The table sits to the right of the graph, or below it in a narrow window.
+    - Use **Baseline averages** to show the 1991–2020 mean high and low as thin dashed lines. **5-year rolling averages** adds separate centered curves for highs and lows using observed values within two calendar years either side. At least three observations are required; missing years and forecasts don’t contribute. Both overlays are off by default.
     - Hover over the graph to read both temperatures, or click a year in the graph or table to open its instance. 
     - Forecasts and preliminary observations are labeled. Years with neither a usable observation nor a forecast show dashes rather than an invented reading.
 

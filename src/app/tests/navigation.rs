@@ -2,7 +2,7 @@
 
 use super::harness::UiTest;
 use crate::archive::Units;
-use chrono::{Datelike, NaiveDate};
+use chrono::NaiveDate;
 use eframe::egui::{lerp, pos2, Key, Modifiers};
 
 fn date(year: i32, month: u32, day: u32) -> NaiveDate {
@@ -22,9 +22,9 @@ fn gui_searches_from_the_masthead_and_jumps_to_the_same_day() {
     assert!(ui.selected().is_today());
     assert!(ui.find("Today vs average").is_some());
 
-    ui.click("10 years ago");
+    ui.choose_year(2016);
     assert_eq!(ui.selected().date(), date(2016, 8, 16));
-    ui.click("Last year");
+    ui.choose_year(2025);
     assert_eq!(ui.selected().date(), date(2025, 8, 16));
     ui.click("Today");
     assert!(ui.selected().is_today());
@@ -41,6 +41,35 @@ fn gui_searches_from_the_masthead_and_jumps_to_the_same_day() {
 }
 
 #[test]
+fn the_compact_date_bar_keeps_only_the_date_and_today() {
+    for (width, height) in [(1280.0, 810.0), (440.0, 560.0)] {
+        let mut ui = UiTest::new(width, height);
+        ui.click("Seattle");
+        let today = ui.find("Today").unwrap();
+        for label in ["Aug", "16", "2026"] {
+            assert!((ui.find(label).unwrap().y - today.y).abs() < 2.0);
+        }
+        for label in [
+            "Last year",
+            "10 years ago",
+            "Yesterday",
+            "Recent & upcoming",
+            "‹ Day",
+            "Day ›",
+            "Temperature history ↓",
+            "‹",
+            "›",
+        ] {
+            assert!(ui.find(label).is_none(), "{label} at {width}px");
+        }
+        ui.choose_day(17);
+        assert_eq!(ui.selected().date(), date(2026, 8, 17));
+        ui.click("Today");
+        assert_eq!(ui.selected().date(), date(2026, 8, 16));
+    }
+}
+
+#[test]
 fn the_page_header_shows_the_city_beside_its_region_and_only_the_date() {
     let mut ui = UiTest::demo(1280.0, 810.0);
     ui.click("Seattle");
@@ -51,7 +80,7 @@ fn the_page_header_shows_the_city_beside_its_region_and_only_the_date() {
     assert!((region.y - city.y).abs() < 10.0);
     assert!(ui.find("Today at this location").is_none());
 
-    ui.click("10 years ago");
+    ui.choose_year(2016);
     let date = ui.selected().date();
     assert!(ui.find(&date.format("%B %-d, %Y").to_string()).is_some());
     assert!(ui
@@ -73,7 +102,7 @@ fn a_long_region_wraps_below_its_city_in_a_narrow_window() {
 }
 
 #[test]
-fn calendar_picker_and_year_arrows_keep_february_29() {
+fn the_date_selector_preserves_february_29_and_skips_non_leap_years() {
     let mut ui = UiTest::demo(1280.0, 810.0);
     ui.click("Seattle");
     ui.click("Aug");
@@ -82,18 +111,12 @@ fn calendar_picker_and_year_arrows_keep_february_29() {
     ui.click("29");
     assert_eq!(ui.selected().date(), date(2024, 2, 29));
 
-    ui.click("Last year");
-    assert_eq!(ui.selected().date().year(), 2024);
-    ui.click("‹");
-    assert_eq!(ui.selected().date(), date(2020, 2, 29));
-    ui.click("›");
-    assert_eq!(ui.selected().date().year(), 2024);
     ui.click("2024");
     ui.click("2016");
     assert_eq!(ui.selected().date(), date(2016, 2, 29));
 
     // Years without a February 29 get no marker, so clicking where 2017 would be does nothing.
-    ui.click("Temperature history ↓");
+    ui.scroll_to_history();
     let count = ui.archive_day().history.instances().len();
     assert!(ui
         .find(&format!("February 29 · {count} archive instances"))
@@ -137,7 +160,7 @@ fn map_pins_open_their_city_on_the_local_day() {
 fn clicking_the_open_citys_own_pin_keeps_the_selected_day() {
     let mut ui = UiTest::demo(1280.0, 810.0);
     ui.click("Seattle");
-    ui.click("10 years ago");
+    ui.choose_year(2016);
     let seattle_pin = ui.circles(8.6).first().expect("highlighted pin").center;
     ui.click_at(seattle_pin);
     assert_eq!(ui.selected().place().id, "sea");
@@ -154,7 +177,7 @@ fn masthead_stays_visible_when_the_window_is_narrow() {
     assert!(ui.find("Find a city…").is_some());
     assert!(ui.find("Demo data").is_some());
     assert!(ui.find("Alnomac").unwrap().y < 57.0);
-    assert!(ui.find("CALENDAR DAY").is_some());
+    assert!(ui.find("Today").is_some());
 
     // Home and the units keep their room in the first row; the theme switch sits under them, beside
     // the data mode switch.
@@ -164,7 +187,7 @@ fn masthead_stays_visible_when_the_window_is_narrow() {
     assert!(ui.find("Demo data").unwrap().x < toggle.x);
     assert!(ui.find("°F").unwrap().x - ui.find("Home").unwrap().x > 75.0);
 
-    ui.click("Temperature history ↓");
+    ui.scroll_to_history();
     assert!(ui.find("Temperature history").is_some());
     ui.click("Home");
     assert!(ui.find("Find a city…").is_some());
@@ -175,7 +198,7 @@ fn masthead_stays_visible_when_the_window_is_narrow() {
 fn home_returns_to_the_start_page_and_a_new_city_opens_today() {
     let mut ui = UiTest::demo(1280.0, 810.0);
     ui.click("Seattle");
-    ui.click("10 years ago");
+    ui.choose_year(2016);
     ui.click("°C");
     ui.search_for("Saranac Lake, NY");
     ui.click("Home");

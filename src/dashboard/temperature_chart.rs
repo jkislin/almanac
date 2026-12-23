@@ -3,12 +3,15 @@
 mod axes;
 mod comparison;
 mod entries;
+mod overlays;
 #[cfg(test)]
 mod tests;
 
 use self::axes::Axes;
 use self::entries::Entry;
 pub(in crate::dashboard) use self::entries::HistoryEntries;
+use self::overlays::ReferenceLines;
+pub(crate) use self::overlays::{Overlay, Overlays};
 use super::day_reading::Reading;
 use super::LEAP_DAY_NOTE;
 use crate::{
@@ -21,15 +24,14 @@ use crate::{
 };
 use chrono::{Datelike, NaiveDate};
 use eframe::egui::{
-    vec2, Align, Color32, CursorIcon, Margin, Painter, Pos2, Rect, Sense, Shape, Stroke,
-    StrokeKind, Ui,
+    vec2, Color32, CursorIcon, Margin, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui,
 };
 
 /// From this width the plot is taller.
 const TALL_PLOT_MIN_WIDTH: f32 = 620.0;
 /// Keep both the plot and the five-column comparison readable before putting them side by side.
 const SIDE_BY_SIDE_MIN_WIDTH: f32 = 900.0;
-/// From this width the "Back to top" button sits beside the title.
+/// From this width the back button fits beside the title.
 const BACK_BUTTON_BESIDE_TITLE_MIN_WIDTH: f32 = 130.0;
 /// Share the selected marker size with the legend so the diagonal outline stays legible.
 const FORECAST_DIAMOND_RADIUS: f32 = 5.5;
@@ -125,13 +127,14 @@ pub(super) fn show(
     display: &HistoryEntries,
     archive: Option<&ArchiveDay<'_>>,
     units: Units,
-    jump_to_chart: bool,
+    overlays: Overlays,
     credits: HistoryCredits<'_>,
 ) -> Option<Action> {
     let colors = theme::colors(ui);
     let [high, low] = Series::pair(colors);
+    let lines = ReferenceLines::new(display, [&high, &low], overlays);
     let frame = theme::card(ui).inner_margin(Margin::symmetric(16, 12));
-    let chart = layout::full_width_frame(ui, frame, |ui| {
+    layout::full_width_frame(ui, frame, |ui| {
         let back_to_top = title_row(ui);
         let archive_count = archive.map_or(0, |day| day.history.instances().len());
         let forecast_count = display
@@ -169,6 +172,16 @@ pub(super) fn show(
         if credits.refresh_failed {
             ui.label("Couldn’t refresh the daily archive; showing previously downloaded reports.");
         }
+        let overlay_change = overlays::controls(ui, overlays)
+            .map(|(overlay, enabled)| Action::SetHistoryOverlay(overlay, enabled));
+        if lines.no_baseline(overlays) {
+            ui.label("No 1991–2020 observations for this calendar day.");
+        }
+        if lines.no_rolling_average(overlays) {
+            ui.label(
+                "A rolling average needs at least three observed years in a five-year window.",
+            );
+        }
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().interact_size.y = 20.0;
             high.legend(ui);
@@ -178,19 +191,18 @@ pub(super) fn show(
                 ui.add_space(6.0);
                 forecast_legend(ui, colors);
             }
+            lines.legend(ui);
         });
 
         let average_high = archive
             .and_then(|day| day.history.baseline)
             .map(|baseline| baseline.high.average_c);
-        plot_and_comparison(ui, display, units, [&high, &low], average_high)
+        plot_and_comparison(ui, display, units, [&high, &low], &lines, average_high)
             .map(Action::OpenDate)
+            .or(overlay_change)
             .or(back_to_top.then_some(Action::ScrollToTop))
-    });
-    if jump_to_chart {
-        chart.response.scroll_to_me(Some(Align::Min));
-    }
-    chart.inner
+    })
+    .inner
 }
 
 fn forecast_legend(ui: &mut Ui, colors: &Palette) {
@@ -230,16 +242,17 @@ fn plot_and_comparison(
     display: &HistoryEntries,
     units: Units,
     series: [&Series; 2],
+    lines: &ReferenceLines,
     average_high: Option<f64>,
 ) -> Option<NaiveDate> {
     if ui.available_width() >= SIDE_BY_SIDE_MIN_WIDTH {
         layout::columns(ui, &[0.64, 0.36], 16.0, |columns| {
-            let plot_pick = plot_with_reading(&mut columns[0], display, units, series);
+            let plot_pick = plot_with_reading(&mut columns[0], display, units, series, lines);
             let comparison_pick = comparison::show(&mut columns[1], display, units, average_high);
             comparison_pick.or(plot_pick)
         })
     } else {
-        let plot_pick = plot_with_reading(ui, display, units, series);
+        let plot_pick = plot_with_reading(ui, display, units, series, lines);
         ui.add_space(12.0);
         comparison::show(ui, display, units, average_high).or(plot_pick)
     }
@@ -250,9 +263,10 @@ fn plot_with_reading(
     display: &HistoryEntries,
     units: Units,
     series: [&Series; 2],
+    lines: &ReferenceLines,
 ) -> Option<NaiveDate> {
     let colors = theme::colors(ui);
-    let inspected = show_plot(ui, display, units, series);
+    let inspected = show_plot(ui, display, units, series, lines);
     if let Some(entry) = inspected
         .preview
         .or_else(|| display.in_year(display.date().year()))
@@ -333,6 +347,7 @@ fn show_plot(
     display: &HistoryEntries,
     units: Units,
     series: [&Series; 2],
+    lines: &ReferenceLines,
 ) -> PlotPick {
     let colors = theme::colors(ui);
     let selected_year = display.date().year();
@@ -400,6 +415,7 @@ fn show_plot(
             colors.card,
         );
     }
+    lines.paint(painter, area, &axes, units, series);
 
     if let Some(year) = hovered_year {
         if preview.is_some() {

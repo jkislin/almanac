@@ -1,8 +1,5 @@
 //! The history card's comparison of the selected year with its neighboring years.
 
-#[cfg(test)]
-mod tests;
-
 use super::{Entry, HistoryEntries};
 use crate::{
     archive::{CalendarDay, DailySource, Units},
@@ -11,12 +8,16 @@ use crate::{
     theme::{self, Palette},
 };
 use chrono::{Datelike, NaiveDate};
-use eframe::egui::{Color32, ComboBox, Margin, Ui};
-use std::ops::RangeInclusive;
+use eframe::egui::{
+    scroll_area::ScrollBarVisibility, style::ScrollStyle, vec2, Align, Color32, Frame, Layout,
+    Margin, ScrollArea, TextWrapMode, Ui, UiBuilder,
+};
 
 /// Below this width the table uses short headings and hides the notes.
 const COMPACT_BELOW_WIDTH: f32 = 560.0;
-const YEARS_ON_EACH_SIDE: i32 = 3;
+const TABLE_BODY_HEIGHT: f32 = 224.0;
+/// Accommodates both the year button and a forecast or preliminary label without shifting rows.
+const ROW_HEIGHT: f32 = 49.0;
 
 /// The same five columns in both layouts, with shorter headers on narrow screens.
 struct TableLayout {
@@ -75,80 +76,93 @@ pub(super) fn show(
     } else {
         TableLayout::WIDE
     };
-    let years = comparison_years(display.date().year(), display.years());
-    let current_year = display.current_year();
-    let pinned_year = (!years.contains(&current_year) && display.in_year(current_year).is_some())
-        .then_some(current_year);
     theme::card(ui)
         .inner_margin(Margin::symmetric(table.side_margin, 10))
         .show(ui, |ui| {
             ui.spacing_mut().interact_size.y = 21.0;
             ui.spacing_mut().item_spacing.y = 3.0;
+            ui.style_mut().spacing.scroll = ScrollStyle {
+                foreground_color: true,
+                ..ScrollStyle::solid()
+            };
             title(ui, display, table.show_notes);
             ui.add_space(4.0);
-            theme::rule(ui);
-            table.row(ui, |columns| {
-                for (column, (header, _)) in columns.iter_mut().zip(table.columns) {
-                    column.label(theme::text(header, theme::strong(10.0), colors.muted));
-                }
-            });
-            let mut choice = None;
-            if let Some(year) = pinned_year {
-                theme::rule(ui);
-                choice = row(ui, &table, display, units, year, average_high, true);
-            }
-            for year in years.clone().rev() {
-                theme::rule(ui);
-                choice = row(ui, &table, display, units, year, average_high, false).or(choice);
-            }
-            let other_entries = || {
-                display.entries().iter().filter(|entry| {
-                    let year = entry.date.year();
-                    !years.contains(&year) && Some(year) != pinned_year
-                })
-            };
-            if other_entries().next().is_some() {
-                ComboBox::from_id_salt("other-history-years")
-                    .selected_text("Other years")
-                    .height(250.0)
-                    .show_ui(ui, |ui| {
-                        for entry in other_entries() {
-                            let reading = entry.reading;
-                            let suffix = match reading.source {
-                                DailySource::Acis => " (preliminary)",
-                                DailySource::Forecast | DailySource::ArchivedForecast => {
-                                    " (forecast)"
-                                }
-                                _ => "",
-                            };
-                            let label = format!(
-                                "{}  ·  {} / {}{suffix}",
-                                entry.date.year(),
-                                temperature(reading.high_c, units),
-                                temperature(reading.low_c, units)
-                            );
-                            if ui
-                                .selectable_label(false, label)
-                                .on_hover_text(reading.day_type())
-                                .clicked()
-                            {
-                                choice = Some(entry.date);
-                                ui.close_menu();
-                            }
+            let header_margin = ui.spacing().scroll.allocated_width() as i8;
+            layout::full_width_frame(
+                ui,
+                Frame::new().inner_margin(Margin {
+                    right: header_margin,
+                    ..Margin::ZERO
+                }),
+                |ui| {
+                    theme::rule(ui);
+                    table.row(ui, |columns| {
+                        for (column, (header, _)) in columns.iter_mut().zip(table.columns) {
+                            column.label(theme::text(header, theme::strong(10.0), colors.muted));
                         }
                     });
+                },
+            );
+            let years = display.years();
+            let id_salt = "history-years";
+            let selection_id = ui.make_persistent_id("history-year-selection");
+            let recenter = ui.data_mut(|data| {
+                data.get_temp_mut_or_default::<Option<NaiveDate>>(selection_id)
+                    .replace(display.date())
+                    != Some(display.date())
+            });
+            let mut scroll = ScrollArea::vertical()
+                .id_salt(id_salt)
+                .scroll_bar_visibility(ScrollBarVisibility::AlwaysVisible)
+                .max_height(TABLE_BODY_HEIGHT)
+                .animated(false)
+                .auto_shrink([false, true]);
+            let row_count = years.clone().count();
+            if recenter {
+                let selected_index = (*years.end() - display.date().year()) as f32;
+                let stride = ROW_HEIGHT + ui.spacing().item_spacing.y;
+                let offset = (selected_index + 0.5) * stride - TABLE_BODY_HEIGHT / 2.0;
+                scroll = scroll.vertical_scroll_offset(
+                    offset.clamp(
+                        0.0,
+                        (row_count as f32 * stride
+                            - ui.spacing().item_spacing.y
+                            - TABLE_BODY_HEIGHT)
+                            .max(0.0),
+                    ),
+                );
             }
-            choice
+            scroll
+                .show_rows(ui, ROW_HEIGHT, row_count, |ui, rows| {
+                    let mut choice = None;
+                    for index in rows {
+                        let year = *years.end() - index as i32;
+                        let width = ui.available_width();
+                        let result = ui
+                            .scope_builder(
+                                UiBuilder::new()
+                                    .max_rect(eframe::egui::Rect::from_min_size(
+                                        ui.cursor().min,
+                                        vec2(width, ROW_HEIGHT),
+                                    ))
+                                    .layout(Layout::top_down(Align::Min))
+                                    .id_salt(year),
+                                |ui| {
+                                    // Reserve room for a forecast label in every row.
+                                    ui.set_min_width(width);
+                                    ui.set_min_height(ROW_HEIGHT);
+                                    theme::rule(ui);
+                                    row(ui, &table, display, units, year, average_high)
+                                },
+                            )
+                            .inner;
+                        choice = result.or(choice);
+                    }
+                    choice
+                })
+                .inner
         })
         .inner
-}
-
-/// A window of up to seven calendar years, shifted inward at either end of the archive.
-fn comparison_years(selected_year: i32, archive_years: RangeInclusive<i32>) -> RangeInclusive<i32> {
-    let (&first, &last) = (archive_years.start(), archive_years.end());
-    let span = (2 * YEARS_ON_EACH_SIDE).min(last - first);
-    let start = (selected_year - YEARS_ON_EACH_SIDE).clamp(first, last - span);
-    start..=start + span
 }
 
 fn title(ui: &mut Ui, display: &HistoryEntries, show_day_tag: bool) {
@@ -176,16 +190,11 @@ fn row(
     units: Units,
     year: i32,
     average_high: Option<f64>,
-    pinned: bool,
 ) -> Option<NaiveDate> {
     let colors = theme::colors(ui);
     let entry = display.in_year(year);
     let offset = year - display.date().year();
-    let note = if pinned {
-        Some("Current".to_owned())
-    } else {
-        table.show_notes.then(|| year_note(offset))
-    };
+    let note = table.show_notes.then(|| year_note(offset));
     table.row(ui, |columns| {
         let opened = year_cell(&mut columns[0], year, entry, offset == 0, note);
         match entry {
@@ -271,7 +280,7 @@ fn year_cell(
             };
             if let Some(note) = note.filter(|_| !entry.is_some_and(|entry| entry.reading.marked()))
             {
-                ui.label(theme::text(note, theme::sans(11.0), muted));
+                ui.add(egui_label(note, 11.0, muted));
             }
             opened
         })
@@ -282,9 +291,14 @@ fn year_cell(
         DailySource::ArchivedForecast => Some("Archived forecast"),
         _ => None,
     }) {
-        ui.label(theme::text(tag, theme::sans(10.0), muted));
+        ui.add(egui_label(tag, 10.0, muted));
     }
     opened
+}
+
+fn egui_label(text: impl Into<String>, size: f32, color: Color32) -> eframe::egui::Label {
+    eframe::egui::Label::new(theme::text(text, theme::sans(size), color))
+        .wrap_mode(TextWrapMode::Truncate)
 }
 
 /// How far the day's high is from average, such as "+5°F", colored warm or cool.

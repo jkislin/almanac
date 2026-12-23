@@ -28,6 +28,7 @@ pub(crate) enum Action {
     OpenDate(NaiveDate),
     SetDataMode(DataMode),
     SetDailySource(DailySource),
+    SetHistoryOverlay(dashboard::Overlay, bool),
     SetUnits(Units),
     SetTheme(Theme),
     ScrollToTop,
@@ -43,6 +44,7 @@ pub struct Alnomac {
     daily_source: DailySource,
     weather: WeatherData,
     units: Units,
+    history_overlays: dashboard::Overlays,
     /// Set when the next frame should start with the page scrolled to the top.
     scroll_to_top: bool,
 }
@@ -63,6 +65,7 @@ impl Alnomac {
             daily_source: DailySource::default(),
             weather,
             units: Units::default(),
+            history_overlays: dashboard::Overlays::default(),
             scroll_to_top: false,
         }
     }
@@ -197,6 +200,7 @@ impl Alnomac {
                     source: self.daily_source,
                     data: &self.weather,
                     now,
+                    overlays: self.history_overlays,
                 },
             ),
             None => welcome::show(
@@ -228,6 +232,9 @@ impl Alnomac {
                 self.set_data_mode(mode, ctx);
             }
             Action::SetDailySource(source) => self.daily_source = source,
+            Action::SetHistoryOverlay(overlay, enabled) => {
+                self.history_overlays.set(overlay, enabled)
+            }
             Action::SetUnits(units) => self.units = units,
             Action::SetTheme(theme) => theme::set_window_theme(ctx, theme),
             Action::ScrollToTop => self.scroll_to_top = true,

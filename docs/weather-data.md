@@ -34,7 +34,7 @@ This is preferable to deriving a high and low from intermittent station readings
 
 ## NWS: current forecasts
 
-[`src/weather_data/forecast.rs`](../src/weather_data/forecast.rs) calls the [NWS point forecast](https://www.weather.gov/documentation/services-web-api) at `GET /gridpoints/{office}/{x},{y}/forecast`. The fixed grid keys in `stations.rs` were checked against `/points` at each station. Daytime highs are paired with the following overnight low, based on the period start in the city's time zone. That low is not necessarily the minimum inside midnight-to-midnight on the same calendar date. Missing periods stay blank. The same **vs average** card compares the forecast with the observed baseline and marks the forecast values with `*`; the source link includes the update time on hover.
+[`src/weather_data/forecast.rs`](../src/weather_data/forecast.rs) reads the [NWS grid forecast](https://weather-gov.github.io/api/gridpoints) at `GET /gridpoints/{office}/{x},{y}`. The shorter `/forecast` response can drop the daytime high once the evening starts, while the grid's `maxTemperature` and `minTemperature` layers can still contain it. The fixed grid keys in `stations.rs` were checked against `/points` at each station. Daytime highs are paired with the following overnight low in the city's time zone; that low is not necessarily the minimum between midnight and midnight on the same calendar date. If an update drops one temperature, the app keeps its previous value for that date when available and notes the earlier issue time on hover. It does not substitute a temperature from another date. The **vs average** card marks forecast values with `*` and uses only observed history for the reference ranges.
 
 ## Iowa State IEM: forecasts for past gaps
 
@@ -43,6 +43,10 @@ If neither observed feed has a usable daily pair for a past date, [`src/weather_
 History uses one preferred reading per date: **NOAA/NCEI → preliminary RCC ACIS → forecast**. The year table labels preliminary and forecast rows; the chart uses hollow diamonds and a labeled hover readout for forecasts, without joining them to the observed line. Latest values don't replace forecast highs or lows. A date with no usable reading stays blank, and forecasts never feed the records or averages.
 
 A value beyond the observed range has a hollow marker at the nearer endpoint. Hover over the marker to see **Above archived range** or **Below archived range**. It does not move the range endpoints.
+
+## Optional history overlays
+
+The baseline lines show the mean high and low for the same calendar day in 1991–2020. The rolling lines use the observed years within two calendar years on either side of each plotted year, with at least three readings per point. Records, reference ranges, and both overlays exclude forecasts.
 
 ## Refresh and verification
 

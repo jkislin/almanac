@@ -36,6 +36,14 @@ pub(super) struct Reading {
     pub(super) precip_mm: Option<f64>,
 }
 
+pub(super) struct View<'a> {
+    pub(super) day: Option<&'a ArchiveDay<'a>>,
+    pub(super) units: Units,
+    pub(super) mode: DataMode,
+    pub(super) is_today: bool,
+    pub(super) history_loading: bool,
+}
+
 impl Reading {
     pub(super) fn observed(weather: Weather, source: DailySource) -> Self {
         Self {
@@ -90,13 +98,17 @@ impl Reading {
 
 pub(super) fn show(
     ui: &mut Ui,
-    day: Option<&ArchiveDay<'_>>,
+    view: View<'_>,
     reading: Reading,
-    units: Units,
-    mode: DataMode,
-    is_today: bool,
     footer: impl FnOnce(&mut Ui),
 ) -> Rect {
+    let View {
+        day,
+        units,
+        mode,
+        is_today,
+        history_loading,
+    } = view;
     let compact = ui.available_width() < COMPACT_BELOW_WIDTH;
     let side_padding = if compact { 14 } else { 19 };
     let frame = Frame::new()
@@ -108,34 +120,7 @@ pub(super) fn show(
         ui.spacing_mut().item_spacing.y = 3.0;
         header(ui, day, compact, mode, is_today);
         ui.add_space(8.0);
-        if let Some(day) = day {
-            temperature_rows(ui, day, &reading, units);
-        } else {
-            ui.horizontal_wrapped(|ui| {
-                reading_value(
-                    ui,
-                    "High",
-                    reading.high_c,
-                    units,
-                    reading.marked(),
-                    !compact,
-                );
-                ui.add_space(14.0);
-                reading_value(
-                    ui,
-                    reading.low_label(),
-                    reading.low_c,
-                    units,
-                    reading.marked(),
-                    !compact,
-                );
-            });
-            ui.label(theme::text(
-                "No observed range for this calendar day.",
-                theme::sans(12.0),
-                ON_FOREST_MUTED,
-            ));
-        }
+        temperature_rows(ui, day, &reading, units, history_loading);
         footer(ui);
     })
     .response;
@@ -230,22 +215,28 @@ fn reading_value(
     ));
 }
 
-fn temperature_rows(ui: &mut Ui, selection: &ArchiveDay<'_>, reading: &Reading, units: Units) {
-    let history = selection.history;
-    let records = &history.records;
-    let baseline = history.baseline;
+fn temperature_rows(
+    ui: &mut Ui,
+    selection: Option<&ArchiveDay<'_>>,
+    reading: &Reading,
+    units: Units,
+    history_loading: bool,
+) {
+    let history = selection.map(|selection| selection.history);
+    let baseline = history.and_then(|history| history.baseline);
     let inline = ui.available_width() >= INLINE_RANGE_MIN_WIDTH;
     let highs = TemperatureRange {
         name: "High",
-        minimum: records.lowest_high,
-        maximum: records.highest_high,
+        endpoints: history
+            .map(|history| (history.records.lowest_high, history.records.highest_high)),
         celsius: |weather| weather.high_c,
+        history_loading,
     };
     let lows = TemperatureRange {
         name: reading.low_label(),
-        minimum: records.lowest_low,
-        maximum: records.highest_low,
+        endpoints: history.map(|history| (history.records.lowest_low, history.records.highest_low)),
         celsius: |weather| weather.low_c,
+        history_loading,
     };
     highs.row(
         ui,
@@ -272,9 +263,9 @@ fn temperature_rows(ui: &mut Ui, selection: &ArchiveDay<'_>, reading: &Reading, 
 /// A high or low temperature range and the instances that set its endpoints.
 struct TemperatureRange {
     name: &'static str,
-    minimum: Instance,
-    maximum: Instance,
+    endpoints: Option<(Instance, Instance)>,
     celsius: fn(Weather) -> f64,
+    history_loading: bool,
 }
 
 impl TemperatureRange {
@@ -330,8 +321,27 @@ impl TemperatureRange {
         baseline: Option<TemperatureBaseline>,
     ) {
         let celsius = self.celsius;
-        let lowest = celsius(self.minimum.weather);
-        let highest = celsius(self.maximum.weather);
+        let Some((minimum, maximum)) = self.endpoints else {
+            // Reserve the track independently of the forecast. This isn't a temperature scale
+            // until the historical endpoints are known.
+            let (rect, _) =
+                ui.allocate_exact_size(vec2(ui.available_width(), 17.0), Sense::hover());
+            let y = rect.center().y;
+            let stroke = Stroke::new(1.0_f32, ON_FOREST_MUTED.gamma_multiply(0.35));
+            ui.painter().line_segment(
+                [pos2(rect.left() + 5.0, y), pos2(rect.right() - 5.0, y)],
+                stroke,
+            );
+            let label = if self.history_loading {
+                "Loading observed range…"
+            } else {
+                "No observed range"
+            };
+            ui.label(theme::text(label, theme::sans(10.5), ON_FOREST_MUTED));
+            return;
+        };
+        let lowest = celsius(minimum.weather);
+        let highest = celsius(maximum.weather);
         let scale = RangeScale::new(lowest, highest);
         let deviations = deviation_values(baseline, lowest, highest);
         deviation_labels(ui, &scale, units, deviations);
@@ -397,8 +407,8 @@ impl TemperatureRange {
         range_labels(
             ui,
             [
-                label(lowest, self.minimum.year()),
-                label(highest, self.maximum.year()),
+                label(lowest, minimum.year()),
+                label(highest, maximum.year()),
             ],
             average_label,
         );

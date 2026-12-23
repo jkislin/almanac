@@ -18,6 +18,7 @@ use crate::{
 use chrono::{DateTime, NaiveDate, Utc};
 use eframe::egui::{Align, FontSelection, Layout, Rect, TextWrapMode, Ui, WidgetText};
 use temperature_chart::HistoryEntries;
+pub(crate) use temperature_chart::{Overlay, Overlays};
 
 /// From this width the page splits into a main column and a side column holding the map.
 const TWO_COLUMNS_MIN_WIDTH: f32 = 892.0;
@@ -52,6 +53,7 @@ pub(crate) fn show(
         source,
         data,
         now,
+        overlays,
     } = weather;
     let station = if mode == DataMode::Real {
         place.station()
@@ -73,25 +75,14 @@ pub(crate) fn show(
             .map(|history| selection.archive_day(history))
     };
     let display = HistoryEntries::new(selection, day.as_ref(), station, reports, data);
-    let recent_dates = std::iter::successors(selection.today().pred_opt(), |date| date.pred_opt())
-        .take(30)
-        .filter(|date| reports.observed(*date).is_some())
-        .collect();
-    let date_control = date_bar::show(
-        ui,
-        selection,
-        date_bar::Options {
-            history: &display,
-            real: station.is_some(),
-            recent_dates,
-        },
-    );
+    let date_pick = date_bar::show(ui, selection, mode);
     ui.add_space(10.0);
     let weather = WeatherView {
         mode,
         source,
         data,
         now,
+        overlays,
     };
     let (map_pick, source_pick) = reading_and_map(ui, place, atlas, mode, |ui| {
         if let Some(station) = station {
@@ -116,11 +107,14 @@ pub(crate) fn show(
                 });
             let frame = day_reading::show(
                 ui,
-                Some(day),
+                day_reading::View {
+                    day: Some(day),
+                    units,
+                    mode,
+                    is_today: selection.is_today(),
+                    history_loading: false,
+                },
                 reading,
-                units,
-                mode,
-                selection.is_today(),
                 |_| {},
             );
             (Some(frame), None)
@@ -145,7 +139,6 @@ pub(crate) fn show(
             observed::archive_source(ui, station);
         }
     }
-    let jump_to_chart = matches!(date_control, Some(date_bar::Choice::ShowHistory));
     let archive_refresh_failed = archive.refresh_failed() || recent.refresh_failed();
     let chart_action = if display.is_empty() {
         None
@@ -154,13 +147,9 @@ pub(crate) fn show(
             station,
             refresh_failed: archive_refresh_failed,
         };
-        temperature_chart::show(ui, &display, day.as_ref(), units, jump_to_chart, credits)
+        temperature_chart::show(ui, &display, day.as_ref(), units, weather.overlays, credits)
     };
 
-    let date_pick = match date_control {
-        Some(date_bar::Choice::OpenDate(date)) => Some(date),
-        _ => None,
-    };
     date_pick
         .map(Action::OpenDate)
         .or(source_pick)
@@ -174,6 +163,7 @@ pub(crate) struct WeatherView<'a> {
     pub(crate) source: DailySource,
     pub(crate) data: &'a WeatherData,
     pub(crate) now: DateTime<Utc>,
+    pub(crate) overlays: Overlays,
 }
 
 struct StationDay<'a> {
@@ -214,11 +204,15 @@ fn show_station_day(
     );
     let frame = day_reading::show(
         ui,
-        archive_day,
+        day_reading::View {
+            day: archive_day,
+            units,
+            mode: DataMode::Real,
+            is_today: selection.is_today(),
+            history_loading: matches!(archive, Status::Loading)
+                || matches!(recent, Status::Loading),
+        },
         reading,
-        units,
-        DataMode::Real,
-        selection.is_today(),
         |ui| {
             if selection.is_today() {
                 observed::current(

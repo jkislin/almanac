@@ -18,7 +18,6 @@ pub(super) struct Entry {
 
 pub(in crate::dashboard) struct HistoryEntries {
     date: NaiveDate,
-    current_year: i32,
     entries: Vec<Entry>,
 }
 
@@ -62,19 +61,11 @@ impl HistoryEntries {
                 })
                 .collect()
         };
-        Self {
-            date,
-            current_year: today.year(),
-            entries,
-        }
+        Self { date, entries }
     }
 
     pub(in crate::dashboard) fn date(&self) -> NaiveDate {
         self.date
-    }
-
-    pub(super) fn current_year(&self) -> i32 {
-        self.current_year
     }
 
     pub(in crate::dashboard) fn is_empty(&self) -> bool {
@@ -104,24 +95,5 @@ impl HistoryEntries {
             .iter()
             .find(|entry| entry.date.year() == year)
             .copied()
-    }
-
-    pub(in crate::dashboard) fn before(&self, year: i32) -> Option<NaiveDate> {
-        self.entries
-            .iter()
-            .find(|entry| entry.date.year() < year)
-            .map(|entry| entry.date)
-    }
-
-    pub(in crate::dashboard) fn after(&self, year: i32) -> Option<NaiveDate> {
-        self.entries
-            .iter()
-            .rev()
-            .find(|entry| entry.date.year() > year)
-            .map(|entry| entry.date)
-    }
-
-    pub(in crate::dashboard) fn dates(&self) -> impl Iterator<Item = NaiveDate> + '_ {
-        self.entries.iter().map(|entry| entry.date)
     }
 }

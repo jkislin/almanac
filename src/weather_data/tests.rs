@@ -142,16 +142,26 @@ fn recent_station_data_keep_the_exact_site_skip_missing_and_yield_to_noaa() {
 
 #[test]
 fn the_point_forecast_pairs_the_day_with_its_following_night() {
-    let response = r#"{"properties":{"updateTime":"2026-08-16T16:00:00Z","periods":[
-        {"startTime":"2026-08-16T09:00:00-07:00","isDaytime":true,"temperature":77,"temperatureUnit":"F"},
-        {"startTime":"2026-08-17T01:00:00Z","isDaytime":false,"temperature":59,"temperatureUnit":"F"},
-        {"startTime":"2026-08-17T18:00:00Z","isDaytime":true,"temperature":null,"temperatureUnit":"F"},
-        {"startTime":"2026-08-18T01:00:00Z","isDaytime":false,"temperature":13,"temperatureUnit":"C"}]}}"#;
+    let response = r#"{"properties":{"updateTime":"2026-08-16T16:00:00Z",
+        "maxTemperature":{"uom":"wmoUnit:degF","values":[
+            {"validTime":"2026-08-16T09:00:00-07:00/PT11H","value":77},
+            {"validTime":"2026-08-17T14:00:00Z/PT12H","value":null}]},
+        "minTemperature":{"uom":"wmoUnit:degC","values":[
+            {"validTime":"2026-08-16T09:00:00-07:00/PT1H","value":4},
+            {"validTime":"2026-08-17T02:00:00Z/PT14H","value":15},
+            {"validTime":"2026-08-18T02:00:00Z/PT14H","value":13}]}}}"#;
     let forecast = forecast::parse(response.as_bytes(), chrono_tz::America::Los_Angeles).unwrap();
     let day = forecast.reading(date(2026, 16)).unwrap().day;
     assert_eq!(day.high_c, Some(25.0));
     assert_eq!(day.overnight_low_c, Some(15.0));
-    assert!(forecast.reading(date(2026, 15)).is_none());
+    assert_eq!(
+        forecast
+            .reading(date(2026, 15))
+            .unwrap()
+            .day
+            .overnight_low_c,
+        Some(4.0)
+    );
     let next = forecast.reading(date(2026, 17)).unwrap().day;
     assert_eq!(next.high_c, None);
     assert_eq!(next.overnight_low_c, Some(13.0));
@@ -185,10 +195,12 @@ fn the_archived_forecast_requires_the_requested_station_run_and_local_day() {
 
 #[test]
 fn a_forecast_that_rolls_off_the_feed_keeps_its_original_run_time() {
-    let response = r#"{"properties":{"updateTime":"2026-08-16T16:00:00Z","periods":[
-        {"startTime":"2026-08-16T09:00:00-07:00","isDaytime":true,"temperature":77,"temperatureUnit":"F"}]}}"#;
-    let updated = r#"{"properties":{"updateTime":"2026-08-17T17:00:00Z","periods":[
-        {"startTime":"2026-08-17T10:00:00-07:00","isDaytime":true,"temperature":80,"temperatureUnit":"F"}]}}"#;
+    let response = r#"{"properties":{"updateTime":"2026-08-16T16:00:00Z",
+        "maxTemperature":{"uom":"wmoUnit:degF","values":[{"validTime":"2026-08-16T09:00:00-07:00/PT12H","value":77}]},
+        "minTemperature":{"uom":"wmoUnit:degF","values":[]}}}"#;
+    let updated = r#"{"properties":{"updateTime":"2026-08-17T17:00:00Z",
+        "maxTemperature":{"uom":"wmoUnit:degF","values":[{"validTime":"2026-08-17T10:00:00-07:00/PT12H","value":80}]},
+        "minTemperature":{"uom":"wmoUnit:degF","values":[]}}}"#;
     let zone = chrono_tz::America::Los_Angeles;
     let old = forecast::parse(response.as_bytes(), zone).unwrap();
     let mut next = forecast::parse(updated.as_bytes(), zone).unwrap();
@@ -199,6 +211,29 @@ fn a_forecast_that_rolls_off_the_feed_keeps_its_original_run_time() {
         old.reading(date(2026, 16)).unwrap().issued_at
     );
     assert_eq!(retained.day.high_c, Some(25.0));
+}
+
+#[test]
+fn the_evening_grid_update_keeps_the_high_and_does_not_use_the_morning_low() {
+    let earlier = r#"{"properties":{"updateTime":"2026-12-22T19:11:53+00:00",
+        "maxTemperature":{"uom":"wmoUnit:degC","values":[{"validTime":"2026-12-22T13:00:00+00:00/PT12H","value":8.333333333333334}]},
+        "minTemperature":{"uom":"wmoUnit:degC","values":[
+            {"validTime":"2026-12-22T13:00:00+00:00/PT1H","value":1.6666666666666667},
+            {"validTime":"2026-12-23T00:00:00+00:00/PT14H","value":4.444444444444445}]}}}"#;
+    let updated = r#"{"properties":{"updateTime":"2026-12-23T01:00:00+00:00",
+        "maxTemperature":{"uom":"wmoUnit:degC","values":[{"validTime":"2026-12-23T12:00:00+00:00/PT13H","value":16.1}]},
+        "minTemperature":{"uom":"wmoUnit:degC","values":[{"validTime":"2026-12-23T01:00:00+00:00/PT13H","value":5.0}]}}}"#;
+    let zone = chrono_tz::America::New_York;
+    let earlier = forecast::parse(earlier.as_bytes(), zone).unwrap();
+    let today = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
+    let original = earlier.reading(today).unwrap();
+    assert_eq!(original.day.overnight_low_c, Some(4.444444444444445));
+    let mut updated = forecast::parse(updated.as_bytes(), zone).unwrap();
+    updated.retain_recent(&earlier, today);
+    let combined = updated.reading(today).unwrap();
+    assert_eq!(combined.day.high_c, original.day.high_c);
+    assert_eq!(combined.day.overnight_low_c, Some(5.0));
+    assert_eq!(combined.earlier_issue, Some(original.issued_at));
 }
 
 /// Opt in with `cargo test --locked live_endpoints -- --ignored`.

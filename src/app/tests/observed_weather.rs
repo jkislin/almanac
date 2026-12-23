@@ -11,10 +11,12 @@ USW00024233,2025-08-16,0.0,\"T,,W,2400\",23.3,\",,W\",15.0,\",,W\"\n";
 const LATEST: &str = r#"{"properties":{"timestamp":"2026-08-17T01:35:00+00:00","temperature":{"unitCode":"wmoUnit:degC","value":16.1}}}"#;
 const RECENT: &str = r#"{"meta":{"sids":["USW00024233 6"]},"data":[
     ["2026-08-15",["80"," "],["60"," "],["T"," "]]]}"#;
-const FORECAST: &str = r#"{"properties":{"updateTime":"2026-08-16T19:00:00Z","periods":[
-    {"startTime":"2026-08-16T13:00:00-07:00","isDaytime":true,"temperature":77,"temperatureUnit":"F"},
-    {"startTime":"2026-08-16T18:00:00-07:00","isDaytime":false,"temperature":59,"temperatureUnit":"F"},
-    {"startTime":"2026-08-17T06:00:00-07:00","isDaytime":true,"temperature":75,"temperatureUnit":"F"}]}}"#;
+const FORECAST: &str = r#"{"properties":{"updateTime":"2026-08-16T19:00:00Z",
+    "maxTemperature":{"uom":"wmoUnit:degF","values":[
+        {"validTime":"2026-08-16T13:00:00-07:00/PT6H","value":77},
+        {"validTime":"2026-08-17T07:00:00-07:00/PT12H","value":75}]},
+    "minTemperature":{"uom":"wmoUnit:degF","values":[
+        {"validTime":"2026-08-16T19:00:00-07:00/PT13H","value":59}]}}}"#;
 const GFS_MOS: &str = r#"{"data":[
     {"station":"KSEA","model":"GFS","runtime_utc":"2026-08-13T12:00:00.000","ftime_utc":"2026-08-14T12:00:00.000","n_x":54},
     {"station":"KSEA","model":"GFS","runtime_utc":"2026-08-13T12:00:00.000","ftime_utc":"2026-08-15T00:00:00.000","n_x":70}] }"#;
@@ -78,12 +80,32 @@ fn shows_the_live_station_temperature_separately_from_cited_daily_history() {
         .find("· Seattle–Tacoma International Airport (KSEA)")
         .is_some());
     assert!(ui.find("Today vs average").is_some());
+    let comparison = ui.background_at(ui.find("Today vs average").unwrap()).rect;
+    // The historical tracks and baseline do not need a forecast response to paint.
+    let tracks = ui
+        .output
+        .shapes
+        .iter()
+        .filter(|clipped| match &clipped.shape {
+            eframe::egui::Shape::Mesh(mesh) => {
+                let bounds = mesh.calc_bounds();
+                comparison.contains_rect(bounds) && (bounds.height() - 5.0).abs() < 0.1
+            }
+            _ => false,
+        })
+        .count();
+    assert_eq!(tracks, 2);
+    assert!(ui.find("1991–2020 baseline").is_some());
+    assert!(
+        ui.find("The NWS forecast is unavailable.").is_some()
+            || ui.find("Loading the NWS forecast…").is_some()
+    );
     assert!(ui.find("August 16 · 3 archive instances").is_some());
     assert!(ui
         .find("· Seattle–Tacoma International Airport (USW00024233)")
         .is_some());
 
-    ui.click("Last year");
+    ui.choose_year(2025);
     assert!(ui.find("August 16, 2025").is_some());
     assert!(ui.find("This day vs average").is_some());
     assert!(ui.find("Latest observation").is_none());
@@ -170,7 +192,7 @@ fn today_upcoming_and_recent_days_show_the_right_kind_of_temperature() {
         .find("August 16 · 3 archive instances · 1 forecast")
         .is_some());
 
-    ui.click("Last year");
+    ui.choose_year(2025);
     let table = ui
         .background_at(ui.find("Compare years for Aug 16").unwrap())
         .rect;
@@ -181,14 +203,15 @@ fn today_upcoming_and_recent_days_show_the_right_kind_of_temperature() {
     ui.click_at(current);
     assert_eq!(ui.selected().date(), today);
 
-    ui.click("10 years ago");
+    ui.choose_year(2016);
     let table = ui
         .background_at(ui.find("Compare years for Aug 16").unwrap())
         .rect;
+    ui.scroll_at(table.center(), 800.0);
     assert!(ui.text_positions("2026*").any(|at| table.contains(at)));
     ui.click("Today");
 
-    ui.click("Day ›");
+    ui.choose_day(17);
     assert!(ui.find("August 17, 2026").is_some());
     assert!(ui.find("This day vs average").is_some());
     assert!(ui.find("75°F*").is_some());
@@ -196,7 +219,7 @@ fn today_upcoming_and_recent_days_show_the_right_kind_of_temperature() {
     assert!(ui.find("—").is_some());
     assert!(ui.find("Latest observation").is_none());
 
-    ui.click("Yesterday");
+    ui.choose_day(15);
     assert!(ui.find("August 15, 2026").is_some());
     assert!(ui.find("RCC ACIS / NOAA NOWData").is_some());
     assert!(ui.find("80°F*").is_some());
@@ -214,8 +237,7 @@ fn a_past_gap_can_show_an_archived_forecast_without_creating_an_archive_instance
     ui.app
         .weather
         .load_archived_forecast_fixture(seattle, date, run, GFS_MOS);
-    ui.click("Yesterday");
-    ui.click("‹ Day");
+    ui.choose_day(14);
     assert_eq!(ui.selected().date(), date);
     assert!(ui.find("This day vs average").is_some());
     assert!(ui.find("70°F*").is_some());
@@ -251,7 +273,7 @@ fn automatic_prefers_noaa_but_the_source_picker_can_show_the_acis_report() {
     ui.app
         .weather
         .load_recent_fixture(seattle, overlap, FORECAST, today_after_overlap);
-    ui.click("Last year");
+    ui.choose_year(2025);
     assert!(ui.find("74°F").is_some());
     assert!(ui.find("Daily temperatures source").is_some());
     ui.click("Automatic");
