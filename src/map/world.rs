@@ -5,6 +5,9 @@ use crate::theme::MapColors;
 use eframe::egui::{self, Color32, Painter, Pos2, Rect, Stroke};
 use std::ops::Range;
 
+#[cfg(test)]
+mod tests;
+
 /// `scripts/make_map.py` regenerates this file.
 const MAP_DATA: &str = include_str!("../../assets/world.txt");
 
@@ -58,11 +61,25 @@ impl Polygon {
     }
 }
 
+pub(super) struct Border {
+    points: Vec<Pos2>,
+    bounds: Rect,
+}
+
+impl Border {
+    fn new(points: Vec<Pos2>) -> Option<Self> {
+        (points.len() > 1).then(|| Self {
+            bounds: Rect::from_points(&points),
+            points,
+        })
+    }
+}
+
 /// Projected basemap layers, loaded once and reused as the user pans or zooms.
 pub(super) struct WorldMap {
     pub(super) land: Vec<Polygon>,
     pub(super) lakes: Vec<Polygon>,
-    pub(super) borders: Vec<Vec<Pos2>>,
+    pub(super) borders: Vec<Border>,
 }
 
 impl WorldMap {
@@ -80,7 +97,7 @@ impl WorldMap {
             };
             let polygon = || Polygon::from_rings(coordinates.split('|').map(parse_points));
             match layer {
-                "B" => map.borders.push(parse_points(coordinates)),
+                "B" => map.borders.extend(Border::new(parse_points(coordinates))),
                 "L" => map.land.extend(polygon()),
                 "W" => map.lakes.extend(polygon()),
                 _ => {}
@@ -90,18 +107,39 @@ impl WorldMap {
     }
 
     pub(super) fn draw(&self, painter: &Painter, transform: Transform, colors: &MapColors) {
+        // Include enough room for the strokes and antialiasing at the clip edge.
+        let visible = transform.rect_to_world(painter.clip_rect().expand(2.0));
         painter.rect_filled(transform.rect, 0, colors.water);
-        draw_polygons(painter, transform, &self.land, colors.land, colors.coast);
-        draw_polygons(painter, transform, &self.lakes, colors.water, colors.coast);
-        for border in self.borders.iter().filter(|border| border.len() > 1) {
-            painter.add(egui::Shape::line(
-                border
-                    .iter()
-                    .map(|&point| transform.to_screen(point))
-                    .collect(),
-                Stroke::new(0.6, colors.borders),
-            ));
-        }
+        draw_polygons(
+            painter,
+            transform,
+            visible,
+            &self.land,
+            colors.land,
+            colors.coast,
+        );
+        draw_polygons(
+            painter,
+            transform,
+            visible,
+            &self.lakes,
+            colors.water,
+            colors.coast,
+        );
+        let stroke = Stroke::new(0.6_f32, colors.borders);
+        painter.extend(
+            self.borders
+                .iter()
+                .filter(|border| visible.intersects(border.bounds))
+                .map(|border| {
+                    let points = border
+                        .points
+                        .iter()
+                        .map(|&point| transform.to_screen(point))
+                        .collect();
+                    egui::Shape::line(points, stroke)
+                }),
+        );
         draw_graticule(painter, transform, colors.grid);
     }
 }
@@ -120,44 +158,39 @@ fn parse_points(ring: &str) -> Vec<Pos2> {
 fn draw_polygons(
     painter: &Painter,
     transform: Transform,
+    visible: Rect,
     polygons: &[Polygon],
     fill: Color32,
     outline: Color32,
 ) {
-    let on_screen: Vec<&Polygon> = polygons
-        .iter()
-        .filter(|polygon| {
-            transform
-                .rect
-                .intersects(transform.rect_to_screen(polygon.bounds))
-        })
-        .collect();
-
     let mut mesh = egui::Mesh::default();
-    for polygon in &on_screen {
-        let offset = mesh.vertices.len() as u32;
+    let mut outlines = Vec::new();
+    let stroke = Stroke::new(0.8_f32, outline);
+    for polygon in polygons
+        .iter()
+        .filter(|polygon| visible.intersects(polygon.bounds))
+    {
+        let offset = mesh.vertices.len();
         for &point in &polygon.points {
             mesh.colored_vertex(transform.to_screen(point), fill);
         }
         mesh.indices
-            .extend(polygon.triangles.iter().map(|&i| offset + i as u32));
-    }
-    painter.add(egui::Shape::mesh(mesh));
-
-    for polygon in on_screen {
+            .extend(polygon.triangles.iter().map(|&i| (offset + i) as u32));
         for ring in &polygon.rings {
-            let points = polygon.points[ring.clone()]
-                .iter()
-                .map(|&point| transform.to_screen(point))
-                .collect();
-            painter.add(egui::Shape::closed_line(points, Stroke::new(0.8, outline)));
+            let vertices = &mesh.vertices[offset + ring.start..offset + ring.end];
+            let points = vertices.iter().map(|vertex| vertex.pos).collect();
+            outlines.push(egui::Shape::closed_line(points, stroke));
         }
     }
+    if !mesh.is_empty() {
+        painter.add(egui::Shape::mesh(mesh));
+    }
+    painter.extend(outlines);
 }
 
 /// Faint meridians and parallels every 30 degrees.
 fn draw_graticule(painter: &Painter, t: Transform, color: Color32) {
-    let stroke = Stroke::new(0.45, color);
+    let stroke = Stroke::new(0.45_f32, color);
     for lon in (-180..=180).step_by(30) {
         painter.line_segment(
             [

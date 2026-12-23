@@ -72,7 +72,7 @@ impl Axes {
         for tick in 0..=tick_count {
             let degrees = self.bottom_tick + tick as f64 * self.degree_step;
             let y = self.temperature_y(degrees);
-            painter.hline(area.x_range(), y, Stroke::new(1.0, colors.line));
+            painter.hline(area.x_range(), y, Stroke::new(1.0_f32, colors.line));
             painter.text(
                 pos2(area.left() - 8.0, y),
                 Align2::RIGHT_CENTER,
@@ -89,7 +89,7 @@ impl Axes {
             painter.vline(
                 x,
                 self.area.top()..=self.area.bottom() + 4.0,
-                Stroke::new(1.0, colors.line),
+                Stroke::new(1.0_f32, colors.line),
             );
             painter.text(
                 pos2(x, self.area.bottom() + 7.0),

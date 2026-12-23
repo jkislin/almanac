@@ -1,93 +1,101 @@
-//! The built-in demo cities and the search over them.
+//! The built-in cities and the search over them.
 //!
-//! This is a small searchable set of locations, not a geocoding service. Each city's climate
-//! numbers are illustrative inputs to the simulated weather, not measurements.
+//! This is a small searchable set of locations with verified weather stations, not a geocoder.
 
 use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::Tz;
+use std::sync::LazyLock;
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 mod places;
+mod stations;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use places::PLACES;
+pub(crate) use stations::{Station, ThreadExSeries};
 
-/// The numbers that shape a city's simulated weather.
-#[derive(Clone, Copy)]
-pub(crate) struct Climate {
-    /// Typical daily high at the annual average, in °C.
-    pub(crate) mean_high_c: f64,
-    /// How far the typical high rises and falls over the year, in °C.
-    pub(crate) seasonal_swing_c: f64,
-    /// Typical gap between a day's high and low, in °C.
-    pub(crate) daily_range_c: f64,
-    /// Chance (0–1) that a day has precipitation.
-    pub(crate) wet_day_chance: f64,
-}
-
-/// A city with its map coordinates, local time zone, and demo weather inputs.
+/// A city with its map coordinates, local time zone, and source station.
 pub(crate) struct Place {
-    /// Stable identifier. Changing it changes the city's simulated weather.
     pub(crate) id: &'static str,
     pub(crate) city: &'static str,
-    /// The state, province, or other region shown with the city name, if useful.
-    region: Option<&'static str>,
-    pub(crate) country: &'static str,
+    region: &'static str,
+    country: &'static str,
     /// Additional names and abbreviations to match in search.
     aliases: &'static [&'static str],
     pub(crate) latitude: f32,
     pub(crate) longitude: f32,
     time_zone: Tz,
-    pub(crate) climate: Climate,
+    pub(crate) station: Station,
 }
 
 impl Place {
-    /// The calendar date it is here at the instant `now`.
-    pub(crate) fn local_day(&self, now: DateTime<Utc>) -> NaiveDate {
-        now.with_timezone(&self.time_zone).date_naive()
+    pub(crate) fn time_zone(&self) -> Tz {
+        self.time_zone
     }
 
-    /// The region and country, or just the country when there is no region.
+    pub(crate) fn local_time(&self, now: DateTime<Utc>) -> DateTime<Tz> {
+        now.with_timezone(&self.time_zone)
+    }
+
+    /// The calendar date it is here at the instant `now`.
+    pub(crate) fn local_day(&self, now: DateTime<Utc>) -> NaiveDate {
+        self.local_time(now).date_naive()
+    }
+
+    /// The region and country.
     pub(crate) fn area(&self) -> String {
-        match self.region {
-            Some(region) => format!("{region}, {}", self.country),
-            None => self.country.to_owned(),
-        }
+        format!("{}, {}", self.region, self.country)
     }
 
     /// For example "Seattle, Washington, United States".
     pub(crate) fn qualified_name(&self) -> String {
-        format!("{}, {}", self.city, self.area())
+        format!("{}, {}, {}", self.city, self.region, self.country)
     }
-}
-
-/// The cities offered as one-click suggestions on the start page.
-const FEATURED_IDS: [&str; 5] = ["nyc", "sea", "lon", "syd", "tyo"];
-
-pub(crate) fn featured() -> impl Iterator<Item = &'static Place> {
-    FEATURED_IDS
-        .iter()
-        .filter_map(|id| PLACES.iter().find(|place| place.id == *id))
 }
 
 /// Makes search ignore case, accents, and punctuation: "Montréal, QC" becomes
 /// "montreal qc".
 fn normalize(text: &str) -> String {
-    let plain: String = text
+    let mut normalized = String::new();
+    let mut needs_space = false;
+    for character in text
         .nfd()
-        .filter(|&character| !is_combining_mark(character))
+        .filter(|&c| !is_combining_mark(c))
         .flat_map(char::to_lowercase)
-        .map(|character| {
-            if character.is_alphanumeric() {
-                character
-            } else {
-                ' '
+    {
+        if character.is_alphanumeric() {
+            if needs_space {
+                normalized.push(' ');
+                needs_space = false;
             }
-        })
-        .collect();
-    plain.split_whitespace().collect::<Vec<_>>().join(" ")
+            normalized.push(character);
+        } else {
+            needs_space = !normalized.is_empty();
+        }
+    }
+    normalized
 }
+
+/// City names and aliases are immutable. Index them once, not every time the popup repaints.
+struct SearchEntry {
+    place: &'static Place,
+    city: String,
+    full_name: String,
+    aliases: Vec<String>,
+}
+
+static SEARCH_INDEX: LazyLock<Vec<SearchEntry>> = LazyLock::new(|| {
+    PLACES
+        .iter()
+        .map(|place| SearchEntry {
+            place,
+            city: normalize(place.city),
+            full_name: normalize(&place.qualified_name()),
+            aliases: place.aliases.iter().map(|alias| normalize(alias)).collect(),
+        })
+        .collect()
+});
 
 /// How well a city matches a search, best first.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -99,34 +107,31 @@ enum Relevance {
 }
 
 /// `query` must already be normalized.
-fn relevance(place: &Place, query: &str) -> Option<Relevance> {
-    let city = normalize(place.city);
-    let full_name = normalize(&place.qualified_name());
-    if city == query || full_name == query {
+fn relevance(entry: &SearchEntry, query: &str) -> Option<Relevance> {
+    if entry.city == query || entry.full_name == query {
         return Some(Relevance::ExactName);
     }
-    let aliases: Vec<_> = place.aliases.iter().map(|alias| normalize(alias)).collect();
-    if aliases.iter().any(|alias| alias == query) {
+    if entry.aliases.iter().any(|alias| alias == query) {
         return Some(Relevance::Alias);
     }
-    if city.starts_with(query) || full_name.starts_with(query) {
+    if entry.city.starts_with(query) || entry.full_name.starts_with(query) {
         return Some(Relevance::NamePrefix);
     }
-    let contains_all_words = query
-        .split_whitespace()
-        .all(|word| full_name.contains(word) || aliases.iter().any(|alias| alias.contains(word)));
+    let contains_all_words = query.split_whitespace().all(|word| {
+        entry.full_name.contains(word) || entry.aliases.iter().any(|alias| alias.contains(word))
+    });
     contains_all_words.then_some(Relevance::ContainsAllWords)
 }
 
-/// Cities matching `query`, best match first; every city for an empty query.
+/// Cities matching `query`, best match first; all supported cities for an empty query.
 pub(crate) fn search(query: &str) -> Vec<&'static Place> {
     let query = normalize(query);
     if query.is_empty() {
         return PLACES.iter().collect();
     }
-    let mut ranked_matches: Vec<_> = PLACES
+    let mut ranked_matches: Vec<_> = SEARCH_INDEX
         .iter()
-        .filter_map(|place| relevance(place, &query).map(|rank| (rank, place)))
+        .filter_map(|entry| relevance(entry, &query).map(|rank| (rank, entry.place)))
         .collect();
     // The sort is stable, so equally relevant cities keep their order in the table.
     ranked_matches.sort_by_key(|&(rank, _)| rank);

@@ -1,36 +1,41 @@
-//! The bar across the top of every page: brand, Home, city search, data notice, unit toggle and
+//! The bar across the top of every page: brand, Home, city search, weather status, unit toggle and
 //! light/dark switch.
 
 use crate::{
     app::Action,
     archive::Units,
-    icons::{self, Icon},
+    icons::Icon,
     layout::{self, PAGE_SIDE_MARGIN},
     search::PlaceSearch,
-    theme, APP_NAME,
+    theme,
+    weather_data::Availability,
+    APP_NAME,
 };
 use eframe::egui::{
-    vec2, Button, Context, Frame, Margin, Sense, Theme, TopBottomPanel, Ui, WidgetInfo, WidgetType,
+    vec2, Button, Context, Frame, Margin, Theme, TopBottomPanel, Ui, WidgetInfo, WidgetType,
 };
 
 /// Below this window width the search field moves to its own row under the brand.
-const WIDE_MIN_WIDTH: f32 = 720.0;
+const WIDE_MIN_WIDTH: f32 = 760.0;
 const HEIGHT: f32 = 54.0;
 const HEIGHT_WITH_SEARCH_ROW: f32 = 98.0;
 const SEARCH_HEIGHT: f32 = 36.0;
 const SEARCH_MAX_WIDTH: f32 = 340.0;
-/// Room the data badge and the theme switch take beside the search field when the field has its
-/// own row.
-const BADGE_AND_SWITCH_ROOM: f32 = 179.0;
+
+#[derive(Clone, Copy)]
+pub(crate) struct CityControls {
+    pub(crate) units: Units,
+    pub(crate) availability: Availability,
+}
 
 /// Shows the bar. City controls (Home, search and units) only appear with a city open.
 pub(crate) fn show(
     ctx: &Context,
     search: &mut PlaceSearch,
-    city_units: Option<Units>,
+    city: Option<CityControls>,
     focus_search: bool,
 ) -> Option<Action> {
-    let search_below = city_units.is_some() && ctx.screen_rect().width() < WIDE_MIN_WIDTH;
+    let search_below = city.is_some() && ctx.screen_rect().width() < WIDE_MIN_WIDTH;
     let height = if search_below {
         HEIGHT_WITH_SEARCH_ROW
     } else {
@@ -48,10 +53,10 @@ pub(crate) fn show(
         )
         .show(ctx, |ui| {
             layout::centered_page(ui, |ui| {
-                let action = main_row(ui, city_units, search, search_below, focus_search);
-                if search_below {
+                let action = main_row(ui, city, search, search_below, focus_search);
+                if let Some(city) = city.filter(|_| search_below) {
                     ui.add_space(4.0);
-                    search_row(ui, search, focus_search).or(action)
+                    search_row(ui, search, city.availability, focus_search).or(action)
                 } else {
                     action
                 }
@@ -62,31 +67,32 @@ pub(crate) fn show(
 
 fn main_row(
     ui: &mut Ui,
-    city_units: Option<Units>,
+    city: Option<CityControls>,
     search: &mut PlaceSearch,
     search_below: bool,
     focus_search: bool,
 ) -> Option<Action> {
     ui.horizontal(|ui| {
+        ui.set_min_height(34.0);
         ui.spacing_mut().item_spacing.x = 10.0;
-        brand(ui);
-        let home = city_units.is_some()
+        ui.label(theme::text(
+            APP_NAME,
+            theme::display(23.0),
+            theme::colors(ui).ink,
+        ));
+        let home = city.is_some()
             && theme::chip(ui, "Home", false)
                 .on_hover_text("Return to the start page")
                 .clicked();
 
         let controls = layout::right_to_left(ui, |ui| {
-            let appearance = if search_below { None } else { theme_toggle(ui) };
-            let units = city_units.and_then(|units| unit_toggle(ui, units));
-            if !search_below {
-                demo_badge(ui);
-            }
-            let place = if city_units.is_some() && !search_below {
+            let appearance = theme_toggle(ui);
+            let units = city.and_then(|city| unit_toggle(ui, city.units));
+            let place = city.filter(|_| !search_below).and_then(|city| {
+                weather_status(ui, city.availability);
                 let width = ui.available_width().min(SEARCH_MAX_WIDTH);
                 search.show(ui, vec2(width, SEARCH_HEIGHT), focus_search)
-            } else {
-                None
-            };
+            });
             place
                 .map(Action::OpenPlace)
                 .or(units.map(Action::SetUnits))
@@ -98,28 +104,23 @@ fn main_row(
 }
 
 /// The narrow-window row. Home and the units stay above it.
-fn search_row(ui: &mut Ui, search: &mut PlaceSearch, focus_search: bool) -> Option<Action> {
+fn search_row(
+    ui: &mut Ui,
+    search: &mut PlaceSearch,
+    availability: Availability,
+    focus_search: bool,
+) -> Option<Action> {
     ui.horizontal(|ui| {
-        let width = ui.available_width() - BADGE_AND_SWITCH_ROOM;
-        let place = search.show(ui, vec2(width, SEARCH_HEIGHT), focus_search);
-        let appearance = layout::right_to_left(ui, |ui| {
-            let next_theme = theme_toggle(ui);
-            demo_badge(ui);
-            next_theme.map(Action::SetTheme)
-        });
-        appearance.or(place.map(Action::OpenPlace))
+        ui.spacing_mut().item_spacing.x = 10.0;
+        layout::right_to_left(ui, |ui| {
+            weather_status(ui, availability);
+            let width = ui.available_width();
+            search
+                .show(ui, vec2(width, SEARCH_HEIGHT), focus_search)
+                .map(Action::OpenPlace)
+        })
     })
     .inner
-}
-
-fn brand(ui: &mut Ui) {
-    let (mark, _) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::hover());
-    icons::brand_mark(ui.painter(), mark);
-    ui.label(theme::text(
-        APP_NAME,
-        theme::display(23.0),
-        theme::colors(ui).ink,
-    ));
 }
 
 /// The °C and °F buttons in right-to-left layout order.
@@ -157,11 +158,21 @@ fn theme_toggle(ui: &mut Ui) -> Option<Theme> {
     response.on_hover_text(label).clicked().then_some(target)
 }
 
-fn demo_badge(ui: &mut Ui) {
+fn weather_status(ui: &mut Ui, availability: Availability) {
     let colors = theme::colors(ui);
-    theme::badge(
-        ui,
-        theme::kicker("SIMULATED DATA", colors.green),
-        colors.mint,
-    );
+    let (label, hint, color) = match availability {
+        Availability::Available => return,
+        Availability::Loading => (
+            "Loading…",
+            "Loading weather reports and forecasts.",
+            colors.muted,
+        ),
+        Availability::Unavailable => (
+            "Unavailable",
+            "No weather data are available right now.",
+            colors.hot,
+        ),
+    };
+    ui.label(theme::text(label, theme::sans(11.0), color))
+        .on_hover_text(hint);
 }

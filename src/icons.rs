@@ -1,6 +1,5 @@
-//! Small line icons and the brand mark, drawn with egui's painter so no image files are needed.
+//! Small line icons drawn with egui's painter so no image files are needed.
 
-use crate::theme::{FOREST, ON_FOREST, ON_FOREST_MUTED};
 use eframe::egui::{self, vec2, Color32, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 
 /// The line icons used by the app's controls and panels.
@@ -8,8 +7,6 @@ use eframe::egui::{self, vec2, Color32, Painter, Pos2, Rect, Sense, Stroke, Ui, 
 pub(crate) enum Icon {
     Search,
     Calendar,
-    Up,
-    Clock,
     Plus,
     Minus,
     Fit,
@@ -53,14 +50,6 @@ impl Icon {
                 line(-3.5, -7.7, -3.5, -4.6);
                 line(3.5, -7.7, 3.5, -4.6);
             }
-            Self::Up => {
-                line(0.0, 6.0, 0.0, -6.0);
-                path(&[(-4.4, -1.5), (0.0, -6.0), (4.4, -1.5)]);
-            }
-            Self::Clock => {
-                painter.circle_stroke(center, 6.7 * scale, stroke);
-                path(&[(0.0, -4.2), (0.0, 0.0), (3.3, 1.6)]);
-            }
             Self::Plus | Self::Minus => {
                 line(-5.0, 0.0, 5.0, 0.0);
                 if matches!(self, Self::Plus) {
@@ -103,28 +92,4 @@ impl Icon {
             }
         }
     }
-}
-
-/// The app's logo: a compass star on a dark tile.
-pub(crate) fn brand_mark(painter: &Painter, rect: Rect) {
-    painter.rect_filled(rect, 9, FOREST);
-    let center = rect.center();
-    let r = rect.width() * 0.29;
-    let p = |x: f32, y: f32| center + vec2(x, y) * r;
-    painter.circle_stroke(center, r, Stroke::new(0.8, ON_FOREST_MUTED));
-    painter.add(egui::Shape::convex_polygon(
-        vec![
-            p(0.0, -0.93),
-            p(0.25, -0.17),
-            p(0.9, 0.0),
-            p(0.25, 0.17),
-            p(0.0, 0.93),
-            p(-0.25, 0.17),
-            p(-0.9, 0.0),
-            p(-0.25, -0.17),
-        ],
-        ON_FOREST,
-        Stroke::NONE,
-    ));
-    painter.circle_filled(center, 1.6, FOREST);
 }

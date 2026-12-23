@@ -25,7 +25,7 @@ impl Transform {
         self.center + (screen - self.rect.center()) / self.scale
     }
 
-    pub(super) fn rect_to_screen(self, world: Rect) -> Rect {
-        Rect::from_min_max(self.to_screen(world.min), self.to_screen(world.max))
+    pub(super) fn rect_to_world(self, screen: Rect) -> Rect {
+        Rect::from_min_max(self.to_world(screen.min), self.to_world(screen.max))
     }
 }

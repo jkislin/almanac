@@ -14,6 +14,7 @@ mod masthead;
 mod search;
 mod selection;
 mod theme;
+mod weather_data;
 mod welcome;
 
 pub use app::Alnomac;

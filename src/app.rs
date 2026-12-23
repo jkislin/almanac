@@ -1,7 +1,7 @@
 //! Application state and frame loop. Screens describe what the user clicked with an [`Action`].
 
 use crate::{
-    archive::Units,
+    archive::{BaselinePeriod, Units},
     catalog::Place,
     dashboard,
     layout::{self, PAGE_SIDE_MARGIN},
@@ -9,7 +9,9 @@ use crate::{
     masthead,
     search::PlaceSearch,
     selection::Selection,
-    theme, welcome,
+    theme,
+    weather_data::{DailySource, WeatherData},
+    welcome,
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use eframe::egui::{CentralPanel, Context, Frame, Key, Margin, Modifiers, ScrollArea, Theme, Ui};
@@ -24,6 +26,9 @@ pub(crate) enum Action {
     /// Open a city on its current local day.
     OpenPlace(&'static Place),
     OpenDate(NaiveDate),
+    SetDailySource(DailySource),
+    SetComparisonPeriod(BaselinePeriod),
+    SetChartLayer(dashboard::ChartLayer, bool),
     SetUnits(Units),
     SetTheme(Theme),
     ScrollToTop,
@@ -35,7 +40,11 @@ pub struct Alnomac {
     search: PlaceSearch,
     /// The city being viewed; `None` on the start page.
     selection: Option<Selection>,
+    daily_source: DailySource,
+    weather: WeatherData,
     units: Units,
+    comparison_period: BaselinePeriod,
+    chart_options: dashboard::ChartOptions,
     /// Set when the next frame should start with the page scrolled to the top.
     scroll_to_top: bool,
 }
@@ -43,16 +52,20 @@ pub struct Alnomac {
 impl Alnomac {
     /// Creates the app and installs its fonts and styles into the eframe context.
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        Self::with_context(&cc.egui_ctx)
+        Self::with_context(&cc.egui_ctx, WeatherData::new())
     }
 
-    fn with_context(ctx: &Context) -> Self {
+    fn with_context(ctx: &Context, weather: WeatherData) -> Self {
         theme::install(ctx);
         Self {
             atlas: Atlas::new(),
             search: PlaceSearch::default(),
             selection: None,
+            daily_source: DailySource::default(),
+            weather,
             units: Units::default(),
+            comparison_period: BaselinePeriod::default(),
+            chart_options: dashboard::ChartOptions::default(),
             scroll_to_top: false,
         }
     }
@@ -61,23 +74,48 @@ impl Alnomac {
     fn show(&mut self, ctx: &Context, now: DateTime<Utc>) {
         if let Some(selection) = &mut self.selection {
             selection.refresh_today(now);
-            // Keep Today's instance current even if the window is left idle.
+            // Keep the city's local date current even if the window is left idle.
             ctx.request_repaint_after(Duration::from_secs(30));
         }
         let focus_search = ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::K));
 
-        let city_units = self.selection.as_ref().map(|_| self.units);
-        if let Some(action) = masthead::show(ctx, &mut self.search, city_units, focus_search) {
+        let city = self
+            .selection
+            .as_ref()
+            .map(|selection| masthead::CityControls {
+                units: self.units,
+                availability: self
+                    .weather
+                    .station_weather(&selection.place().station, selection.today())
+                    .availability(selection.date()),
+            });
+        if let Some(action) = masthead::show(ctx, &mut self.search, city, focus_search) {
             self.apply(action, now, ctx);
         }
-        if let Some(action) = self.show_page(ctx, focus_search) {
+        if let Some(selection) = &self.selection {
+            let context = ctx.clone();
+            self.weather.refresh(
+                selection.place(),
+                selection.date(),
+                selection.today(),
+                now,
+                move || context.request_repaint(),
+            );
+        }
+        if let Some(action) = self.show_page(ctx, now, focus_search) {
             self.apply(action, now, ctx);
         }
     }
 
     /// The scrolling area below the masthead: the city page, or the start page.
-    fn show_page(&mut self, ctx: &Context, focus_search: bool) -> Option<Action> {
+    fn show_page(
+        &mut self,
+        ctx: &Context,
+        now: DateTime<Utc>,
+        focus_search: bool,
+    ) -> Option<Action> {
         let mut scroll = ScrollArea::vertical()
+            .id_salt("page-scroll")
             .auto_shrink([false, false])
             .animated(false);
         if std::mem::take(&mut self.scroll_to_top) {
@@ -94,12 +132,20 @@ impl Alnomac {
         CentralPanel::default()
             .frame(Frame::new().fill(page_color))
             .show(ctx, |ui| {
+                // Keep the page's scroll handle visible in the gutter.
+                if self.selection.is_some() {
+                    let style = &mut ui.style_mut().spacing.scroll;
+                    style.floating_width = 5.0;
+                    style.dormant_handle_opacity = 0.65;
+                }
                 scroll
                     .show(ui, |ui| {
                         Frame::new()
                             .inner_margin(page_margin)
                             .show(ui, |ui| {
-                                layout::centered_page(ui, |ui| self.page_contents(ui, focus_search))
+                                layout::centered_page(ui, |ui| {
+                                    self.page_contents(ui, now, focus_search)
+                                })
                             })
                             .inner
                     })
@@ -108,9 +154,28 @@ impl Alnomac {
             .inner
     }
 
-    fn page_contents(&mut self, ui: &mut Ui, focus_search: bool) -> Option<Action> {
+    fn page_contents(
+        &mut self,
+        ui: &mut Ui,
+        now: DateTime<Utc>,
+        focus_search: bool,
+    ) -> Option<Action> {
         match &self.selection {
-            Some(selection) => dashboard::show(ui, selection, self.units, &mut self.atlas),
+            Some(selection) => dashboard::show(
+                ui,
+                selection,
+                self.units,
+                &mut self.atlas,
+                dashboard::WeatherView {
+                    source: self.daily_source,
+                    station: self
+                        .weather
+                        .station_weather(&selection.place().station, selection.today()),
+                    now,
+                    comparison_period: self.comparison_period,
+                    chart_options: self.chart_options,
+                },
+            ),
             None => welcome::show(ui, &mut self.search, &mut self.atlas, focus_search),
         }
     }
@@ -120,15 +185,17 @@ impl Alnomac {
         match action {
             Action::GoHome => self.change_page(None, ctx),
             Action::OpenPlace(place) => {
-                if let Some(selection) = Selection::open(place, now) {
-                    self.change_page(Some(selection), ctx);
-                }
+                self.change_page(Some(Selection::open(place, now)), ctx);
             }
             Action::OpenDate(date) => {
                 if let Some(selection) = &mut self.selection {
                     selection.set_date(date);
+                    self.daily_source = DailySource::Automatic;
                 }
             }
+            Action::SetDailySource(source) => self.daily_source = source,
+            Action::SetComparisonPeriod(period) => self.comparison_period = period,
+            Action::SetChartLayer(layer, enabled) => self.chart_options.set(layer, enabled),
             Action::SetUnits(units) => self.units = units,
             Action::SetTheme(theme) => theme::set_window_theme(ctx, theme),
             Action::ScrollToTop => self.scroll_to_top = true,
@@ -142,6 +209,7 @@ impl Alnomac {
             None => self.atlas.reset_view(),
         }
         self.selection = selection;
+        self.daily_source = DailySource::Automatic;
         self.search.clear(ctx);
         self.scroll_to_top = true;
     }

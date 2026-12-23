@@ -1,22 +1,20 @@
-//! Date controls: calendar day, archive year, date shortcuts, and a jump to the chart.
+//! The selected month, day, and year, with a shortcut back to the city's Today.
 
-use super::{open_date_hint, LEAP_DAY_NOTE};
 use crate::{
-    archive::{max_days_in_month, CalendarDay},
+    archive::{max_days_in_month, CalendarDay, FIRST_YEAR},
     icons::Icon,
-    layout,
     selection::Selection,
     theme,
 };
 use chrono::{Datelike, NaiveDate};
-use eframe::egui::{vec2, Button, ComboBox, Grid, Margin, Ui};
+use eframe::egui::{vec2, Button, ComboBox, Grid, Ui};
+
+#[cfg(test)]
+mod tests;
 
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
-
-/// From this width the controls share one row; narrower, they stack.
-const SINGLE_ROW_MIN_WIDTH: f32 = 945.0;
 
 const MONTH_MENU: GridMenu = GridMenu {
     id: "calendar-month",
@@ -37,65 +35,48 @@ const DAY_MENU: GridMenu = GridMenu {
 const YEAR_MENU: GridMenu = GridMenu {
     id: "archive-year",
     button_width: 72.0,
-    popup_height: Some(288.0),
+    popup_height: Some(375.0),
     columns: 5,
     cell_size: [42.0, 25.0],
     row_gap: 3.0,
 };
 
-/// A date control can open an instance or jump to the temperature chart.
-pub(super) enum Choice {
-    OpenDate(NaiveDate),
-    ShowHistory,
-}
-
-pub(super) fn show(ui: &mut Ui, selection: &Selection) -> Option<Choice> {
-    let single_row = ui.available_width() >= SINGLE_ROW_MIN_WIDTH;
-    let frame = theme::card(ui).inner_margin(Margin::symmetric(13, 7));
-    layout::full_width_frame(ui, frame, |ui| {
-        let choice = if single_row {
-            ui.horizontal(|ui| controls(ui, selection, single_row))
-                .inner
-        } else {
-            controls(ui, selection, single_row)
-        };
-        if selection.calendar_day().is_leap_day() {
-            ui.label(theme::text(
-                LEAP_DAY_NOTE,
-                theme::sans(11.0),
-                theme::colors(ui).muted,
-            ));
-        }
-        choice
+pub(super) fn show(ui: &mut Ui, selection: &Selection) -> Option<NaiveDate> {
+    let date = selection.date();
+    let through = selection.last_selectable_date();
+    ui.label(theme::text(
+        long_date(date),
+        theme::display(24.0),
+        theme::colors(ui).ink,
+    ));
+    ui.horizontal_wrapped(|ui| {
+        let day = month_and_day(ui, date, through);
+        let year = year_menu(ui, date, through);
+        let today = theme::chip(ui, "Today", selection.is_today())
+            .on_hover_text("Return to the current day in this city")
+            .clicked()
+            .then_some(selection.today());
+        today.or(day).or(year)
     })
     .inner
 }
 
-fn controls(ui: &mut Ui, selection: &Selection, single_row: bool) -> Option<Choice> {
-    let day = calendar_day_row(ui, selection.date(), selection.today());
-    let year = year_row(ui, selection);
-    if single_row {
-        ui.add_space(8.0);
-    }
-    let shortcut = shortcuts(ui, selection);
-    let show_history = if single_row {
-        layout::right_to_left(ui, history_link)
-    } else {
-        history_link(ui)
+fn long_date(date: NaiveDate) -> String {
+    let day = date.day();
+    let suffix = match day {
+        1 | 21 | 31 => "st",
+        2 | 22 => "nd",
+        3 | 23 => "rd",
+        _ => "th",
     };
-    shortcut
-        .or(day)
-        .or(year)
-        .map(Choice::OpenDate)
-        .or(show_history.then_some(Choice::ShowHistory))
+    format!("{} {day}{suffix}, {}", date.format("%B"), date.year())
 }
 
-/// Month and day menus. For a day missing in this year, prefer an earlier instance.
-fn calendar_day_row(ui: &mut Ui, date: NaiveDate, today: NaiveDate) -> Option<NaiveDate> {
+/// Keep month and day together even if the year or Today wraps on a very narrow window.
+fn month_and_day(ui: &mut Ui, date: NaiveDate, through: NaiveDate) -> Option<NaiveDate> {
     let colors = theme::colors(ui);
     ui.horizontal(|ui| {
         Icon::Calendar.show(ui, vec2(21.0, 28.0), 19.0, colors.green);
-        ui.label(theme::kicker("CALENDAR DAY", colors.muted));
 
         let current_month = date.month();
         let month = MONTH_MENU
@@ -107,6 +88,7 @@ fn calendar_day_row(ui: &mut Ui, date: NaiveDate, today: NaiveDate) -> Option<Na
                     .zip(1_u32..)
                     .map(|(name, number)| ((*name).to_owned(), number)),
                 current_month,
+                "Choose month",
             )
             .unwrap_or(current_month);
 
@@ -119,111 +101,40 @@ fn calendar_day_row(ui: &mut Ui, date: NaiveDate, today: NaiveDate) -> Option<Na
                 current_day.to_string(),
                 (1..=last_day).map(|day| (day.to_string(), day)),
                 current_day,
+                "Choose day",
             )
             .unwrap_or(current_day);
 
         if (month, day) == (date.month(), date.day()) {
             None
         } else {
-            CalendarDay::new(month, day)?.resolve(date.year(), today)
+            resolve_day(CalendarDay::new(month, day)?, date, through)
         }
     })
     .inner
 }
 
-/// The ‹ and › buttons around a drop-down of every year that has an instance.
-fn year_row(ui: &mut Ui, selection: &Selection) -> Option<NaiveDate> {
-    let history = selection.history();
-    let year = selection.instance().year();
-    let colors = theme::colors(ui);
-    ui.horizontal(|ui| {
-        ui.label(theme::kicker("YEAR", colors.muted));
-        let earlier = date_button(
-            ui,
-            "‹",
-            "Previous available year",
-            history.instance_before(year),
-            false,
-        );
-        let picked = YEAR_MENU.show(
-            ui,
-            year.to_string(),
-            history
-                .instances()
-                .iter()
-                .map(|instance| (instance.year().to_string(), instance.date)),
-            selection.date(),
-        );
-        let later = date_button(
-            ui,
-            "›",
-            "Next available year",
-            history.instance_after(year),
-            false,
-        );
-        earlier.or(picked).or(later)
-    })
-    .inner
+fn year_menu(ui: &mut Ui, date: NaiveDate, through: NaiveDate) -> Option<NaiveDate> {
+    let calendar_day = CalendarDay::from(date);
+    let choices = (FIRST_YEAR..=through.year()).rev().filter_map(|year| {
+        // The newest year plus an in-range month/day lets users reach forecasts over New Year's.
+        // Non-leap years still aren't choices for February 29.
+        let day = calendar_day.in_year(year)?.min(through);
+        Some((year.to_string(), day))
+    });
+    YEAR_MENU.show(ui, date.year().to_string(), choices, date, "Choose year")
 }
 
-/// A button that opens `target`; disabled when there is none.
-fn date_button(
-    ui: &mut Ui,
-    label: &str,
-    hint: &str,
-    target: Option<NaiveDate>,
-    selected: bool,
-) -> Option<NaiveDate> {
-    let clicked = ui
-        .add_enabled_ui(target.is_some(), |ui| theme::chip(ui, label, selected))
-        .inner
-        .on_hover_text(hint)
-        .on_disabled_hover_text(hint)
-        .clicked();
-    target.filter(|_| clicked)
-}
-
-/// "Today", "Last year" and "10 years ago".
-fn shortcuts(ui: &mut Ui, selection: &Selection) -> Option<NaiveDate> {
-    let today = selection.today();
-    ui.horizontal(|ui| {
-        let to_today = theme::chip(ui, "Today", selection.is_today())
-            .on_hover_text("Return to the current day in this city")
-            .clicked()
-            .then_some(today);
-        let last_year = years_back_shortcut(ui, selection, "Last year", 1);
-        let decade_ago = years_back_shortcut(ui, selection, "10 years ago", 10);
-        to_today.or(last_year).or(decade_ago)
-    })
-    .inner
-}
-
-/// Opens the same calendar day `years_back` years before the current local year.
-fn years_back_shortcut(
-    ui: &mut Ui,
-    selection: &Selection,
-    label: &str,
-    years_back: i32,
-) -> Option<NaiveDate> {
-    let target_year = selection.today().year() - years_back;
-    let target = selection
-        .history()
-        .in_year(target_year)
-        .map(|instance| instance.date);
-    let hint = match target {
-        Some(date) => open_date_hint(date),
-        None => format!(
-            "No {} instance in {target_year}",
-            selection.calendar_day().short_label()
-        ),
-    };
-    date_button(ui, label, &hint, target, target == Some(selection.date()))
-}
-
-fn history_link(ui: &mut Ui) -> bool {
-    theme::chip(ui, "Temperature history ↓", false)
-        .on_hover_text("See daily highs and lows for every available year")
-        .clicked()
+fn resolve_day(day: CalendarDay, date: NaiveDate, through: NaiveDate) -> Option<NaiveDate> {
+    if let Some(in_year) = day.in_year(date.year()) {
+        if in_year <= through {
+            return Some(in_year);
+        }
+        if date.year() == through.year() {
+            return Some(through);
+        }
+    }
+    day.resolve(date.year(), through)
 }
 
 /// A drop-down whose choices are laid out as a grid of small buttons.
@@ -247,38 +158,50 @@ impl GridMenu {
         label: String,
         choices: impl Iterator<Item = (String, T)>,
         current: T,
+        hint: &str,
     ) -> Option<T> {
         let ink = theme::colors(ui).ink;
         let mut combo = ComboBox::from_id_salt(self.id)
             .width(self.button_width)
             .selected_text(theme::text(label, theme::strong(13.0), ink));
         if let Some(height) = self.popup_height {
-            combo = combo.height(height);
+            // Scroll the year grid rather than flipping it above the heading when there's
+            // already room for a useful menu below. Leave space for the popup's frame.
+            let below = ui.ctx().screen_rect().bottom()
+                - ui.next_widget_position().y
+                - ui.spacing().interact_size.y
+                - 18.0;
+            combo = combo.height(if below >= 120.0 {
+                height.min(below)
+            } else {
+                height
+            });
         }
-        combo
-            .show_ui(ui, |ui| {
-                ui.spacing_mut().interact_size.y = self.cell_size[1];
-                ui.spacing_mut().button_padding.x = 5.0;
-                Grid::new((self.id, "grid"))
-                    .spacing(vec2(6.0, self.row_gap))
-                    .show(ui, |ui| {
-                        let mut picked = None;
-                        for (index, (text, value)) in choices.enumerate() {
-                            let button = Button::new(theme::text(text, theme::strong(12.0), ink))
-                                .selected(value == current)
-                                .corner_radius(6);
-                            if ui.add_sized(self.cell_size, button).clicked() {
-                                picked = Some(value);
-                            }
-                            if (index + 1) % self.columns == 0 {
-                                ui.end_row();
-                            }
+        let response = combo.show_ui(ui, |ui| {
+            ui.spacing_mut().interact_size.y = self.cell_size[1];
+            ui.spacing_mut().button_padding.x = 5.0;
+            Grid::new((self.id, "grid"))
+                .spacing(vec2(6.0, self.row_gap))
+                .show(ui, |ui| {
+                    let mut picked = None;
+                    for (index, (text, value)) in choices.enumerate() {
+                        let button = Button::new(theme::text(text, theme::strong(12.0), ink))
+                            .selected(value == current)
+                            .corner_radius(6);
+                        if ui.add_sized(self.cell_size, button).clicked() {
+                            picked = Some(value);
+                            ui.close_menu();
                         }
-                        picked
-                    })
-                    .inner
-            })
-            .inner
-            .flatten()
+                        if (index + 1) % self.columns == 0 {
+                            ui.end_row();
+                        }
+                    }
+                    picked
+                })
+                .inner
+        });
+        let picked = response.inner.flatten();
+        response.response.on_hover_text(hint);
+        picked
     }
 }

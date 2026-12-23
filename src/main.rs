@@ -8,8 +8,8 @@ use eframe::egui::ViewportBuilder;
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
-            .with_inner_size([1280.0, 810.0])
-            .with_min_inner_size([440.0, 560.0]),
+            .with_inner_size([1280.0, 540.0])
+            .with_min_inner_size([440.0, 360.0]),
         ..Default::default()
     };
     eframe::run_native(

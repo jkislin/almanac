@@ -118,7 +118,7 @@ pub(crate) fn card(ui: &Ui) -> Frame {
     let colors = colors(ui);
     Frame::new()
         .fill(colors.card)
-        .stroke(Stroke::new(1.0, colors.line))
+        .stroke(Stroke::new(1.0_f32, colors.line))
         .corner_radius(12)
 }
 
@@ -133,7 +133,7 @@ pub(crate) fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
     if selected {
         button = button
             .fill(colors.mint)
-            .stroke(Stroke::new(1.0, colors.green));
+            .stroke(Stroke::new(1.0_f32, colors.green));
     }
     ui.add(button.corner_radius(7))
 }
@@ -155,6 +155,6 @@ pub(crate) fn rule(ui: &mut Ui) {
     ui.painter().hline(
         rect.x_range(),
         rect.center().y,
-        Stroke::new(1.0, colors(ui).line),
+        Stroke::new(1.0_f32, colors(ui).line),
     );
 }

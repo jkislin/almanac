@@ -2,27 +2,31 @@
 
 mod date_bar;
 mod day_reading;
+mod observed;
 mod temperature_chart;
 
 use crate::{
     app::Action,
-    archive::{Units, BASELINE_YEARS, FIRST_YEAR},
+    archive::{Baseline, BaselinePeriod, DayHistory, Units},
     catalog::Place,
     layout,
     map::Atlas,
     selection::Selection,
     theme,
+    weather_data::{Availability, DailyReading, DailySource, Reading, StationWeather, Status},
 };
-use chrono::NaiveDate;
-use eframe::egui::{Align, FontSelection, Layout, TextWrapMode, Ui, WidgetText};
+use chrono::{DateTime, Utc};
+use eframe::egui::{FontSelection, Rect, TextWrapMode, Ui, WidgetInfo, WidgetText, WidgetType};
+use temperature_chart::HistoryEntries;
+pub(crate) use temperature_chart::{ChartLayer, ChartOptions};
 
 /// From this width the page splits into a main column and a side column holding the map.
 const TWO_COLUMNS_MIN_WIDTH: f32 = 892.0;
-/// Keep the side map proportionate to the compact two-row day card.
-const SIDE_MAP_HEIGHT: f32 = 166.0;
 const STACKED_MAP_HEIGHT: f32 = 230.0;
 /// From this width the date sits beside the city name instead of below it.
-const DATE_BESIDE_TITLE_MIN_WIDTH: f32 = 680.0;
+const DATE_BESIDE_TITLE_MIN_WIDTH: f32 = 780.0;
+/// Leave space for the year grid to open below its control without hitting the window edge.
+const DATE_COLUMN_WIDTH: f32 = 430.0;
 /// From this width the city name is set in a larger size.
 const LARGE_TITLE_MIN_WIDTH: f32 = 650.0;
 const LEAP_DAY_NOTE: &str = "Only leap years have a February 29 instance.";
@@ -32,78 +36,263 @@ pub(crate) fn show(
     selection: &Selection,
     units: Units,
     atlas: &mut Atlas,
+    weather: WeatherView<'_>,
 ) -> Option<Action> {
-    title(ui, selection);
-    ui.add_space(4.0);
-    let date_control = date_bar::show(ui, selection);
+    let header_action = title(ui, selection, weather.comparison_period);
     ui.add_space(10.0);
-    let map_pick = day_and_map(ui, selection, units, atlas);
+
+    let place = selection.place();
+    let station = &weather.station;
+    let (display, observed) = HistoryEntries::from_station(selection, station);
+    let history = HistoryView::new(observed.as_ref(), weather.comparison_period, station);
+    let (map_pick, source_pick) = reading_and_map(ui, place, atlas, |ui| {
+        let view = day_reading::View {
+            history,
+            units,
+            is_today: selection.is_today(),
+            history_loading: station.history_loading(),
+        };
+        show_station_day(ui, selection, view, weather.source, weather.now, station)
+    });
 
     ui.add_space(14.0);
-    let jump_to_chart = matches!(date_control, Some(date_bar::Choice::ShowHistory));
-    let chart_action = temperature_chart::show(ui, selection, units, jump_to_chart);
-
-    let date_pick = match date_control {
-        Some(date_bar::Choice::OpenDate(date)) => Some(date),
-        _ => None,
+    let chart_action = if display.is_empty() {
+        let message = if station.history_loading() {
+            "Loading recorded daily history…"
+        } else if !station.has_history() {
+            "The daily archive is unavailable. The app will try again shortly."
+        } else {
+            "No complete daily temperature reports for this calendar day."
+        };
+        observed::daily_notice(ui, "Temperature history", message);
+        ui.add_space(6.0);
+        if station.uses_area(selection.date()) {
+            observed::area_source(ui, None);
+        } else {
+            observed::archive_source(ui, station.station);
+        }
+        None
+    } else {
+        temperature_chart::show(ui, &display, history, units, weather.chart_options, station)
     };
-    date_pick
-        .map(Action::OpenDate)
+
+    header_action
+        .or(source_pick)
         .or(chart_action)
+        // Clicking the pin of the city already open does nothing.
         .or_else(|| {
-            // Clicking the pin of the city already open does nothing.
             map_pick
-                .filter(|other| other.id != selection.place().id)
+                .filter(|other| other.id != place.id)
                 .map(Action::OpenPlace)
         })
 }
 
-/// The selected day's reading and map, side by side or stacked on narrow screens.
-fn day_and_map(
+pub(crate) struct WeatherView<'a> {
+    pub(crate) source: DailySource,
+    pub(crate) station: StationWeather<'a>,
+    pub(crate) now: DateTime<Utc>,
+    pub(crate) comparison_period: BaselinePeriod,
+    pub(crate) chart_options: ChartOptions,
+}
+
+#[derive(Clone, Copy)]
+struct HistoryView<'a> {
+    archive: Option<&'a DayHistory>,
+    comparison_period: BaselinePeriod,
+    historical_ready: bool,
+}
+
+impl<'a> HistoryView<'a> {
+    fn new(
+        archive: Option<&'a DayHistory>,
+        comparison_period: BaselinePeriod,
+        station: &StationWeather<'_>,
+    ) -> Self {
+        // Do not compare Saranac Lake with just the few airport years in 1971–2000
+        // while the actual area records for that period are missing.
+        let historical_ready = station.station.threadex.is_none()
+            || station.area_availability() == Availability::Available;
+        Self {
+            archive,
+            comparison_period,
+            historical_ready,
+        }
+    }
+
+    fn baseline(self, period: BaselinePeriod) -> Option<Baseline> {
+        if period == BaselinePeriod::Historical && !self.historical_ready {
+            return None;
+        }
+        self.archive
+            .and_then(|archive| archive.baseline_for(period))
+    }
+
+    fn comparison(self) -> Option<Baseline> {
+        self.baseline(self.comparison_period)
+    }
+}
+
+fn show_station_day(
     ui: &mut Ui,
     selection: &Selection,
-    units: Units,
+    view: day_reading::View<'_>,
+    source: DailySource,
+    now: DateTime<Utc>,
+    weather: &StationWeather<'_>,
+) -> (Rect, Option<Action>) {
+    let station = weather.station;
+    let units = view.units;
+    let date = selection.date();
+    let sources = weather.readings(date).map(|(source, _)| source);
+    let picked = observed::source_picker(ui, sources, source);
+    let daily = weather.choose(date, picked.unwrap_or(source));
+    let reading = daily.map_or_else(Reading::default, DailyReading::temperatures);
+    let frame = day_reading::show(ui, view, reading, |ui| {
+        if selection.is_today() {
+            observed::current(
+                ui,
+                selection.place(),
+                station,
+                units,
+                now,
+                weather.current(),
+            );
+        }
+    });
+    ui.add_space(6.0);
+    match daily {
+        Some(DailyReading::Observed { source, .. }) => {
+            match source {
+                DailySource::Noaa => observed::archive_source(ui, station),
+                DailySource::Acis => observed::preliminary_source(ui, station),
+                _ => unreachable!("an observation has a recorded source"),
+            }
+            if (source == DailySource::Noaa && weather.archive().refresh_failed())
+                || (source == DailySource::Acis && weather.recent().refresh_failed())
+            {
+                ui.label("Showing previously downloaded daily reports.");
+            }
+        }
+        Some(DailyReading::Area(report)) => {
+            observed::area_source(ui, Some(report));
+            if weather.area_refresh_failed() {
+                ui.label("Showing previously downloaded area reports.");
+            }
+        }
+        Some(DailyReading::Forecast(value)) => {
+            observed::forecast_source(ui, selection.place(), station, value);
+            if weather.forecast(date).refresh_failed() {
+                ui.label("Couldn’t refresh; showing the previous forecast.");
+            }
+        }
+        Some(DailyReading::ArchivedForecast(value)) => {
+            observed::archived_forecast_source(ui, selection.place(), station, value);
+        }
+        None => {
+            let message = if date >= selection.today() {
+                if matches!(weather.forecast(date), Status::Loading) {
+                    "Loading the NWS forecast…"
+                } else {
+                    "The NWS forecast is unavailable."
+                }
+            } else if weather.uses_area(date) {
+                match weather.area_availability() {
+                    Availability::Loading => "Loading Saranac Lake Area reports…",
+                    Availability::Unavailable => "Saranac Lake Area reports are unavailable.",
+                    Availability::Available => {
+                        "No complete Saranac Lake Area report for this date."
+                    }
+                }
+            } else if weather.station_history_loading() {
+                "Looking for daily station reports…"
+            } else if matches!(weather.archived_forecast(date), Status::Loading) {
+                "No observation found. Looking up an archived forecast…"
+            } else if !weather.has_station_history() {
+                "Daily station reports are unavailable."
+            } else {
+                "This station has no complete temperature report for the selected date."
+            };
+            ui.label(message);
+            if weather.uses_area(date) {
+                observed::area_source(ui, None);
+            }
+        }
+    }
+    (frame, picked.map(Action::SetDailySource))
+}
+
+/// The selected day's reading and map, side by side or stacked on narrow screens.
+fn reading_and_map(
+    ui: &mut Ui,
+    place: &Place,
     atlas: &mut Atlas,
-) -> Option<&'static Place> {
+    show_reading: impl FnOnce(&mut Ui) -> (Rect, Option<Action>),
+) -> (Option<&'static Place>, Option<Action>) {
     if ui.available_width() >= TWO_COLUMNS_MIN_WIDTH {
-        layout::columns(ui, &[0.623, 0.377], 14.0, |columns| {
-            day_reading::show(&mut columns[0], selection, units);
-            location_panel(&mut columns[1], atlas, selection.place(), SIDE_MAP_HEIGHT)
+        layout::columns(ui, [0.623, 0.377], 14.0, |[reading, atlas_column]| {
+            let (frame, action) = show_reading(reading);
+            let top_gap = frame.top() - atlas_column.cursor().top();
+            if top_gap > 0.0 {
+                atlas_column.add_space(top_gap);
+            }
+            let map = atlas.fitted_card(atlas_column, Some(place), frame.height());
+            (map, action)
         })
     } else {
-        day_reading::show(ui, selection, units);
+        let (_, action) = show_reading(ui);
         ui.add_space(12.0);
-        location_panel(ui, atlas, selection.place(), STACKED_MAP_HEIGHT)
+        let map = atlas.card(ui, Some(place), STACKED_MAP_HEIGHT);
+        (map, action)
     }
 }
 
-fn location_panel(
-    ui: &mut Ui,
-    atlas: &mut Atlas,
-    place: &Place,
-    map_height: f32,
-) -> Option<&'static Place> {
-    let picked = atlas.card(ui, Some(place), map_height);
-    ui.add_space(9.0);
-    method_note(ui);
-    picked
-}
-
-/// The city name with the selected date.
-fn title(ui: &mut Ui, selection: &Selection) {
+/// Keep the date controls with the date heading, beside the city name when there's room.
+fn title(ui: &mut Ui, selection: &Selection, period: BaselinePeriod) -> Option<Action> {
     let width = ui.available_width();
+    let date_controls = |ui: &mut Ui| date_bar::show(ui, selection).map(Action::OpenDate);
     if width >= DATE_BESIDE_TITLE_MIN_WIDTH {
-        layout::columns(ui, &[0.65, 0.35], 10.0, |columns| {
-            place_heading(&mut columns[0], selection.place(), width);
-            columns[1].add_space(12.0);
-            columns[1].with_layout(Layout::top_down(Align::Max), |ui| {
-                date_heading(ui, selection.date())
-            });
-        });
+        const GAP: f32 = 10.0;
+        let date_fraction = DATE_COLUMN_WIDTH / (width - GAP);
+        layout::columns(
+            ui,
+            [1.0 - date_fraction, date_fraction],
+            GAP,
+            |[city, date]| {
+                place_heading(city, selection.place(), width);
+                let comparison = comparison_controls(city, period);
+                date_controls(date).or(comparison)
+            },
+        )
     } else {
         place_heading(ui, selection.place(), width);
-        date_heading(ui, selection.date());
+        let date = date_controls(ui);
+        ui.add_space(4.0);
+        date.or(comparison_controls(ui, period))
     }
+}
+
+fn comparison_controls(ui: &mut Ui, current: BaselinePeriod) -> Option<Action> {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(theme::text(
+            "Compare to",
+            theme::strong(12.0),
+            theme::colors(ui).muted,
+        ));
+        let mut action = None;
+        for period in BaselinePeriod::ALL {
+            let selected = period == current;
+            let response = theme::chip(ui, period.label(), selected)
+                .on_hover_text("Set the day card baseline. Chart lines are controlled separately.");
+            response.widget_info(|| {
+                WidgetInfo::selected(WidgetType::SelectableLabel, true, selected, period.label())
+            });
+            if response.clicked() && !selected {
+                action = Some(Action::SetComparisonPeriod(period));
+            }
+        }
+        action
+    })
+    .inner
 }
 
 fn place_heading(ui: &mut Ui, place: &Place, page_width: f32) {
@@ -137,29 +326,4 @@ fn place_heading(ui: &mut Ui, place: &Place, page_width: f32) {
         ui.label(city);
         ui.label(area);
     }
-}
-
-fn date_heading(ui: &mut Ui, date: NaiveDate) {
-    ui.label(theme::text(
-        date.format("%B %-d, %Y").to_string(),
-        theme::display(24.0),
-        theme::colors(ui).ink,
-    ));
-}
-
-fn open_date_hint(date: NaiveDate) -> String {
-    format!("Open {}", date.format("%B %-d, %Y"))
-}
-
-fn method_note(ui: &mut Ui) {
-    ui.label(theme::text(
-        format!(
-            "Demo archive starts in {FIRST_YEAR}. Averages use simulated instances from {}–{}. \
-             A single day’s difference from average isn’t evidence of climate change.",
-            BASELINE_YEARS.start(),
-            BASELINE_YEARS.end()
-        ),
-        theme::sans(11.5),
-        theme::colors(ui).muted,
-    ));
 }

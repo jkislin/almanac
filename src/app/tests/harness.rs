@@ -1,7 +1,12 @@
 //! A headless driver for the app: feeds egui scripted input and reads back what was painted.
 
-use crate::{app::Alnomac, selection::Selection};
-use chrono::{DateTime, TimeZone, Utc};
+use crate::{
+    app::Alnomac,
+    archive::{CalendarDay, DailyArchive, DayHistory, Instance},
+    selection::Selection,
+    weather_data::WeatherData,
+};
+use chrono::{DateTime, Datelike, TimeZone, Utc};
 use eframe::egui::{
     accesskit::Role,
     epaint::{CircleShape, ColorMode, RectShape, TextShape},
@@ -10,6 +15,8 @@ use eframe::egui::{
 };
 use std::collections::HashSet;
 
+use super::fixtures;
+
 /// Runs `Alnomac` frame by frame in a virtual window.
 pub struct UiTest {
     pub app: Alnomac,
@@ -17,6 +24,7 @@ pub struct UiTest {
     pub size: Vec2,
     /// The app's clock. Tests may move it.
     pub now: DateTime<Utc>,
+    input_time: f64,
     /// The theme the operating system reports. `None` is a system that can't say, like this one.
     pub system_theme: Option<Theme>,
     /// Everything painted by the most recent frame.
@@ -25,15 +33,16 @@ pub struct UiTest {
 
 impl UiTest {
     /// Starts the app in a window of the given size. The clock reads 2026-08-17 02:00 UTC, which is
-    /// still the 16th in Seattle and already the 17th in Tokyo.
+    /// still the 16th in the supported cities.
     pub fn new(width: f32, height: f32) -> Self {
         let ctx = Context::default();
         ctx.enable_accesskit();
         let mut test = Self {
-            app: Alnomac::with_context(&ctx),
+            app: Alnomac::with_context(&ctx, WeatherData::offline()),
             ctx,
             size: vec2(width, height),
             now: Utc.with_ymd_and_hms(2026, 8, 17, 2, 0, 0).unwrap(),
+            input_time: 0.0,
             system_theme: None,
             output: FullOutput::default(),
         };
@@ -42,17 +51,25 @@ impl UiTest {
         test
     }
 
-    /// Starts the app in a window tall enough to show a whole city page at this width, so tests can
-    /// look at its lower sections without scrolling.
-    pub fn tall(width: f32) -> Self {
-        Self::new(width, 2400.0)
+    /// Starts the app with known station reports, without contacting the providers.
+    pub fn with_history(width: f32, height: f32) -> Self {
+        let mut test = Self::new(width, height);
+        fixtures::load_history(&mut test.app.weather, test.now);
+        test
+    }
+
+    /// Tall enough to inspect the whole city page without scrolling.
+    pub fn tall_with_history(width: f32) -> Self {
+        Self::with_history(width, 2400.0)
     }
 
     /// Runs one frame with the given input events.
     pub fn frame(&mut self, events: Vec<Event>, modifiers: Modifiers) {
+        self.input_time += 1.0 / 60.0;
         self.output = self.ctx.run(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
+                time: Some(self.input_time),
                 events,
                 modifiers,
                 system_theme: self.system_theme,
@@ -202,6 +219,57 @@ impl UiTest {
         self.frame(vec![Event::PointerMoved(position)], Modifiers::NONE);
     }
 
+    /// Scroll the pane under the pointer, just as a wheel or trackpad would.
+    pub fn scroll_at(&mut self, position: Pos2, delta_y: f32) {
+        self.hover(position);
+        self.frame(
+            vec![Event::MouseWheel {
+                unit: eframe::egui::MouseWheelUnit::Point,
+                delta: vec2(0.0, delta_y),
+                modifiers: Modifiers::NONE,
+            }],
+            Modifiers::NONE,
+        );
+        // Let egui's smoothed wheel delta settle before inspecting the viewport.
+        for _ in 0..12 {
+            self.frame(vec![], Modifiers::NONE);
+        }
+    }
+
+    /// Open the numeric year selector near the top of the city page.
+    pub fn choose_year(&mut self, year: i32) {
+        let current = self.selected().date().year().to_string();
+        self.click(&current);
+        // The plot can show the same year behind the open menu.
+        let choice = self
+            .text_positions(&year.to_string())
+            .last()
+            .expect("year in the date menu");
+        self.click_at(choice);
+    }
+
+    pub fn choose_day(&mut self, day: u32) {
+        let current = self.selected().date().day().to_string();
+        self.click(&current);
+        self.click(&day.to_string());
+    }
+
+    /// Move the page to the chart.
+    pub fn scroll_to_history(&mut self) {
+        let target = (self.size.y - 390.0).clamp(115.0, 170.0);
+        for _ in 0..15 {
+            let title = self.find("Temperature history");
+            let distance = title.map_or(100.0, |title| (title.y - target).min(100.0));
+            if distance <= 1.0 {
+                return;
+            }
+            self.scroll_at(pos2(self.size.x - 17.0, self.size.y / 2.0), -distance);
+            if title.is_some() && self.find("Temperature history") == title {
+                return; // The outer page is already at its scroll limit.
+            }
+        }
+    }
+
     pub fn key(&mut self, key: Key, modifiers: Modifiers) {
         for pressed in [true, false] {
             self.frame(
@@ -230,5 +298,33 @@ impl UiTest {
     /// The open city. Panics on the start page.
     pub fn selected(&self) -> &Selection {
         self.app.selection.as_ref().expect("a city is open")
+    }
+
+    /// The primary-station archive loaded by `with_history`.
+    pub fn archive(&self) -> &DailyArchive {
+        let selection = self.selected();
+        self.app
+            .weather
+            .station_weather(&selection.place().station, selection.today())
+            .archive()
+            .value()
+            .expect("fixture archive is loaded")
+    }
+
+    pub fn observed_instances(&self) -> Vec<Instance> {
+        let archive = self.archive();
+        CalendarDay::from(self.selected().date())
+            .dates_through(self.selected().today().pred_opt().unwrap())
+            .filter_map(|date| {
+                archive
+                    .get(&date)
+                    .map(|&weather| Instance { date, weather })
+            })
+            .collect()
+    }
+
+    pub fn history(&self) -> DayHistory {
+        DayHistory::from_instances(&self.observed_instances())
+            .expect("observations for the selected calendar day")
     }
 }

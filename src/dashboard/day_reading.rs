@@ -1,13 +1,16 @@
-//! The selected day's readings, their averages, and the archive ranges for highs and lows.
+//! The selected day's readings, baseline averages, and archive ranges.
 
 mod range_track;
 
 use self::range_track::RangeScale;
+use super::HistoryView;
 use crate::{
-    archive::{Instance, TemperatureBaseline, Units, Weather, BASELINE_YEARS},
+    archive::{
+        Baseline, BaselinePeriod, DayHistory, Instance, TemperatureBaseline, TemperatureKind, Units,
+    },
     layout,
-    selection::Selection,
     theme::{self, FOREST, ON_FOREST, ON_FOREST_MUTED},
+    weather_data::Reading,
 };
 use eframe::egui::{
     lerp, pos2, vec2, Align, Color32, Frame, Layout, Margin, Painter, Pos2, Rect, Sense, Stroke, Ui,
@@ -26,46 +29,93 @@ const COOLER: Color32 = Color32::from_rgb(186, 222, 242);
 const BLURB_BACKGROUND: Color32 = Color32::from_rgb(53, 82, 68);
 const GOLD: Color32 = Color32::from_rgb(246, 199, 127);
 
-pub(super) fn show(ui: &mut Ui, selection: &Selection, units: Units) {
+pub(super) struct View<'a> {
+    pub(super) history: HistoryView<'a>,
+    pub(super) units: Units,
+    pub(super) is_today: bool,
+    pub(super) history_loading: bool,
+}
+
+pub(super) fn show(
+    ui: &mut Ui,
+    view: View<'_>,
+    reading: Reading,
+    footer: impl FnOnce(&mut Ui),
+) -> Rect {
+    let View {
+        history,
+        units,
+        is_today,
+        history_loading,
+    } = view;
+    let baseline = history.comparison();
     let compact = ui.available_width() < COMPACT_BELOW_WIDTH;
     let side_padding = if compact { 14 } else { 19 };
     let frame = Frame::new()
         .fill(FOREST)
         .corner_radius(12)
         .inner_margin(Margin::symmetric(side_padding, 13));
-    layout::full_width_frame(ui, frame, |ui| {
+    let response = layout::full_width_frame(ui, frame, |ui| {
         ui.spacing_mut().interact_size.y = 17.0;
         ui.spacing_mut().item_spacing.y = 3.0;
-        header(ui, selection, compact);
+        header(ui, baseline, history.comparison_period, compact, is_today);
         ui.add_space(8.0);
-        temperature_rows(ui, selection, units);
-    });
+        temperature_rows(
+            ui,
+            history.archive,
+            baseline,
+            &reading,
+            units,
+            history_loading,
+        );
+        footer(ui);
+    })
+    .response;
+    response.rect
 }
 
-fn header(ui: &mut Ui, selection: &Selection, compact: bool) {
-    let (first_year, last_year) = (BASELINE_YEARS.start(), BASELINE_YEARS.end());
-    ui.horizontal(|ui| {
+fn header(
+    ui: &mut Ui,
+    baseline: Option<Baseline>,
+    period: BaselinePeriod,
+    compact: bool,
+    is_today: bool,
+) {
+    ui.horizontal_wrapped(|ui| {
+        let title = if is_today {
+            "Today vs average"
+        } else {
+            "This day vs average"
+        };
         ui.label(theme::text(
-            if selection.is_today() {
-                "Today vs average"
-            } else {
-                "This day vs average"
-            },
+            title,
             theme::display(if compact { 25.0 } else { 30.0 }),
             ON_FOREST,
         ));
-        let baseline = selection.history().baseline;
         if let Some(baseline) = baseline.filter(|_| ui.available_width() >= BASELINE_NOTE_MIN_WIDTH)
         {
             layout::right_to_left(ui, |ui| {
                 ui.label(theme::text(
-                    format!("{first_year}–{last_year} baseline"),
+                    format!("{} baseline", period.label()),
                     theme::sans(11.0),
                     ON_FOREST_MUTED,
                 ))
                 .on_hover_text(format!(
-                    "Average of {} simulated instances from {first_year} through {last_year}",
-                    baseline.instance_count
+                    "Average of {} observed instances in {}",
+                    baseline.instance_count,
+                    period.label()
+                ));
+            });
+        } else if baseline.is_none() && ui.available_width() >= BASELINE_NOTE_MIN_WIDTH {
+            layout::right_to_left(ui, |ui| {
+                ui.label(theme::text(
+                    "Baseline unavailable",
+                    theme::sans(11.0),
+                    ON_FOREST_MUTED,
+                ))
+                .on_hover_text(format!(
+                    "The {} comparison baseline is unavailable for this calendar day.",
+                    period.label()
                 ));
             });
         }
@@ -87,50 +137,72 @@ fn departure_blurb(ui: &mut Ui, difference: f64, units: Units) {
     );
 }
 
-fn temperature_rows(ui: &mut Ui, selection: &Selection, units: Units) {
-    let history = selection.history();
-    let records = &history.records;
-    let selected = selection.instance().weather;
-    let baseline = history.baseline;
-    let inline = ui.available_width() >= INLINE_RANGE_MIN_WIDTH;
-    let highs = TemperatureRange {
-        name: "high",
-        minimum: records.lowest_high,
-        maximum: records.highest_high,
-        celsius: |weather| weather.high_c,
-    };
-    let lows = TemperatureRange {
-        name: "low",
-        minimum: records.lowest_low,
-        maximum: records.highest_low,
-        celsius: |weather| weather.low_c,
-    };
-    highs.row(
-        ui,
-        units,
-        selected,
-        baseline.map(|baseline| baseline.high),
-        inline,
+fn reading_value(
+    ui: &mut Ui,
+    label: &str,
+    value: Option<f64>,
+    units: Units,
+    marked: bool,
+    large: bool,
+    kind: TemperatureKind,
+) {
+    let heading = ui.label(theme::kicker(label.to_uppercase(), ON_FOREST_MUTED));
+    if kind == TemperatureKind::Midpoint {
+        heading.on_hover_text(TemperatureKind::MIDPOINT_HINT);
+    }
+    let text = value.map_or_else(
+        || "—".to_owned(),
+        |value| {
+            let suffix = if marked { "*" } else { "" };
+            format!("{}{suffix}", units.format_temperature(value))
+        },
     );
-    let separator_space = if inline { 10.0 } else { 6.0 };
-    ui.add_space(separator_space);
-    theme::rule(ui);
-    ui.add_space(separator_space);
-    lows.row(
-        ui,
-        units,
-        selected,
-        baseline.map(|baseline| baseline.low),
-        inline,
-    );
+    ui.label(theme::text(
+        text,
+        theme::display(if large { 31.0 } else { 24.0 }),
+        ON_FOREST,
+    ));
 }
 
-/// A high or low temperature range and the instances that set its endpoints.
+fn temperature_rows(
+    ui: &mut Ui,
+    history: Option<&DayHistory>,
+    baseline: Option<Baseline>,
+    reading: &Reading,
+    units: Units,
+    history_loading: bool,
+) {
+    let inline = ui.available_width() >= INLINE_RANGE_MIN_WIDTH;
+    let separator_space = if inline { 6.0 } else { 4.0 };
+    for (index, kind) in TemperatureKind::ALL.into_iter().enumerate() {
+        if index != 0 {
+            ui.add_space(separator_space);
+            theme::rule(ui);
+            ui.add_space(separator_space);
+        }
+        TemperatureRange {
+            name: reading.temperature_label(kind),
+            endpoints: history.map(|history| history.records.range(kind)),
+            kind,
+            history_loading,
+        }
+        .row(
+            ui,
+            units,
+            reading.temperature(kind),
+            baseline.map(|baseline| baseline.temperature(kind)),
+            inline,
+            reading.marked(),
+        );
+    }
+}
+
+/// A temperature range and the instances that set its endpoints.
 struct TemperatureRange {
     name: &'static str,
-    minimum: Instance,
-    maximum: Instance,
-    celsius: fn(Weather) -> f64,
+    endpoints: Option<(Instance, Instance)>,
+    kind: TemperatureKind,
+    history_loading: bool,
 }
 
 impl TemperatureRange {
@@ -139,21 +211,15 @@ impl TemperatureRange {
         &self,
         ui: &mut Ui,
         units: Units,
-        selected: Weather,
+        current: Option<f64>,
         baseline: Option<TemperatureBaseline>,
         inline: bool,
+        marked: bool,
     ) {
-        let current = (self.celsius)(selected);
-        let reading = |ui: &mut Ui| {
-            ui.label(theme::kicker(self.name.to_uppercase(), ON_FOREST_MUTED));
-            ui.label(theme::text(
-                units.format_temperature(current),
-                theme::display(if inline { 31.0 } else { 24.0 }),
-                ON_FOREST,
-            ));
-        };
+        let reading =
+            |ui: &mut Ui| reading_value(ui, self.name, current, units, marked, inline, self.kind);
         let departure = |ui: &mut Ui| {
-            if let Some(baseline) = baseline {
+            if let (Some(baseline), Some(current)) = (baseline, current) {
                 departure_blurb(ui, current - baseline.average_c, units);
             }
         };
@@ -161,19 +227,19 @@ impl TemperatureRange {
         if inline {
             const COLUMN_GAP: f32 = 14.0;
             let content = ui.available_width() - 2.0 * COLUMN_GAP;
-            let reading_width = 82.0 / content;
+            let reading_width = (if marked { 110.0 } else { 82.0 }) / content;
             let departure_width = 98.0 / content;
             let track_width = 1.0 - reading_width - departure_width;
             layout::columns(
                 ui,
-                &[reading_width, track_width, departure_width],
+                [reading_width, track_width, departure_width],
                 COLUMN_GAP,
-                |columns| {
-                    reading(&mut columns[0]);
-                    columns[1].add_space(10.0);
-                    self.track(&mut columns[1], units, current, baseline);
-                    columns[2].add_space(7.0);
-                    columns[2].with_layout(Layout::top_down(Align::Max), departure);
+                |[value, range, difference]| {
+                    reading(value);
+                    range.add_space(10.0);
+                    self.track(range, units, current, baseline);
+                    difference.add_space(7.0);
+                    difference.with_layout(Layout::top_down(Align::Max), departure);
                 },
             );
         } else {
@@ -189,12 +255,30 @@ impl TemperatureRange {
         &self,
         ui: &mut Ui,
         units: Units,
-        selected: f64,
+        selected: Option<f64>,
         baseline: Option<TemperatureBaseline>,
     ) {
-        let celsius = self.celsius;
-        let lowest = celsius(self.minimum.weather);
-        let highest = celsius(self.maximum.weather);
+        let Some((minimum, maximum)) = self.endpoints else {
+            // Reserve the track independently of the forecast. This isn't a temperature scale
+            // until the historical endpoints are known.
+            let (rect, _) =
+                ui.allocate_exact_size(vec2(ui.available_width(), 17.0), Sense::hover());
+            let y = rect.center().y;
+            let stroke = Stroke::new(1.0_f32, ON_FOREST_MUTED.gamma_multiply(0.35));
+            ui.painter().line_segment(
+                [pos2(rect.left() + 5.0, y), pos2(rect.right() - 5.0, y)],
+                stroke,
+            );
+            let label = if self.history_loading {
+                "Loading observed range…"
+            } else {
+                "No observed range"
+            };
+            ui.label(theme::text(label, theme::sans(10.5), ON_FOREST_MUTED));
+            return;
+        };
+        let lowest = minimum.weather.temperature(self.kind);
+        let highest = maximum.weather.temperature(self.kind);
         let scale = RangeScale::new(lowest, highest);
         let deviations = deviation_values(baseline, lowest, highest);
         deviation_labels(ui, &scale, units, deviations);
@@ -213,18 +297,41 @@ impl TemperatureRange {
                 painter,
                 position(value),
                 7.0,
-                Stroke::new(1.5, ON_FOREST_MUTED),
+                Stroke::new(1.5_f32, ON_FOREST_MUTED),
             );
         }
         if let Some(baseline) = baseline {
             let tick = position(baseline.average_c);
             painter.line_segment(
                 [tick - vec2(0.0, 6.0), tick + vec2(0.0, 6.0)],
-                Stroke::new(2.0, ON_FOREST_MUTED),
+                Stroke::new(2.0_f32, ON_FOREST_MUTED),
             );
         }
-        ui.painter()
-            .circle(position(selected), 5.7, GOLD, Stroke::new(1.0, FOREST));
+        if let Some(selected) = selected {
+            // A forecast can sit outside the historical record. Keep the record endpoints fixed.
+            let in_range = (lowest..=highest).contains(&selected);
+            let (fill, outline) = if in_range {
+                (GOLD, FOREST)
+            } else {
+                (FOREST, GOLD)
+            };
+            ui.painter()
+                .circle(position(selected), 5.7, fill, Stroke::new(1.0_f32, outline));
+            if !in_range {
+                let info = if selected < lowest {
+                    "Below archived range"
+                } else {
+                    "Above archived range"
+                };
+                let marker = Rect::from_center_size(position(selected), vec2(14.0, 14.0));
+                ui.interact(
+                    marker,
+                    ui.next_auto_id().with("outside-range"),
+                    Sense::hover(),
+                )
+                .on_hover_text(info);
+            }
+        }
 
         let label = |value, year| format!("{} ({year})", units.format_temperature(value));
         let average_label = baseline.map(|baseline| {
@@ -237,8 +344,8 @@ impl TemperatureRange {
         range_labels(
             ui,
             [
-                label(lowest, self.minimum.year()),
-                label(highest, self.maximum.year()),
+                label(lowest, minimum.year()),
+                label(highest, maximum.year()),
             ],
             average_label,
         );
