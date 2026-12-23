@@ -10,7 +10,7 @@ fn home_has_the_requested_copy_and_only_the_search_and_map() {
         let ui = UiTest::new(width, height);
         assert!(ui.app.selection.is_none());
         assert!(ui.find("Is today's weather normal?").is_some());
-        assert!(ui.find("See what today's date was like in previous years, and how far today differs from the average").is_some());
+        assert!(ui.find("See what today was like in previous years and how far today differs from the average").is_some());
         assert!(ui.find("Find a city…").is_some());
         for label in [
             "INSIDE ALNOMAC",

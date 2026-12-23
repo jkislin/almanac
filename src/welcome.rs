@@ -65,7 +65,7 @@ fn intro_card(
         ));
         ui.add_space(6.0);
         ui.label(theme::text(
-            "See what today's date was like in previous years, and how far today differs from the average",
+            "See what the weather was like in previous years and how different it is today.",
             theme::sans(15.0),
             ON_FOREST_MUTED,
         ));
