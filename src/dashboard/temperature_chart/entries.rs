@@ -1,11 +1,12 @@
 //! History display data, separate from the observed readings used for archive statistics.
 
 use crate::{
-    archive::{DateSpan, Instance, Resolution, TemperatureHistory, FIRST_DATE, FIRST_YEAR},
+    archive::{DateSpan, Instance, Resolution, TemperatureHistory, OLDER_FIRST_DATE},
     dashboard::date_bar::{date_span_label, period_label},
     selection::Selection,
     weather_data::{DailySource, ObservationSite, ObservedPeriod, Reading, StationWeather},
 };
+use chrono::Datelike;
 use chrono::NaiveDate;
 use std::ops::RangeInclusive;
 
@@ -18,7 +19,7 @@ pub(super) struct Entry {
 
 impl Entry {
     pub(super) fn date(self) -> NaiveDate {
-        self.span.start.max(FIRST_DATE)
+        self.span.start.max(OLDER_FIRST_DATE)
     }
 
     pub(super) fn year(self) -> i32 {
@@ -66,7 +67,7 @@ impl HistoryEntries {
         let through = selection.last_selectable_date();
         let mut entries = Vec::new();
         let mut observations = Vec::new();
-        for year in (FIRST_YEAR..=resolution.year_of(through)).rev() {
+        for year in (selection.first_date().year()..=resolution.year_of(through)).rev() {
             let Some(span) = resolution.in_year(date, year) else {
                 continue;
             };
@@ -92,7 +93,7 @@ impl HistoryEntries {
                         continue;
                     }
                     let period = station.observed_period(span);
-                    let Some(weather) = period.average.weather else {
+                    let Some(weather) = period.average.weather(resolution) else {
                         continue;
                     };
                     (

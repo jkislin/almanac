@@ -2,7 +2,7 @@
 
 use super::harness::UiTest;
 use crate::{
-    archive::{TemperatureKind, Units},
+    archive::{BaselinePeriod, TemperatureKind, Units},
     theme::Palette,
 };
 use eframe::egui::{lerp, pos2, vec2, Mesh, Shape};
@@ -150,7 +150,7 @@ fn the_archive_ranges_share_a_palette_but_position_the_green_band_at_their_own_n
     }
 
     let history = ui.history();
-    let baseline = history.baseline.unwrap();
+    let baseline = history.baseline_for(BaselinePeriod::Modern).unwrap();
     let records = &history.records;
     for (kind, track) in TemperatureKind::ALL.into_iter().zip(tracks) {
         let stats = baseline.temperature(kind);
@@ -255,7 +255,7 @@ fn the_day_comparison_shows_independent_temperature_departures() {
     for (button, units) in [("°F", Units::Imperial), ("°C", Units::Metric)] {
         ui.click(button);
         let weather = ui.archive()[&ui.selected().date()];
-        let average = ui.history().baseline.unwrap();
+        let average = ui.history().baseline_for(BaselinePeriod::Modern).unwrap();
         let blurb = |celsius_difference: f64| {
             let degrees = units.round_temperature_difference(celsius_difference);
             if degrees == 0 {

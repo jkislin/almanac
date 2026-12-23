@@ -7,5 +7,6 @@ mod harness;
 mod home;
 mod navigation;
 mod observed_weather;
+mod older_records;
 mod weather_views;
 mod weekly_weather;

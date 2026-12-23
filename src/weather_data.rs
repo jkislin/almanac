@@ -8,6 +8,7 @@ mod archived_forecast;
 mod forecast;
 mod noaa;
 mod nws;
+mod older;
 mod periods;
 mod readings;
 #[cfg(test)]
@@ -17,7 +18,8 @@ pub(crate) use acis::AreaReport;
 pub(crate) use archived_forecast::ArchivedForecast;
 pub(crate) use forecast::{forecast_url, PointForecast, FORECAST_DAYS};
 pub(crate) use nws::observation_url;
-pub(crate) use periods::{ObservationSite, ObservedPeriod};
+pub(crate) use older::OlderStatus;
+pub(crate) use periods::{CoveredPeriods, ObservationSite, ObservedPeriod};
 pub(crate) use readings::{Availability, DailyReading, DailySource, Reading, StationWeather};
 
 use crate::{
@@ -26,6 +28,7 @@ use crate::{
 };
 use chrono::{DateTime, Datelike, NaiveDate, TimeDelta, Utc};
 use forecast::Forecast;
+use older::OlderArchive;
 use std::{
     collections::{HashMap, VecDeque},
     sync::mpsc::{self, Receiver, TryRecvError},
@@ -196,6 +199,8 @@ impl<T: Send + 'static> Feed<T> {
 struct StationFeeds {
     archive: Feed<DailyArchive>,
     area: Feed<acis::AreaArchive>,
+    older: Option<OlderArchive>,
+    older_failed: bool,
     recent: Feed<DailyArchive>,
     current: Feed<Observation>,
     forecast: Feed<Forecast>,
@@ -279,6 +284,7 @@ pub(crate) struct WeatherData {
     /// `None` in UI tests; fixtures use the same cache and view code without network access.
     agent: Option<ureq::Agent>,
     stations: HashMap<&'static str, StationFeeds>,
+    older_request: Option<(&'static str, Receiver<Option<OlderArchive>>)>,
 }
 
 impl WeatherData {
@@ -299,6 +305,7 @@ impl WeatherData {
         Self {
             agent: Some(agent),
             stations: HashMap::new(),
+            older_request: None,
         }
     }
 
@@ -312,6 +319,11 @@ impl WeatherData {
             today,
             feeds: self.stations.get(station.ghcn_id),
             online: self.agent.is_some(),
+            older_loading: self
+                .older_request
+                .as_ref()
+                .is_some_and(|(id, _)| *id == station.ghcn_id),
+            older_busy: self.older_request.is_some(),
         }
     }
 
@@ -393,6 +405,7 @@ impl WeatherData {
         Self {
             agent: None,
             stations: HashMap::new(),
+            older_request: None,
         }
     }
 
@@ -469,6 +482,8 @@ fn archived_forecast_target(
         today,
         feeds: Some(feeds),
         online: true,
+        older_loading: false,
+        older_busy: false,
     };
     if weather.station_history_loading() {
         return None;

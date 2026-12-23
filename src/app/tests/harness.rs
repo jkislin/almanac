@@ -238,7 +238,13 @@ impl UiTest {
 
     /// Open the numeric year selector near the top of the city page.
     pub fn choose_year(&mut self, year: i32) {
-        let current = self.selected().period().year().to_string();
+        let current = self
+            .app
+            .displayed_selection()
+            .unwrap()
+            .period()
+            .year()
+            .to_string();
         self.click(&current);
         // The plot can show the same year behind the open menu.
         let choice = self
@@ -314,7 +320,10 @@ impl UiTest {
     pub fn observed_instances(&self) -> Vec<Instance> {
         let archive = self.archive();
         CalendarDay::from(self.selected().date())
-            .dates_through(self.selected().today().pred_opt().unwrap())
+            .dates_between(
+                self.selected().first_date(),
+                self.selected().today().pred_opt().unwrap(),
+            )
             .filter_map(|date| {
                 archive.get(&date).map(|&weather| Instance {
                     year: date.year(),

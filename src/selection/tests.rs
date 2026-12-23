@@ -40,9 +40,9 @@ fn today_follows_local_midnight() {
 fn only_dates_from_the_archive_start_through_the_forecast_window_can_open() {
     let now = Utc.with_ymd_and_hms(2026, 8, 17, 2, 0, 0).unwrap();
     let mut selection = Selection::open(place("Seattle"), now);
-    selection.set_date(date(1965, 1, 1));
+    selection.set_date(date(1961, 1, 1));
     assert_eq!(selection.date(), FIRST_DATE);
-    selection.set_date(date(1964, 12, 31));
+    selection.set_date(date(1960, 12, 31));
     assert_eq!(selection.date(), FIRST_DATE);
 
     assert_eq!(selection.last_selectable_date(), date(2026, 8, 23));

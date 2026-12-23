@@ -12,6 +12,9 @@ fn paint_line(period: BaselinePeriod, painter: &Painter, line: &[Pos2], color: C
     let (length, gap) = match period {
         BaselinePeriod::Modern => (9.0, 4.0),
         BaselinePeriod::Historical => (2.0, 3.0),
+        BaselinePeriod::WmoReference => (16.0, 5.0),
+        BaselinePeriod::Early => (6.0, 6.0),
+        BaselinePeriod::LongTerm => (4.0, 2.0),
     };
     painter.extend(Shape::dashed_line(
         line,
@@ -50,7 +53,7 @@ impl ChartOptions {
         match layer {
             ChartLayer::Temperature(kind) => self.temperatures[kind.index()] = enabled,
             ChartLayer::PeriodReadings => self.period_readings = enabled,
-            ChartLayer::Baseline(period) => self.baselines[period as usize] = enabled,
+            ChartLayer::Baseline(period) => self.baselines[period.index()] = enabled,
         }
     }
 
@@ -58,12 +61,12 @@ impl ChartOptions {
         match layer {
             ChartLayer::Temperature(kind) => self.temperatures[kind.index()],
             ChartLayer::PeriodReadings => self.period_readings,
-            ChartLayer::Baseline(period) => self.baselines[period as usize],
+            ChartLayer::Baseline(period) => self.baselines[period.index()],
         }
     }
 }
 
-pub(super) struct ReferenceLines([Option<Baseline>; 2]);
+pub(super) struct ReferenceLines([Option<Baseline>; BaselinePeriod::ALL.len()]);
 
 impl ReferenceLines {
     pub(super) fn new(history: HistoryView<'_>, options: ChartOptions) -> Self {
@@ -189,7 +192,7 @@ pub(super) fn controls(
                 ui,
                 ChartLayer::Baseline(period),
                 &format!("{} averages", period.label()),
-                "Show averages for the visible temperatures without changing the comparison card.",
+                period.description(),
             );
         }
     });

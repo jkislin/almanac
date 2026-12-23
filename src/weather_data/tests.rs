@@ -51,10 +51,10 @@ fn rejects_an_http_success_body_that_is_not_the_daily_csv() {
 }
 
 #[test]
-fn the_noaa_archive_starts_in_1965() {
+fn the_regular_noaa_archive_starts_in_1961() {
     let csv = "STATION,DATE,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES,PRCP,PRCP_ATTRIBUTES\n\
-        USW00024233,1964-12-31,10,,5,,,\n\
-        USW00024233,1965-01-01,10,,5,,,\n";
+        USW00024233,1960-12-31,10,,5,,,\n\
+        USW00024233,1961-01-01,10,,5,,,\n";
     let days = noaa::parse(csv.as_bytes(), seattle(), date(2025, 16)).unwrap();
     assert_eq!(
         days.keys().copied().collect::<Vec<_>>(),
@@ -121,6 +121,8 @@ fn recent_station_data_keep_the_exact_site_skip_missing_and_yield_to_noaa() {
         today: date(2026, 17),
         feeds: Some(&feeds),
         online: false,
+        older_loading: false,
+        older_busy: false,
     };
     let reading = |day| {
         station

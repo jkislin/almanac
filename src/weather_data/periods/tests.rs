@@ -59,7 +59,7 @@ fn an_observed_week_prefers_noaa_uses_preliminary_gaps_and_ignores_all_forecasts
     let period = station.observed_period(span);
     assert_eq!(period.average.observed_days, 5);
     assert!(period.sources.noaa && period.sources.acis && !period.sources.area);
-    let average = period.average.weather.unwrap();
+    let average = period.average.weather(Resolution::Week).unwrap();
     assert_eq!((average.high_c, average.low_c), (12.0, 2.0));
     assert_eq!(average.precip_mm, None);
 }
@@ -91,6 +91,12 @@ fn saranac_lake_can_keep_both_sites_visible_in_a_week_crossing_the_handoff() {
     });
     assert_eq!(period.sources.site(), ObservationSite::Mixed);
     assert_eq!(period.average.observed_days, 4);
-    assert_eq!(period.average.weather.unwrap().high_c, 22.0);
-    assert_eq!(period.average.weather.unwrap().precip_mm, None);
+    assert_eq!(
+        period.average.weather(Resolution::Week).unwrap().high_c,
+        22.0
+    );
+    assert_eq!(
+        period.average.weather(Resolution::Week).unwrap().precip_mm,
+        None
+    );
 }

@@ -13,7 +13,10 @@ use crate::{
     map::Atlas,
     selection::Selection,
     theme,
-    weather_data::{Availability, DailyReading, DailySource, Reading, StationWeather, Status},
+    weather_data::{
+        Availability, CoveredPeriods, DailyReading, DailySource, OlderStatus, Reading,
+        StationWeather, Status,
+    },
 };
 use chrono::{DateTime, Utc};
 use eframe::egui::{FontSelection, Rect, TextWrapMode, Ui, WidgetInfo, WidgetText, WidgetType};
@@ -86,12 +89,34 @@ pub(crate) fn show(
     atlas: &mut Atlas,
     weather: WeatherView<'_>,
 ) -> Option<Action> {
-    let header_action = title(ui, selection, weather.comparison_period);
-    ui.add_space(10.0);
-
     let place = selection.place();
     let station = &weather.station;
     let resolution = selection.resolution();
+    let covered = resolution
+        .requires_coverage_to_date()
+        .then(|| station.covered_periods(resolution));
+    let header_action = title(
+        ui,
+        selection,
+        weather.comparison_period,
+        station,
+        covered.as_ref(),
+    );
+    ui.add_space(10.0);
+
+    if covered
+        .as_ref()
+        .is_some_and(|covered| !covered.includes(selection.period()))
+    {
+        let message = if station.history_loading() {
+            "Loading daily observations…"
+        } else {
+            "No period has enough daily observations to calculate an average."
+        };
+        observed::history_notice(ui, resolution.history_title(), message);
+        return header_action;
+    }
+
     let (display, observed) = HistoryEntries::from_station(selection, station);
     let history = HistoryView::new(observed.as_ref(), weather.comparison_period, station);
     let (map_pick, source_pick) = reading_and_map(ui, place, atlas, |ui| {
@@ -291,9 +316,8 @@ fn show_station_period(
     let resolution = selection.resolution();
     let period = weather.observed_period(selection.period());
     let average = period.average;
-    let reading = average
-        .weather
-        .map_or_else(Reading::default, Reading::from_period);
+    let values = average.weather(resolution);
+    let reading = values.map_or_else(Reading::default, Reading::from_period);
     let frame = reading_card::show(ui, view, reading, period.sources.acis, |ui| {
         ui.add_space(8.0);
         let coverage = format!(
@@ -311,7 +335,7 @@ fn show_station_period(
         }
     });
     ui.add_space(6.0);
-    if average.weather.is_none() {
+    if values.is_none() {
         if weather.history_loading() {
             ui.label("Looking for daily station reports…");
         } else if average.finished {
@@ -369,9 +393,20 @@ fn reading_and_map(
 }
 
 /// Keep the date controls with the date heading, beside the city name when there's room.
-fn title(ui: &mut Ui, selection: &Selection, period: BaselinePeriod) -> Option<Action> {
+fn title(
+    ui: &mut Ui,
+    selection: &Selection,
+    period: BaselinePeriod,
+    station: &StationWeather<'_>,
+    covered: Option<&CoveredPeriods<'_>>,
+) -> Option<Action> {
     let width = ui.available_width();
-    let date_controls = |ui: &mut Ui| date_bar::show(ui, selection).map(Action::OpenDate);
+    let date_controls = |ui: &mut Ui| date_bar::show(ui, selection, covered).map(Action::OpenDate);
+    let settings = |ui: &mut Ui| {
+        let comparison = comparison_controls(ui, period);
+        let older = older_controls(ui, station);
+        comparison.or(older)
+    };
     if width >= DATE_BESIDE_TITLE_MIN_WIDTH {
         const GAP: f32 = 10.0;
         let date_fraction = DATE_COLUMN_WIDTH / (width - GAP);
@@ -382,7 +417,7 @@ fn title(ui: &mut Ui, selection: &Selection, period: BaselinePeriod) -> Option<A
             |[city, date]| {
                 place_heading(city, selection.place(), width);
                 let view = resolution_controls(city, selection.resolution());
-                let comparison = comparison_controls(city, period);
+                let comparison = settings(city);
                 date_controls(date).or(view).or(comparison)
             },
         )
@@ -391,8 +426,36 @@ fn title(ui: &mut Ui, selection: &Selection, period: BaselinePeriod) -> Option<A
         let view = resolution_controls(ui, selection.resolution());
         let date = date_controls(ui);
         ui.add_space(4.0);
-        date.or(view).or(comparison_controls(ui, period))
+        date.or(view).or(settings(ui))
     }
+}
+
+fn older_controls(ui: &mut Ui, station: &StationWeather<'_>) -> Option<Action> {
+    ui.horizontal_wrapped(|ui| {
+        let label = match station.older_status() {
+            OlderStatus::Loaded => "1931–1960 archive loaded",
+            OlderStatus::Loading => "Loading 1931–1960…",
+            OlderStatus::Empty => "No 1931–1960 records for this site",
+            OlderStatus::Failed => "Retry older records",
+            OlderStatus::NotRequested => "Load older records",
+        };
+        match station.older_status() {
+            OlderStatus::NotRequested | OlderStatus::Failed => {
+                let hint = if station.older_download_busy() {
+                    "Another city's older archive is already downloading."
+                } else {
+                    "Fetch this city's available 1931–1960 observations. They are kept for this session."
+                };
+                ui.add_enabled_ui(!station.older_download_busy(), |ui| {
+                    theme::chip(ui, label, false).on_hover_text(hint).clicked().then_some(Action::LoadOlderRecords)
+                }).inner
+            }
+            _ => {
+                ui.label(theme::text(label, theme::sans(11.5), theme::colors(ui).muted));
+                None
+            }
+        }
+    }).inner
 }
 
 fn resolution_controls(ui: &mut Ui, current: Resolution) -> Option<Action> {
@@ -428,9 +491,10 @@ fn comparison_controls(ui: &mut Ui, current: BaselinePeriod) -> Option<Action> {
         let mut action = None;
         for period in BaselinePeriod::ALL {
             let selected = period == current;
-            let response = theme::chip(ui, period.label(), selected).on_hover_text(
-                "Set the comparison card baseline. Chart lines are controlled separately.",
-            );
+            let response = theme::chip(ui, period.label(), selected).on_hover_text(format!(
+                "{} Set the comparison card baseline; chart lines are controlled separately.",
+                period.description(),
+            ));
             response.widget_info(|| {
                 WidgetInfo::selected(WidgetType::SelectableLabel, true, selected, period.label())
             });

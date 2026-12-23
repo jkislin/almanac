@@ -1,13 +1,11 @@
 //! Date and period controls for the city header.
 
 use crate::{
-    archive::{
-        max_days_in_month, CalendarDay, CalendarWeek, DateSpan, Resolution, Season, FIRST_DATE,
-        FIRST_YEAR,
-    },
+    archive::{max_days_in_month, CalendarDay, CalendarWeek, DateSpan, Resolution, Season},
     icons::Icon,
     selection::Selection,
     theme,
+    weather_data::CoveredPeriods,
 };
 use chrono::{Datelike, NaiveDate};
 use eframe::egui::{vec2, Button, ComboBox, Grid, Ui};
@@ -62,15 +60,20 @@ const SEASON_MENU: GridMenu = GridMenu {
     row_gap: 4.0,
 };
 
-pub(super) fn show(ui: &mut Ui, selection: &Selection) -> Option<NaiveDate> {
+pub(super) fn show(
+    ui: &mut Ui,
+    selection: &Selection,
+    covered: Option<&CoveredPeriods<'_>>,
+) -> Option<NaiveDate> {
     match selection.resolution() {
         Resolution::Day => day_controls(ui, selection),
-        _ => period_controls(ui, selection),
+        _ => period_controls(ui, selection, covered),
     }
 }
 
 fn day_controls(ui: &mut Ui, selection: &Selection) -> Option<NaiveDate> {
     let date = selection.date();
+    let first = selection.first_date();
     let through = selection.last_selectable_date();
     ui.label(theme::text(
         long_date(date),
@@ -78,8 +81,8 @@ fn day_controls(ui: &mut Ui, selection: &Selection) -> Option<NaiveDate> {
         theme::colors(ui).ink,
     ));
     ui.horizontal_wrapped(|ui| {
-        let day = month_and_day(ui, date, through);
-        let year = year_menu(ui, date, through);
+        let day = month_and_day(ui, date, first, through);
+        let year = year_menu(ui, date, first, through);
         let today = theme::chip(ui, "Today", selection.is_today())
             .on_hover_text("Return to the current day in this city")
             .clicked()
@@ -89,13 +92,32 @@ fn day_controls(ui: &mut Ui, selection: &Selection) -> Option<NaiveDate> {
     .inner
 }
 
-fn period_controls(ui: &mut Ui, selection: &Selection) -> Option<NaiveDate> {
+fn period_controls(
+    ui: &mut Ui,
+    selection: &Selection,
+    covered: Option<&CoveredPeriods<'_>>,
+) -> Option<NaiveDate> {
     let date = selection.date();
     let today = selection.today();
     let resolution = selection.resolution();
     let span = selection.period();
+    let first = selection.first_date();
     let year = span.year();
     let colors = theme::colors(ui);
+    let includes = |candidate: DateSpan| {
+        candidate.start <= today
+            && candidate.end >= first
+            && covered.is_none_or(|covered| covered.includes(candidate))
+    };
+    if !includes(span) {
+        ui.label(theme::text(
+            format!("No qualifying {} available", resolution.period_name()),
+            theme::display(24.0),
+            colors.ink,
+        ));
+        ui.label("At least 70% of the full period must have observations.");
+        return None;
+    }
     let period = period_label(resolution, date);
     let dates = date_span_label(span);
     let (title, subtitle) = if resolution == Resolution::Week {
@@ -116,7 +138,7 @@ fn period_controls(ui: &mut Ui, selection: &Selection) -> Option<NaiveDate> {
         };
         let choices = resolution
             .spans_in_year(year)
-            .filter(|span| span.start <= today && span.end >= FIRST_DATE)
+            .filter(|&span| includes(span))
             .map(|span| {
                 (
                     picker_label(resolution, span.start),
@@ -133,10 +155,19 @@ fn period_controls(ui: &mut Ui, selection: &Selection) -> Option<NaiveDate> {
             &format!("Choose {kind}"),
         );
         let through = resolution.year_of(today);
-        let years = (FIRST_YEAR..=through).rev().filter_map(|year| {
-            let span = resolution.in_year(date, year)?;
-            (span.start <= today && span.end >= FIRST_DATE)
-                .then(|| (year.to_string(), span.start, None))
+        let year_range = covered.map_or(first.year()..=through, CoveredPeriods::years);
+        let years = year_range.rev().filter_map(|year| {
+            let span = match covered {
+                Some(covered) => covered.pick_year(date, year)?,
+                None => resolution
+                    .in_year(date, year)
+                    .filter(|&span| includes(span))?,
+            };
+            Some((
+                year.to_string(),
+                span.start,
+                Some(period_label(resolution, span.start)),
+            ))
         });
         let picked_year = YEAR_MENU.show(
             ui,
@@ -145,14 +176,18 @@ fn period_controls(ui: &mut Ui, selection: &Selection) -> Option<NaiveDate> {
             span.start,
             &format!("Choose year for this {kind}"),
         );
-        let current = theme::chip(ui, &format!("This {kind}"), span.contains(today))
-            .on_hover_text(format!("Return to the current {kind} in this city"))
-            .clicked()
-            .then_some(today);
+        let current = includes(resolution.span(today))
+            .then(|| {
+                theme::chip(ui, &format!("This {kind}"), span.contains(today))
+                    .on_hover_text(format!("Return to the current {kind} in this city"))
+                    .clicked()
+                    .then_some(today)
+            })
+            .flatten();
         current
             .or(picked_period)
             .or(picked_year)
-            .map(|date| date.max(FIRST_DATE))
+            .map(|date| date.max(first))
     })
     .inner
 }
@@ -204,7 +239,12 @@ fn long_date(date: NaiveDate) -> String {
 }
 
 /// Keep month and day together even if the year or Today wraps on a very narrow window.
-fn month_and_day(ui: &mut Ui, date: NaiveDate, through: NaiveDate) -> Option<NaiveDate> {
+fn month_and_day(
+    ui: &mut Ui,
+    date: NaiveDate,
+    first: NaiveDate,
+    through: NaiveDate,
+) -> Option<NaiveDate> {
     let colors = theme::colors(ui);
     ui.horizontal(|ui| {
         Icon::Calendar.show(ui, vec2(21.0, 28.0), 19.0, colors.green);
@@ -239,15 +279,20 @@ fn month_and_day(ui: &mut Ui, date: NaiveDate, through: NaiveDate) -> Option<Nai
         if (month, day) == (date.month(), date.day()) {
             None
         } else {
-            resolve_day(CalendarDay::new(month, day)?, date, through)
+            resolve_day(CalendarDay::new(month, day)?, date, first, through)
         }
     })
     .inner
 }
 
-fn year_menu(ui: &mut Ui, date: NaiveDate, through: NaiveDate) -> Option<NaiveDate> {
+fn year_menu(
+    ui: &mut Ui,
+    date: NaiveDate,
+    first: NaiveDate,
+    through: NaiveDate,
+) -> Option<NaiveDate> {
     let calendar_day = CalendarDay::from(date);
-    let choices = (FIRST_YEAR..=through.year()).rev().filter_map(|year| {
+    let choices = (first.year()..=through.year()).rev().filter_map(|year| {
         // The newest year plus an in-range month/day lets users reach forecasts over New Year's.
         // Non-leap years still aren't choices for February 29.
         let day = calendar_day.in_year(year)?.min(through);
@@ -256,16 +301,21 @@ fn year_menu(ui: &mut Ui, date: NaiveDate, through: NaiveDate) -> Option<NaiveDa
     YEAR_MENU.show(ui, date.year().to_string(), choices, date, "Choose year")
 }
 
-fn resolve_day(day: CalendarDay, date: NaiveDate, through: NaiveDate) -> Option<NaiveDate> {
+fn resolve_day(
+    day: CalendarDay,
+    date: NaiveDate,
+    first: NaiveDate,
+    through: NaiveDate,
+) -> Option<NaiveDate> {
     if let Some(in_year) = day.in_year(date.year()) {
-        if in_year <= through {
+        if (first..=through).contains(&in_year) {
             return Some(in_year);
         }
         if date.year() == through.year() {
             return Some(through);
         }
     }
-    day.resolve(date.year(), through)
+    day.resolve(date.year(), first, through)
 }
 
 /// A drop-down whose choices are laid out as a grid of small buttons.

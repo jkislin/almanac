@@ -27,6 +27,7 @@ pub(crate) enum Action {
     OpenPlace(&'static Place),
     OpenDate(NaiveDate),
     SetResolution(Resolution),
+    LoadOlderRecords,
     SetDailySource(DailySource),
     SetComparisonPeriod(BaselinePeriod),
     SetChartLayer(dashboard::ChartLayer, bool),
@@ -73,6 +74,7 @@ impl Alnomac {
 
     /// Runs one frame. The clock is passed in so tests can control it.
     fn show(&mut self, ctx: &Context, now: DateTime<Utc>) {
+        self.weather.collect_older();
         if let Some(selection) = &mut self.selection {
             selection.refresh_today(now);
             // Keep the city's local date current even if the window is left idle.
@@ -98,7 +100,7 @@ impl Alnomac {
         if let Some(action) = masthead::show(ctx, &mut self.search, city, focus_search) {
             self.apply(action, now, ctx);
         }
-        if let Some(selection) = &self.selection {
+        if let Some(selection) = &mut self.selection {
             let context = ctx.clone();
             self.weather.refresh(
                 selection.place(),
@@ -107,6 +109,10 @@ impl Alnomac {
                 now,
                 move || context.request_repaint(),
             );
+            let station = self
+                .weather
+                .station_weather(&selection.place().station, selection.today());
+            selection.set_first_date(station.first_date());
         }
         if let Some(action) = self.show_page(ctx, now, focus_search) {
             self.apply(action, now, ctx);
@@ -166,10 +172,10 @@ impl Alnomac {
         now: DateTime<Utc>,
         focus_search: bool,
     ) -> Option<Action> {
-        match &self.selection {
+        match self.displayed_selection() {
             Some(selection) => dashboard::show(
                 ui,
-                selection,
+                &selection,
                 self.units,
                 &mut self.atlas,
                 dashboard::WeatherView {
@@ -184,6 +190,25 @@ impl Alnomac {
             ),
             None => welcome::show(ui, &mut self.search, &mut self.atlas, focus_search),
         }
+    }
+
+    /// An unavailable month or season can display a fallback without changing the requested date.
+    /// That lets a new observation restore the current period and keeps Day/Week on the same date.
+    fn displayed_selection(&self) -> Option<Selection> {
+        let mut selection = self.selection?;
+        let resolution = selection.resolution();
+        if resolution.requires_coverage_to_date() {
+            let station = self
+                .weather
+                .station_weather(&selection.place().station, selection.today());
+            if let Some(date) = station
+                .covered_periods(resolution)
+                .resolve(selection.date())
+            {
+                selection.set_date(date);
+            }
+        }
+        Some(selection)
     }
 
     /// Handles changes to the current page or settings; widgets handle their own input state.
@@ -204,6 +229,15 @@ impl Alnomac {
                     selection.set_resolution(resolution);
                     self.daily_source = DailySource::Automatic;
                     self.scroll_to_top = true;
+                }
+            }
+            Action::LoadOlderRecords => {
+                if let Some(selection) = &self.selection {
+                    let context = ctx.clone();
+                    self.weather
+                        .request_older(&selection.place().station, move || {
+                            context.request_repaint()
+                        });
                 }
             }
             Action::SetDailySource(source) => self.daily_source = source,

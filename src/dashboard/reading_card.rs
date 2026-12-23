@@ -23,6 +23,9 @@ const COMPACT_BELOW_WIDTH: f32 = 425.0;
 const INLINE_RANGE_MIN_WIDTH: f32 = 510.0;
 /// Width needed for the baseline note.
 const BASELINE_NOTE_MIN_WIDTH: f32 = 124.0;
+/// Fits the longer labels and starred values without moving the ranges when the source changes.
+const READING_COLUMN_WIDTH: f32 = 112.0;
+const DEPARTURE_COLUMN_WIDTH: f32 = 104.0;
 
 const WARMER: Color32 = Color32::from_rgb(249, 209, 159);
 const COOLER: Color32 = Color32::from_rgb(186, 222, 242);
@@ -163,11 +166,6 @@ fn temperature_rows(
 ) {
     let inline = ui.available_width() >= INLINE_RANGE_MIN_WIDTH;
     let separator_space = if inline { 6.0 } else { 4.0 };
-    let label_width = if marked || view.resolution != Resolution::Day {
-        110.0
-    } else {
-        82.0
-    };
     for (index, kind) in TemperatureKind::ALL.into_iter().enumerate() {
         if index != 0 {
             ui.add_space(separator_space);
@@ -181,7 +179,6 @@ fn temperature_rows(
                 .archive
                 .map(|history| history.records.range(kind)),
             kind,
-            label_width,
             history_loading: view.history_loading,
         }
         .row(
@@ -200,7 +197,6 @@ struct TemperatureRange {
     name: &'static str,
     endpoints: Option<(Instance, Instance)>,
     kind: TemperatureKind,
-    label_width: f32,
     history_loading: bool,
 }
 
@@ -226,8 +222,8 @@ impl TemperatureRange {
         if inline {
             const COLUMN_GAP: f32 = 14.0;
             let content = ui.available_width() - 2.0 * COLUMN_GAP;
-            let reading_width = self.label_width / content;
-            let departure_width = 98.0 / content;
+            let reading_width = READING_COLUMN_WIDTH / content;
+            let departure_width = DEPARTURE_COLUMN_WIDTH / content;
             let track_width = 1.0 - reading_width - departure_width;
             layout::columns(
                 ui,

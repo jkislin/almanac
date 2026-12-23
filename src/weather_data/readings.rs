@@ -5,7 +5,7 @@ use super::{
     StationFeeds, Status,
 };
 use crate::{
-    archive::{DailyArchive, TemperatureKind, Weather},
+    archive::{DailyArchive, TemperatureKind, Weather, FIRST_DATE},
     catalog::Station,
 };
 use chrono::NaiveDate;
@@ -59,6 +59,8 @@ pub(crate) struct StationWeather<'a> {
     pub(super) today: NaiveDate,
     pub(super) feeds: Option<&'a StationFeeds>,
     pub(super) online: bool,
+    pub(super) older_loading: bool,
+    pub(super) older_busy: bool,
 }
 
 impl<'a> StationWeather<'a> {
@@ -72,7 +74,7 @@ impl<'a> StationWeather<'a> {
             .map_or(self.initial_status(), |feeds| feeds.recent.status())
     }
 
-    fn area(&self) -> Status<'a, AreaArchive> {
+    pub(super) fn area(&self) -> Status<'a, AreaArchive> {
         if self.station.threadex.is_none() {
             return Status::Unavailable;
         }
@@ -103,7 +105,9 @@ impl<'a> StationWeather<'a> {
     }
 
     pub(crate) fn has_history(&self) -> bool {
-        self.has_station_history() || self.area().value().is_some()
+        self.has_station_history()
+            || self.area().value().is_some()
+            || self.older_status() == super::OlderStatus::Loaded
     }
 
     pub(crate) fn has_station_history(&self) -> bool {
@@ -194,6 +198,18 @@ impl<'a> StationWeather<'a> {
     fn reading(&self, date: NaiveDate, source: DailySource) -> Option<DailyReading<'a>> {
         let completed = date < self.today;
         let area = self.uses_area(date);
+        if date < FIRST_DATE {
+            return match source {
+                DailySource::Noaa if completed && !area => Some(DailyReading::Observed {
+                    weather: *self.older_station()?.get(&date)?,
+                    source,
+                }),
+                DailySource::ThreadEx if completed && area => {
+                    self.older_area()?.get(&date).map(DailyReading::Area)
+                }
+                _ => None,
+            };
+        }
         let reports = match source {
             DailySource::Noaa if completed && !area => self.archive(),
             DailySource::Acis if completed && !area => self.recent(),

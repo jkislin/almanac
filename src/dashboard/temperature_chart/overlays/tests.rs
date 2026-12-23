@@ -35,7 +35,9 @@ fn the_two_baselines_use_their_own_inclusive_periods() {
         .all(Option::is_none));
     overlays.set(ChartLayer::Baseline(BaselinePeriod::Modern), true);
     overlays.set(ChartLayer::Baseline(BaselinePeriod::Historical), true);
-    let [modern, older] = ReferenceLines::new(view, overlays).0.map(Option::unwrap);
+    let [modern, older, ..] = ReferenceLines::new(view, overlays).0;
+    let modern = modern.unwrap();
+    let older = older.unwrap();
     assert_eq!(modern.instance_count, 2);
     assert_eq!(modern.temperature(TemperatureKind::High).average_c, 27.0);
     assert_eq!(modern.temperature(TemperatureKind::Low).average_c, 16.0);
@@ -60,7 +62,7 @@ fn the_earlier_overlay_can_wait_for_area_history_without_hiding_the_modern_one()
     let mut overlays = ChartOptions::default();
     overlays.set(ChartLayer::Baseline(BaselinePeriod::Modern), true);
     overlays.set(ChartLayer::Baseline(BaselinePeriod::Historical), true);
-    let [modern, older] = ReferenceLines::new(view, overlays).0;
+    let [modern, older, ..] = ReferenceLines::new(view, overlays).0;
     assert!(modern.is_some());
     assert!(older.is_none());
     assert!(view.comparison().is_none()); // Never substitute the other period for a missing baseline.

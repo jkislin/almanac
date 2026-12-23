@@ -49,11 +49,22 @@ The current app opens on **Home** and provides station weather and forecasts for
 
 1. Search for a city (Ctrl/⌘+K), pick a suggestion, or click a map pin.
 2. The city opens on its local **Today**. The latest station reading is separate from the daily high and low. Use the month, day, and year controls next to the date heading to open another date; **Today** takes you back.
-3. Use **Compare to** in the city header to set the day card's baseline. The default is **1991–2020**; **1971–2000** is also available. **Midpoint** is halfway between the displayed high and low, not a median of hourly readings.
+3. Use **Compare to** in the city header to set the comparison baseline. The default is **1991–2020**; you can also use **1971–2000**, **1961–1990**, **1931–1960**, or **1971–present**. **Midpoint** is halfway between the displayed high and low, not a median of hourly readings.
 4. Scroll to **Temperature history** to compare the same calendar day across years. Choose which temperatures to show, and turn off **Daily readings** to see just the enabled baseline lines. The chart's baseline switches are independent of **Compare to**. When daily readings are on, hover over a year for details or click it to open that year's instance.
 5. Use **Day**, **Week**, **Month**, or **Season** to change the view. The Week heading leads with its dates; Week 1 is Jan 1–7, and Week 52 runs through Dec 31. Month follows the calendar. Season uses weather seasons; **Winter 2027**, for example, runs from December 2026 through February 2027. The same comparison and chart controls work in each view.
 
-The archive starts in 1965; coverage varies by station and date. Saranac Lake uses the labeled **Area** record before June 6, 1998, and **Airport** observations from that date. **Automatic** prefers NOAA/NCEI reports, then preliminary RCC ACIS observations, then an available forecast for station dates. Forecasts never enter records or averages. See [weather data sources and verification](docs/weather-data.md) for details.
+The regular archive starts in 1961; coverage varies by station and date. **Load older records** requests the selected city's available 1931–1960 observations and keeps them for this session. Months and seasons appear only after at least 70% of their days have observations. Forecasts never enter records or averages.
+
+## Weather sources
+
+| Source | What Alnomac uses it for |
+| --- | --- |
+| [NOAA/NCEI Daily Summaries](https://www.ncei.noaa.gov/support/access-data-service-api-user-documentation) | Primary station archive: daily highs, lows, and precipitation. |
+| [RCC ACIS](https://docs.rcc-acis.org/acisws) | Preliminary daily observations when NOAA's report is missing. [ThreadEx](https://threadex.rcc-acis.org/) supplies the labeled Saranac Lake Area record before June 6, 1998. |
+| [National Weather Service API](https://www.weather.gov/documentation/services-web-api) | Latest station temperature and near-term forecasts. |
+| [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/mos/) | Archived forecasts for a selected day with no usable observed pair. |
+
+See [weather data sources and verification](docs/weather-data.md) for station IDs, coverage rules, and endpoint details.
 
 ## Development
 

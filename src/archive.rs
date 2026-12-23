@@ -9,7 +9,7 @@ mod tests;
 
 pub(crate) use calendar::{
     max_days_in_month, CalendarDay, CalendarWeek, DateSpan, Resolution, Season, FIRST_DATE,
-    FIRST_YEAR,
+    OLDER_FIRST_DATE,
 };
 pub(crate) use period::PeriodAverage;
 pub(crate) use units::Units;
@@ -17,24 +17,61 @@ pub(crate) use units::Units;
 use chrono::NaiveDate;
 use std::{collections::BTreeMap, ops::RangeInclusive};
 
-const BASELINE_YEARS: RangeInclusive<i32> = 1991..=2020;
-const HISTORICAL_BASELINE_YEARS: RangeInclusive<i32> = 1971..=2000;
-
 /// A reference window for the same calendar period across years.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum BaselinePeriod {
     #[default]
     Modern,
     Historical,
+    WmoReference,
+    Early,
+    LongTerm,
 }
 
 impl BaselinePeriod {
-    pub(crate) const ALL: [Self; 2] = [Self::Modern, Self::Historical];
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Modern,
+        Self::Historical,
+        Self::WmoReference,
+        Self::Early,
+        Self::LongTerm,
+    ];
+
+    pub(crate) fn index(self) -> usize {
+        self as usize
+    }
+
+    fn years(self) -> RangeInclusive<i32> {
+        match self {
+            Self::Modern => 1991..=2020,
+            Self::Historical => 1971..=2000,
+            Self::WmoReference => 1961..=1990,
+            Self::Early => 1931..=1960,
+            Self::LongTerm => 1971..=i32::MAX,
+        }
+    }
 
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Modern => "1991–2020",
             Self::Historical => "1971–2000",
+            Self::WmoReference => "1961–1990",
+            Self::Early => "1931–1960",
+            Self::LongTerm => "1971–present",
+        }
+    }
+
+    pub(crate) fn description(self) -> &'static str {
+        match self {
+            Self::Modern => "Current NOAA/WMO reference window.",
+            Self::Historical => "Earlier NOAA climate-normal window.",
+            Self::WmoReference => "WMO reference window for long-term climate comparisons.",
+            Self::Early => {
+                "Former WMO standard window. Use Load older records to fetch it for this city."
+            }
+            Self::LongTerm => {
+                "Custom average from 1971 through the latest qualifying observations."
+            }
         }
     }
 }
@@ -185,9 +222,8 @@ impl Baseline {
 pub(crate) struct TemperatureHistory {
     pub(crate) instance_count: usize,
     pub(crate) records: Records,
-    /// Absent if no instance falls in the baseline years.
-    pub(crate) baseline: Option<Baseline>,
-    pub(crate) historical_baseline: Option<Baseline>,
+    /// A window without any available instances has no average.
+    baselines: [Option<Baseline>; BaselinePeriod::ALL.len()],
 }
 
 impl TemperatureHistory {
@@ -195,20 +231,15 @@ impl TemperatureHistory {
     pub(crate) fn from_instances(instances: &[Instance]) -> Option<Self> {
         let (&newest, older) = instances.split_first()?;
         let records = Records::from_instances(newest, older);
-        let baseline = Baseline::from_instances(instances, BASELINE_YEARS);
-        let historical_baseline = Baseline::from_instances(instances, HISTORICAL_BASELINE_YEARS);
         Some(Self {
             instance_count: instances.len(),
             records,
-            baseline,
-            historical_baseline,
+            baselines: BaselinePeriod::ALL
+                .map(|period| Baseline::from_instances(instances, period.years())),
         })
     }
 
     pub(crate) fn baseline_for(&self, period: BaselinePeriod) -> Option<Baseline> {
-        match period {
-            BaselinePeriod::Modern => self.baseline,
-            BaselinePeriod::Historical => self.historical_baseline,
-        }
+        self.baselines[period.index()]
     }
 }

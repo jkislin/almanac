@@ -10,11 +10,13 @@ use chrono::{DateTime, Datelike, NaiveDate, Utc};
 #[cfg(test)]
 mod tests;
 
+#[derive(Clone, Copy)]
 pub(crate) struct Selection {
     place: &'static Place,
     /// Today's date in the city's time zone.
     today: NaiveDate,
     date: NaiveDate,
+    first_date: NaiveDate,
     resolution: Resolution,
 }
 
@@ -26,6 +28,7 @@ impl Selection {
             place,
             today,
             date: today,
+            first_date: FIRST_DATE,
             resolution: Resolution::Day,
         }
     }
@@ -36,6 +39,15 @@ impl Selection {
 
     pub(crate) fn date(&self) -> NaiveDate {
         self.date
+    }
+
+    pub(crate) fn first_date(&self) -> NaiveDate {
+        self.first_date
+    }
+
+    pub(crate) fn set_first_date(&mut self, first_date: NaiveDate) {
+        self.first_date = first_date;
+        self.date = self.date.max(first_date);
     }
 
     pub(crate) fn today(&self) -> NaiveDate {
@@ -78,7 +90,7 @@ impl Selection {
         } else if self.date > self.last_allowed_date(today) {
             self.date = match self.resolution {
                 Resolution::Day => CalendarDay::from(self.date)
-                    .resolve(self.date.year(), today)
+                    .resolve(self.date.year(), self.first_date, today)
                     .unwrap_or(today),
                 _ => today,
             };
@@ -88,7 +100,7 @@ impl Selection {
 
     /// Selects a date in the archive or forecast window.
     pub(crate) fn set_date(&mut self, date: NaiveDate) {
-        if (FIRST_DATE..=self.last_selectable_date()).contains(&date) {
+        if (self.first_date..=self.last_selectable_date()).contains(&date) {
             self.date = date;
         }
     }

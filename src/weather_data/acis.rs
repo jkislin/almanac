@@ -60,9 +60,16 @@ pub(super) fn fetch(
 }
 
 pub(super) fn fetch_area(agent: &ureq::Agent, series: ThreadExSeries) -> FetchResult<AreaArchive> {
-    let dates = area_dates(series);
+    fetch_area_range(agent, series, area_dates(series))
+}
+
+pub(super) fn fetch_area_range(
+    agent: &ureq::Agent,
+    series: ThreadExSeries,
+    dates: RangeInclusive<NaiveDate>,
+) -> FetchResult<AreaArchive> {
     let reader = daily_response(agent, series.id, &dates, "f,i", AREA_JSON_LIMIT)?;
-    parse_area(reader, series)
+    parse_area_range(reader, series, dates)
 }
 
 fn recent_dates(station: &Station, today: NaiveDate) -> RangeInclusive<NaiveDate> {
@@ -161,20 +168,24 @@ pub(super) fn parse(
     )
 }
 
+#[cfg(test)]
 pub(super) fn parse_area(
     reader: impl std::io::Read,
     series: ThreadExSeries,
 ) -> FetchResult<AreaArchive> {
-    parse_days(
-        reader,
-        series.id,
-        area_dates(series),
-        |weather, high, low| AreaReport {
-            weather,
-            high_site: high,
-            low_site: low,
-        },
-    )
+    parse_area_range(reader, series, area_dates(series))
+}
+
+fn parse_area_range(
+    reader: impl std::io::Read,
+    series: ThreadExSeries,
+    dates: RangeInclusive<NaiveDate>,
+) -> FetchResult<AreaArchive> {
+    parse_days(reader, series.id, dates, |weather, high, low| AreaReport {
+        weather,
+        high_site: high,
+        low_site: low,
+    })
 }
 
 fn parse_days<T>(

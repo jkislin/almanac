@@ -5,12 +5,16 @@ use chrono::{Datelike, NaiveDate};
 #[cfg(test)]
 mod tests;
 
-/// The archive begins in this year.
-pub(crate) const FIRST_YEAR: i32 = 1965;
-pub(crate) const FIRST_DATE: NaiveDate = match NaiveDate::from_ymd_opt(FIRST_YEAR, 1, 1) {
-    Some(date) => date,
-    None => panic!("invalid first archive date"),
-};
+/// The regular archive begins in 1961. Earlier records are loaded only on request.
+pub(crate) const FIRST_DATE: NaiveDate = january_first(1961);
+pub(crate) const OLDER_FIRST_DATE: NaiveDate = january_first(1931);
+
+const fn january_first(year: i32) -> NaiveDate {
+    match NaiveDate::from_ymd_opt(year, 1, 1) {
+        Some(date) => date,
+        None => panic!("invalid first archive date"),
+    }
+}
 
 const REFERENCE_LEAP_YEAR: i32 = 2000;
 
@@ -31,19 +35,31 @@ impl CalendarDay {
         self.0.month() == 2 && self.0.day() == 29
     }
 
-    /// This day in every year from `FIRST_YEAR` to `today`'s, newest first. Years without the day
+    /// This day in every year within the archive bounds, newest first. Years without the day
     /// (February 29) and dates still in the future are skipped.
-    pub(crate) fn dates_through(self, today: NaiveDate) -> impl Iterator<Item = NaiveDate> {
-        (FIRST_YEAR..=today.year())
+    pub(crate) fn dates_between(
+        self,
+        start: NaiveDate,
+        through: NaiveDate,
+    ) -> impl Iterator<Item = NaiveDate> {
+        (start.year()..=through.year())
             .rev()
-            .filter_map(move |year| self.in_year(year).filter(|&date| date <= today))
+            .filter_map(move |year| {
+                self.in_year(year)
+                    .filter(|date| (start..=through).contains(date))
+            })
     }
 
     /// The latest date on or before `preferred_year`, or the newest date if none is that old.
-    pub(crate) fn resolve(self, preferred_year: i32, today: NaiveDate) -> Option<NaiveDate> {
-        self.dates_through(today)
+    pub(crate) fn resolve(
+        self,
+        preferred_year: i32,
+        start: NaiveDate,
+        through: NaiveDate,
+    ) -> Option<NaiveDate> {
+        self.dates_between(start, through)
             .find(|date| date.year() <= preferred_year)
-            .or_else(|| self.dates_through(today).next())
+            .or_else(|| self.dates_between(start, through).next())
     }
 }
 
@@ -183,6 +199,10 @@ pub(crate) enum Resolution {
 impl Resolution {
     pub(crate) const ALL: [Self; 4] = [Self::Day, Self::Week, Self::Month, Self::Season];
 
+    pub(crate) fn requires_coverage_to_date(self) -> bool {
+        matches!(self, Self::Month | Self::Season)
+    }
+
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Day => "Day",
@@ -223,7 +243,7 @@ impl Resolution {
     }
 
     /// Aggregate periods offered by the picker. A day is selected with month and day controls.
-    pub(crate) fn spans_in_year(self, year: i32) -> impl Iterator<Item = DateSpan> {
+    pub(crate) fn spans_in_year(self, year: i32) -> impl DoubleEndedIterator<Item = DateSpan> {
         let count = match self {
             Self::Day => 0,
             Self::Week => CalendarWeek::LAST,

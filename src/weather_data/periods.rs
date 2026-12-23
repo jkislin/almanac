@@ -1,7 +1,9 @@
 //! Assemble an observed period from the same station-matched feeds used by the day view.
 
 use super::{DailySource, StationWeather};
-use crate::archive::{DateSpan, PeriodAverage};
+use crate::archive::{DateSpan, PeriodAverage, Resolution};
+use chrono::NaiveDate;
+use std::{collections::BTreeMap, ops::RangeInclusive};
 
 #[cfg(test)]
 mod tests;
@@ -64,5 +66,107 @@ impl StationWeather<'_> {
             Some(weather)
         });
         ObservedPeriod { average, sources }
+    }
+
+    pub(crate) fn covered_periods(&self, resolution: Resolution) -> CoveredPeriods<'_> {
+        debug_assert!(resolution.requires_coverage_to_date());
+        let bounds = [
+            self.archive().value().and_then(date_bounds),
+            self.recent().value().and_then(date_bounds),
+            self.area().value().and_then(date_bounds),
+            self.older_station().and_then(date_bounds),
+            self.older_area().and_then(date_bounds),
+        ]
+        .into_iter()
+        .flatten()
+        .reduce(|a, b| DateSpan {
+            start: a.start.min(b.start),
+            end: a.end.max(b.end),
+        })
+        .and_then(|span| {
+            let start = span.start.max(self.first_date());
+            let end = span.end.min(self.today.pred_opt()?);
+            (start <= end).then_some(DateSpan { start, end })
+        });
+        CoveredPeriods {
+            station: self,
+            resolution,
+            bounds,
+        }
+    }
+}
+
+fn date_bounds<T>(archive: &BTreeMap<NaiveDate, T>) -> Option<DateSpan> {
+    Some(DateSpan {
+        start: *archive.first_key_value()?.0,
+        end: *archive.last_key_value()?.0,
+    })
+}
+
+/// Browse months and seasons with enough observations for an average.
+pub(crate) struct CoveredPeriods<'a> {
+    station: &'a StationWeather<'a>,
+    resolution: Resolution,
+    bounds: Option<DateSpan>,
+}
+
+impl CoveredPeriods<'_> {
+    pub(crate) fn includes(&self, span: DateSpan) -> bool {
+        let Some(bounds) = self.bounds else {
+            return false;
+        };
+        // Skip periods that cannot qualify even if every day inside the observed bounds is present.
+        let overlap = (span.end.min(bounds.end) - span.start.max(bounds.start)).num_days() + 1;
+        overlap >= PeriodAverage::required_days(span.len()) as i64
+            && self
+                .station
+                .observed_period(span)
+                .average
+                .weather(self.resolution)
+                .is_some()
+    }
+
+    pub(crate) fn in_year(&self, year: i32) -> impl DoubleEndedIterator<Item = DateSpan> + '_ {
+        self.resolution
+            .spans_in_year(year)
+            .filter(|&span| self.includes(span))
+    }
+
+    pub(crate) fn years(&self) -> RangeInclusive<i32> {
+        let (first, last) = self.bounds.map_or((1, 0), |span| {
+            (
+                self.resolution.year_of(span.start),
+                self.resolution.year_of(span.end),
+            )
+        });
+        first..=last
+    }
+
+    /// Prefer the same month or season; otherwise open the latest qualifying one in that year.
+    pub(crate) fn pick_year(&self, date: NaiveDate, year: i32) -> Option<DateSpan> {
+        self.resolution
+            .in_year(date, year)
+            .filter(|&span| self.includes(span))
+            .or_else(|| self.in_year(year).next_back())
+    }
+
+    /// Preserve a qualifying selection. Otherwise prefer the closest period on or before it.
+    pub(crate) fn resolve(&self, date: NaiveDate) -> Option<NaiveDate> {
+        if self.includes(self.resolution.span(date)) {
+            return Some(date);
+        }
+        let year = self.resolution.year_of(date);
+        self.years()
+            .rev()
+            .skip_while(|&candidate| candidate > year)
+            .flat_map(|candidate| self.in_year(candidate).rev())
+            .find(|span| span.start <= date)
+            .or_else(|| {
+                self.years()
+                    .skip_while(|&candidate| candidate < year)
+                    .flat_map(|candidate| self.in_year(candidate))
+                    .find(|span| span.start > date)
+            })
+            .map(|span| span.start.max(self.station.first_date()))
     }
 }

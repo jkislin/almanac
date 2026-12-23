@@ -21,32 +21,56 @@ fn instance(date: NaiveDate, high_c: f64, low_c: f64) -> Instance {
 fn leap_day_uses_only_leap_years() {
     let day = CalendarDay::new(2, 29).unwrap();
     let today = date(2024, 2, 28);
-    assert_eq!(day.resolve(2024, today), Some(date(2020, 2, 29)));
+    assert_eq!(
+        day.resolve(2024, FIRST_DATE, today),
+        Some(date(2020, 2, 29))
+    );
     assert_eq!(day.in_year(2023), None);
 
-    let dates: Vec<_> = day.dates_through(today).collect();
+    let dates: Vec<_> = day.dates_between(FIRST_DATE, today).collect();
     assert_eq!(dates[0], date(2020, 2, 29));
     assert_eq!(dates[1], date(2016, 2, 29));
-    assert_eq!(dates.last(), Some(&date(1968, 2, 29)));
+    assert_eq!(dates.last(), Some(&date(1964, 2, 29)));
     let samples: Vec<_> = dates
         .into_iter()
         .map(|date| instance(date, 10.0, 0.0))
         .collect();
     let history = TemperatureHistory::from_instances(&samples).unwrap();
-    assert_eq!(history.baseline.unwrap().instance_count, 8);
-    assert_eq!(history.historical_baseline.unwrap().instance_count, 8);
+    assert_eq!(
+        history
+            .baseline_for(BaselinePeriod::Modern)
+            .unwrap()
+            .instance_count,
+        8
+    );
+    assert_eq!(
+        history
+            .baseline_for(BaselinePeriod::Historical)
+            .unwrap()
+            .instance_count,
+        8
+    );
 }
 
 #[test]
 fn archive_dates_keep_the_month_and_day_and_skip_future_dates() {
     let today = date(2026, 5, 11);
     let day = CalendarDay::from(today);
-    assert_eq!(day.dates_through(today).next(), Some(today));
-    assert_eq!(day.dates_through(today).last(), Some(date(1965, 5, 11)));
-    assert_eq!(day.resolve(2016, today), Some(date(2016, 5, 11)));
+    assert_eq!(day.dates_between(FIRST_DATE, today).next(), Some(today));
+    assert_eq!(
+        day.dates_between(FIRST_DATE, today).last(),
+        Some(date(1961, 5, 11))
+    );
+    assert_eq!(
+        day.resolve(2016, FIRST_DATE, today),
+        Some(date(2016, 5, 11))
+    );
 
     let tomorrow = CalendarDay::new(5, 12).unwrap();
-    assert_eq!(tomorrow.resolve(2026, today), Some(date(2025, 5, 12)));
+    assert_eq!(
+        tomorrow.resolve(2026, FIRST_DATE, today),
+        Some(date(2025, 5, 12))
+    );
     assert!(CalendarDay::new(4, 31).is_none());
 }
 
@@ -86,7 +110,7 @@ fn temperature_deviations_use_the_same_baseline_instances_as_the_averages() {
             instance(1992, 22.0, 12.0),
             instance(1988, 2.0, -6.0),
         ],
-        BASELINE_YEARS,
+        BaselinePeriod::Modern.years(),
     )
     .unwrap();
     assert_eq!(baseline.instance_count, 2);
@@ -107,7 +131,7 @@ fn a_single_baseline_instance_has_no_temperature_spread() {
             precip_mm: Some(0.0),
         },
     };
-    let baseline = Baseline::from_instances(&[instance], BASELINE_YEARS).unwrap();
+    let baseline = Baseline::from_instances(&[instance], BaselinePeriod::Modern.years()).unwrap();
     for kind in TemperatureKind::ALL {
         assert_eq!(baseline.temperature(kind).std_dev_c, 0.0);
     }
@@ -122,8 +146,14 @@ fn the_modern_and_historical_baselines_have_independent_coverage() {
     ])
     .unwrap();
     assert_eq!(history.instance_count, 3);
-    assert!(history.baseline.is_none());
-    assert_eq!(history.historical_baseline.unwrap().instance_count, 2);
+    assert!(history.baseline_for(BaselinePeriod::Modern).is_none());
+    assert_eq!(
+        history
+            .baseline_for(BaselinePeriod::Historical)
+            .unwrap()
+            .instance_count,
+        2
+    );
 }
 
 #[test]
@@ -149,6 +179,30 @@ fn each_temperature_record_points_to_the_correct_extreme_and_year() {
 #[test]
 fn no_observations_means_no_history() {
     assert!(TemperatureHistory::from_instances(&[]).is_none());
+}
+
+#[test]
+fn early_wmo_and_long_term_windows_use_only_their_own_years() {
+    let samples = [
+        instance(date(2026, 8, 16), 30.0, 20.0),
+        instance(date(1971, 8, 16), 20.0, 10.0),
+        instance(date(1970, 8, 16), 14.0, 4.0),
+        instance(date(1961, 8, 16), 12.0, 2.0),
+        instance(date(1960, 8, 16), 10.0, 0.0),
+        instance(date(1931, 8, 16), 8.0, -2.0),
+    ];
+    let without_older = TemperatureHistory::from_instances(&samples[..4]).unwrap();
+    assert!(without_older.baseline_for(BaselinePeriod::Early).is_none());
+    let archive = TemperatureHistory::from_instances(&samples).unwrap();
+    for (period, count, high) in [
+        (BaselinePeriod::WmoReference, 3, 46.0 / 3.0),
+        (BaselinePeriod::Early, 2, 9.0),
+        (BaselinePeriod::LongTerm, 2, 25.0),
+    ] {
+        let baseline = archive.baseline_for(period).unwrap();
+        assert_eq!(baseline.instance_count, count);
+        assert_eq!(baseline.temperature(High).average_c, high);
+    }
 }
 
 #[test]

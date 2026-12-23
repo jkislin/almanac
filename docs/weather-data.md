@@ -19,13 +19,13 @@ The desktop app makes HTTPS requests directly to public NOAA/NWS, RCC ACIS, and 
 
 ## NOAA/NCEI: daily history
 
-One [Access Data Service](https://www.ncei.noaa.gov/support/access-data-service-api-user-documentation) GET downloads the open station's `daily-summaries` CSV from January 1, 1965 (June 6, 1998 for Saranac Lake's airport) through yesterday in the city's time zone. We request only `TMAX`, `TMIN`, and `PRCP`, with `units=metric` and `includeAttributes=true`. The CSV contains Celsius and millimeters; the app converts them only for display. Try a short [Seattle example](https://www.ncei.noaa.gov/access/services/data/v1?dataset=daily-summaries&stations=USW00024233&startDate=2025-08-15&endDate=2025-08-17&dataTypes=TMAX%2CTMIN%2CPRCP&units=metric&includeAttributes=true&format=csv).
+One [Access Data Service](https://www.ncei.noaa.gov/support/access-data-service-api-user-documentation) GET downloads the open station's `daily-summaries` CSV from January 1, 1961 (June 6, 1998 for Saranac Lake's airport) through yesterday in the city's time zone. We request only `TMAX`, `TMIN`, and `PRCP`, with `units=metric` and `includeAttributes=true`. The CSV contains Celsius and millimeters; the app converts them only for display. Try a short [Seattle example](https://www.ncei.noaa.gov/access/services/data/v1?dataset=daily-summaries&stations=USW00024233&startDate=2025-08-15&endDate=2025-08-17&dataTypes=TMAX%2CTMIN%2CPRCP&units=metric&includeAttributes=true&format=csv).
 
 The app uses the date assigned by NOAA, not the timestamp of a live report. It skips days missing either temperature or with a failing [GHCN-Daily quality flag](https://www.ncei.noaa.gov/pub/data/ghcn/daily/readme.txt) on either temperature. The chart tooltip shows precipitation when available. NOAA's trace amounts are shown as reported (usually zero at display precision). The source is **NOAA/NCEI GHCN-Daily**, [DOI `10.7289/V5D21VHZ`](https://doi.org/10.7289/V5D21VHZ).
 
 ## Saranac Lake: area observations before the airport
 
-For January 1, 1965 through June 5, 1998, Alnomac reads the [RCC ACIS ThreadEx](https://threadex.rcc-acis.org/) Saranac Lake Area series (`SLKthr 9`). The source combines daily observations from several nearby stations, including Paul Smiths, Gabriels, and Ray Brook. The day card identifies the contributing temperature stations when supplied. The chart distinguishes **Area** from **Airport** in its readout and breaks the observed lines at the changeover. Missing reports stay blank. From June 6, 1998, the app uses the airport's own records and station-matched fallbacks, not the area series. The Saranac Lake baselines use available observations from both eras where their years overlap.
+The regular Saranac Lake archive uses the [RCC ACIS ThreadEx](https://threadex.rcc-acis.org/) Saranac Lake Area series (`SLKthr 9`) from 1961 through June 5, 1998. The source combines daily observations from several nearby stations, including Paul Smiths, Gabriels, and Ray Brook. The day card identifies the contributing temperature stations when supplied. The chart distinguishes **Area** from **Airport** in its readout and breaks the observed lines at the changeover. Missing reports stay blank. From June 6, 1998, the app uses the airport's own records and station-matched fallbacks, not the area series. The Saranac Lake baselines use available observations from both eras where their years overlap.
 
 ## NWS: latest observation
 
@@ -51,11 +51,11 @@ A value beyond the observed range has a hollow marker at the nearer endpoint. Ho
 
 ## Historical baselines
 
-**Compare to** switches the comparison card's departures, means, and standard-deviation markers between **1991–2020** (the default) and **1971–2000**. Recorded range endpoints are unchanged. If a baseline is unavailable, the app leaves its comparisons blank rather than using the other period.
+**Compare to** switches the comparison card's departures, means, and standard-deviation markers. The windows are **1991–2020** (the default NOAA/WMO window), **1971–2000** ([an older NOAA window](https://www.ncei.noaa.gov/access/metadata/landing-page/bin/iso?id=gov.noaa.ncdc:C00117)), **1961–1990** (the [WMO long-term reference](https://community.wmo.int/site/knowledge-hub/programmes-and-initiatives/climate-services/wmo-climatological-normals)), **1931–1960** (a [former WMO standard window](https://www.ncei.noaa.gov/products/wmo-climate-normals)), and **1971–present** (a custom average through the latest qualifying observations). Alnomac computes them rather than importing published normals. Changing a baseline does not change record endpoints. Missing baselines are left blank.
 
 **Midpoint** is `(high + low) / 2` for the displayed pair. It is not a measured daily mean or a median of hourly readings. For a forecast it uses the displayed daytime high and forecast low; if either value is missing, there is no midpoint. The midpoint range and baseline use individual observed daily midpoints, not a combination of the separate high and low records.
 
-Each chart overlay shows the means for its period and only for the temperature series you’ve enabled. Both periods are off by default and independent of **Compare to**. Turn off the readings toggle to show just those reference lines. Hover over the legend for the number of contributing observations. Alnomac calculates its baselines from observations, not published climate normals. Forecasts do not enter records or baselines.
+Each chart overlay shows the means for its period and only for the temperature series you’ve enabled. Overlays are off by default and independent of **Compare to**. Turn off the readings toggle to show just those reference lines. Hover over the legend for the number of contributing observations. Forecasts do not enter records or baselines.
 
 ## Weekly, monthly, and seasonal comparisons
 
@@ -63,7 +63,11 @@ Each chart overlay shows the means for its period and only for the temperature s
 - **Month** uses calendar months, including February 29 in leap years.
 - **Season** uses Northern Hemisphere meteorological seasons: Winter (Dec–Feb), Spring (Mar–May), Summer (Jun–Aug), and Fall (Sep–Nov). Winter is labeled by the year containing January and February. That year is also used for its chart point, records, and baselines.
 
-Each period averages its observed daily highs, midpoints, and lows. A date contributes at most once: NOAA/NCEI takes priority, and preliminary RCC ACIS can fill a gap. The labeled Saranac Lake Area record still supplies dates before the airport handoff. No forecasts or latest station snapshots are used. A historical period needs observations for at least 70% of its days; the readout shows the coverage. The current period shows only observations from completed local days and joins the history, records, and baselines only after it ends and meets the coverage rule. Baselines give each qualifying year's period average equal weight. The chart shows a precipitation total on hover only when all days in the period have usable precipitation reports.
+Each period averages its observed daily highs, midpoints, and lows. A date contributes at most once: NOAA/NCEI takes priority, and preliminary RCC ACIS can fill a gap. The labeled Saranac Lake Area record still supplies dates before the airport handoff. No forecasts or latest station snapshots are used. Months and seasons need observations for at least 70% of the full period, even if it is still in progress. For a 31-day December that means 22 completed days with observations. The current week can still be shown with fewer observations. Historical chart points, records, and baselines use finished periods that meet the 70% rule. Baselines give each qualifying year's period average equal weight. The chart shows a precipitation total on hover only when all days in the period have usable precipitation reports.
+
+## On-demand older records
+
+**Load older records** fetches the selected city's available 1931–1960 observations from NOAA/NCEI or, for Saranac Lake, ThreadEx. It makes up to three consecutive ten-year requests, with only one older-archive job active at a time. Results are cached for the session; failed jobs require an explicit retry. Neither opening a city nor selecting the 1931–1960 baseline starts this download.
 
 ## Refresh and verification
 
@@ -75,4 +79,5 @@ Each period averages its observed daily highs, midpoints, and lows. A date contr
   cargo test --locked live_endpoints -- --ignored
   cargo test --locked live_fallback_feeds -- --ignored
   cargo test --locked live_saranac_lake_area -- --ignored
+  cargo test --locked live_older_archives -- --ignored
   ```

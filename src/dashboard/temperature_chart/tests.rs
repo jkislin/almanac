@@ -92,7 +92,9 @@ fn a_forecast_inside_the_baseline_is_an_entry_but_not_an_observation() {
     assert_eq!(history.instance_count, 2);
     use crate::archive::TemperatureKind::{High, Low, Midpoint};
     assert_eq!(history.records.range(High).1.weather.high_c, 22.0);
-    let baseline = history.baseline.unwrap();
+    let baseline = history
+        .baseline_for(crate::archive::BaselinePeriod::Modern)
+        .unwrap();
     assert_eq!(baseline.instance_count, 2);
     assert_eq!(baseline.temperature(High).average_c, 21.0);
     assert_eq!(baseline.temperature(Low).average_c, 12.0);

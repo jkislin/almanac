@@ -7,6 +7,7 @@ use crate::{
 };
 use chrono::NaiveDate;
 use serde::Deserialize;
+use std::ops::RangeInclusive;
 
 const DAILY_SUMMARIES_URL: &str = "https://www.ncei.noaa.gov/access/services/data/v1";
 const MAX_CSV_BYTES: u64 = 4 * 1024 * 1024;
@@ -16,8 +17,16 @@ pub(super) fn fetch(
     station: &Station,
     through: NaiveDate,
 ) -> FetchResult<DailyArchive> {
-    let start = station.archive_start().to_string();
-    let end = through.to_string();
+    fetch_range(agent, station, station.archive_start()..=through)
+}
+
+pub(super) fn fetch_range(
+    agent: &ureq::Agent,
+    station: &Station,
+    dates: RangeInclusive<NaiveDate>,
+) -> FetchResult<DailyArchive> {
+    let start = dates.start().to_string();
+    let end = dates.end().to_string();
     let request = agent
         .get(DAILY_SUMMARIES_URL)
         .header("Accept", "text/csv")
@@ -31,7 +40,7 @@ pub(super) fn fetch(
             ("includeAttributes", "true"),
             ("format", "csv"),
         ]);
-    parse(bounded_body(request, MAX_CSV_BYTES)?, station, through)
+    parse_range(bounded_body(request, MAX_CSV_BYTES)?, station, dates)
 }
 
 #[derive(Deserialize)]
@@ -54,13 +63,21 @@ struct DailyRow {
     precipitation_flags: String,
 }
 
+#[cfg(test)]
 pub(super) fn parse(
     reader: impl std::io::Read,
     station: &Station,
     through: NaiveDate,
 ) -> FetchResult<DailyArchive> {
+    parse_range(reader, station, station.archive_start()..=through)
+}
+
+pub(super) fn parse_range(
+    reader: impl std::io::Read,
+    station: &Station,
+    dates: RangeInclusive<NaiveDate>,
+) -> FetchResult<DailyArchive> {
     let mut days = DailyArchive::new();
-    let dates = station.archive_start()..=through;
     let mut csv = csv::ReaderBuilder::new()
         .trim(csv::Trim::All)
         .from_reader(reader);

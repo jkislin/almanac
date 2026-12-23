@@ -3,16 +3,18 @@
 use super::harness::UiTest;
 use crate::{archive::Resolution, catalog, theme::Palette};
 use chrono::{NaiveDate, TimeZone, Utc};
-use eframe::egui::vec2;
+use eframe::egui::{vec2, Modifiers};
 use std::fmt::Write;
 
 fn date(year: i32, month: u32, day: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(year, month, day).unwrap()
 }
 
-fn seattle_with_winters(width: f32) -> UiTest {
+fn seattle_with_winters(width: f32, december_day: u32) -> UiTest {
     let mut ui = UiTest::new(width, 1400.0);
-    ui.now = Utc.with_ymd_and_hms(2026, 12, 23, 19, 0, 0).unwrap();
+    ui.now = Utc
+        .with_ymd_and_hms(2026, 12, december_day, 19, 0, 0)
+        .unwrap();
     let place = catalog::search("Seattle")[0];
     let today = place.local_day(ui.now);
     let mut daily = String::from(
@@ -32,9 +34,16 @@ fn seattle_with_winters(width: f32) -> UiTest {
             writeln!(daily, "{},{day},{high},,{low},,1,", place.station.ghcn_id).unwrap();
         }
     }
+    // The latest qualifying season is Fall 2026, not the in-progress winter.
+    for day in Resolution::Season.span(date(2026, 9, 1)).days() {
+        writeln!(daily, "{},{day},19,,9,,1,", place.station.ghcn_id).unwrap();
+    }
+    for day in Resolution::Season.span(date(1975, 3, 1)).days() {
+        writeln!(daily, "{},{day},12,,2,,1,", place.station.ghcn_id).unwrap();
+    }
     ui.app.weather.load_fixture(&place.station, &daily,
         r#"{"properties":{"timestamp":"2026-12-23T18:00:00Z","temperature":{"unitCode":"wmoUnit:degC","value":70.0}}}"#,
-        today.pred_opt().unwrap());
+        date(2026, 12, 22));
     ui.app.weather.load_recent_fixture(place,
         r#"{"meta":{"sids":["USW00024233 6"]},"data":[]}"#,
         r#"{"properties":{"updateTime":"2026-12-23T14:00:00Z","maxTemperature":{"uom":"wmoUnit:degC","values":[{"validTime":"2026-12-23T16:00:00Z/PT12H","value":55}]},"minTemperature":{"uom":"wmoUnit:degC","values":[{"validTime":"2026-12-24T03:00:00Z/PT12H","value":40}]}}}"#,
@@ -46,7 +55,7 @@ fn seattle_with_winters(width: f32) -> UiTest {
 
 #[test]
 fn months_compare_the_same_calendar_month_using_observations_only() {
-    let mut ui = seattle_with_winters(440.0);
+    let mut ui = seattle_with_winters(440.0, 23);
     assert!(ui.find("55°C*").is_some());
     ui.click("Month");
     assert_eq!(ui.selected().resolution(), Resolution::Month);
@@ -64,11 +73,12 @@ fn months_compare_the_same_calendar_month_using_observations_only() {
     assert!(ui.find("55°C*").is_none());
     assert!(ui.find("Latest observation").is_none());
 
-    ui.choose_year(2023);
-    ui.click("Dec");
+    ui.choose_year(2024); // December 2024 is too sparse; the picker falls back to February.
+    assert!(ui.find("February 2024").is_some());
+    ui.click("Feb");
+    assert!(ui.find("Dec").is_none());
     ui.click("Jan");
-    assert_eq!(ui.selected().date(), date(2023, 1, 1));
-    ui.choose_year(2024);
+    assert_eq!(ui.selected().date(), date(2024, 1, 1));
     ui.click("Jan");
     ui.click("Feb");
     assert!(ui.find("February 2024").is_some());
@@ -84,25 +94,45 @@ fn months_compare_the_same_calendar_month_using_observations_only() {
 }
 
 #[test]
+fn december_appears_as_soon_as_the_twenty_second_observed_day_is_complete() {
+    let mut ui = seattle_with_winters(1280.0, 22);
+    ui.click("Month");
+    assert!(ui.find("December 2026").is_none());
+    assert!(ui.find("November 2026").is_some());
+    assert!(ui.find("This month").is_none());
+
+    ui.now += chrono::TimeDelta::days(1);
+    ui.frame(vec![], Modifiers::NONE);
+    assert!(ui.find("December 2026").is_some());
+    assert!(ui.find("Month to date · 22/31 days observed").is_some());
+}
+
+#[test]
 fn winter_uses_its_ending_year_for_navigation_records_and_baselines() {
-    let mut ui = seattle_with_winters(1280.0);
+    let mut ui = seattle_with_winters(1280.0, 23);
     ui.click("Season");
     assert_eq!(ui.selected().resolution(), Resolution::Season);
-    assert_eq!(ui.selected().period().year(), 2027);
+    assert_eq!(ui.app.displayed_selection().unwrap().period().year(), 2026);
     for label in [
-        "Winter 2027",
-        "Dec 1, 2026–Feb 28, 2027",
+        "Fall 2026",
+        "Sep 1–Nov 30",
         "Season vs average",
-        "Season to date · 22/90 days observed",
+        "91/91 days observed",
         "Seasonal temperature history",
         "Seasonal readings",
-        "Winter · 3 finished seasons",
+        "Fall · 1 finished season",
     ] {
         assert!(ui.find(label).is_some(), "missing {label}");
     }
     assert!(ui.find("55°C*").is_none());
     assert!(ui.find("Latest observation").is_none());
     assert!(ui.find("60°C").is_none());
+    assert!(ui.find("Winter 2027").is_none());
+    assert!(ui.find("This season").is_none());
+    ui.click("Month");
+    assert!(ui.find("December 2026").is_some());
+    ui.click("Season");
+    assert!(ui.find("Fall 2026").is_some());
 
     ui.choose_year(2024);
     assert_eq!(ui.selected().date(), date(2023, 12, 1));
@@ -133,7 +163,5 @@ fn winter_uses_its_ending_year_for_navigation_records_and_baselines() {
     assert_eq!(ui.selected().date(), date(1975, 3, 1));
     assert!(ui.find("Spring 1975").is_some());
     assert!(ui.find("Mar 1–May 31").is_some());
-    ui.click("This season");
-    assert_eq!(ui.selected().date(), ui.selected().today());
-    assert!(ui.find("Winter 2027").is_some());
+    assert!(ui.find("This season").is_none());
 }

@@ -36,6 +36,28 @@ fn open_seattle_at_width(width: f32) -> UiTest {
     ui
 }
 
+fn range_bars(ui: &UiTest, heading: &str) -> Vec<eframe::egui::Mesh> {
+    let card = ui.background_at(ui.find(heading).unwrap()).rect;
+    let bars: Vec<_> = ui
+        .output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            eframe::egui::Shape::Mesh(mesh)
+                if {
+                    let bounds = mesh.calc_bounds();
+                    card.contains_rect(bounds) && (bounds.height() - 5.0).abs() < 0.1
+                } =>
+            {
+                Some(mesh.as_ref().clone())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(bars.len(), 3);
+    bars
+}
+
 #[test]
 fn the_comparison_period_updates_the_day_ranges_without_changing_chart_lines() {
     let mut ui = UiTest::new(1280.0, 1600.0);
@@ -336,8 +358,14 @@ fn automatic_prefers_noaa_but_the_source_picker_can_show_the_acis_report() {
     ui.choose_year(2025);
     assert!(ui.find("74°F").is_some());
     assert!(ui.find("Daily temperatures source").is_some());
+    let before = range_bars(&ui, "This day vs average");
     ui.click("Automatic");
     ui.click("RCC ACIS (preliminary)");
+    assert_eq!(
+        range_bars(&ui, "This day vs average"),
+        before,
+        "the source should move the reading markers, not the range bars or bands"
+    );
     let comparison = ui
         .background_at(ui.find("This day vs average").unwrap())
         .rect;
@@ -354,6 +382,26 @@ fn automatic_prefers_noaa_but_the_source_picker_can_show_the_acis_report() {
     ui.choose_year(2016);
     assert_eq!(ui.app.daily_source, DailySource::Automatic);
     assert_eq!(ui.selected().today(), today);
+}
+
+#[test]
+fn arriving_forecasts_do_not_move_or_resize_the_observed_ranges() {
+    for width in [1280.0, 1000.0, 440.0] {
+        let mut ui = open_seattle_at_width(width);
+        let before = range_bars(&ui, "Today vs average");
+        let place = ui.selected().place();
+        let today = ui.selected().today();
+        ui.app
+            .weather
+            .load_recent_fixture(place, RECENT, FORECAST, today);
+        ui.frame(vec![], eframe::egui::Modifiers::NONE);
+        assert!(ui.find("77°F*").is_some());
+        assert_eq!(
+            range_bars(&ui, "Today vs average"),
+            before,
+            "range geometry at {width} px"
+        );
+    }
 }
 
 #[test]
