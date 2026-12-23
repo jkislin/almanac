@@ -285,6 +285,7 @@ pub(crate) struct WeatherData {
     agent: Option<ureq::Agent>,
     stations: HashMap<&'static str, StationFeeds>,
     older_request: Option<(&'static str, Receiver<Option<OlderArchive>>)>,
+    older_queue: VecDeque<&'static Station>,
 }
 
 impl WeatherData {
@@ -306,6 +307,7 @@ impl WeatherData {
             agent: Some(agent),
             stations: HashMap::new(),
             older_request: None,
+            older_queue: VecDeque::new(),
         }
     }
 
@@ -319,11 +321,7 @@ impl WeatherData {
             today,
             feeds: self.stations.get(station.ghcn_id),
             online: self.agent.is_some(),
-            older_loading: self
-                .older_request
-                .as_ref()
-                .is_some_and(|(id, _)| *id == station.ghcn_id),
-            older_busy: self.older_request.is_some(),
+            older_pending: self.pending_older_status(station),
         }
     }
 
@@ -406,6 +404,7 @@ impl WeatherData {
             agent: None,
             stations: HashMap::new(),
             older_request: None,
+            older_queue: VecDeque::new(),
         }
     }
 
@@ -482,8 +481,7 @@ fn archived_forecast_target(
         today,
         feeds: Some(feeds),
         online: true,
-        older_loading: false,
-        older_busy: false,
+        older_pending: None,
     };
     if weather.station_history_loading() {
         return None;

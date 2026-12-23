@@ -1,8 +1,8 @@
 //! Daily source priority and display values, independent of the UI.
 
 use super::{
-    acis::AreaArchive, archived_forecast, ArchivedForecast, AreaReport, Observation, PointForecast,
-    StationFeeds, Status,
+    acis::AreaArchive, archived_forecast, ArchivedForecast, AreaReport, Observation, OlderStatus,
+    PointForecast, StationFeeds, Status,
 };
 use crate::{
     archive::{DailyArchive, TemperatureKind, Weather, FIRST_DATE},
@@ -59,8 +59,7 @@ pub(crate) struct StationWeather<'a> {
     pub(super) today: NaiveDate,
     pub(super) feeds: Option<&'a StationFeeds>,
     pub(super) online: bool,
-    pub(super) older_loading: bool,
-    pub(super) older_busy: bool,
+    pub(super) older_pending: Option<OlderStatus>,
 }
 
 impl<'a> StationWeather<'a> {
@@ -107,7 +106,7 @@ impl<'a> StationWeather<'a> {
     pub(crate) fn has_history(&self) -> bool {
         self.has_station_history()
             || self.area().value().is_some()
-            || self.older_status() == super::OlderStatus::Loaded
+            || self.older_status() == OlderStatus::Loaded
     }
 
     pub(crate) fn has_station_history(&self) -> bool {
@@ -275,25 +274,22 @@ impl DailyReading<'_> {
                 high_c: forecast.day.high_c,
                 low_c: forecast.day.overnight_low_c,
                 source: DailySource::Forecast,
-                precip_mm: None,
             },
             Self::ArchivedForecast(day) => Reading {
                 high_c: day.high_c,
                 low_c: day.morning_low_c,
                 source: DailySource::ArchivedForecast,
-                precip_mm: None,
             },
         }
     }
 }
 
-/// Values shown in the UI. A forecast may have only one temperature and has no precipitation.
+/// Temperatures shown in the UI. A forecast may have only one temperature.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Reading {
     pub(crate) high_c: Option<f64>,
     pub(crate) low_c: Option<f64>,
     pub(crate) source: DailySource,
-    pub(crate) precip_mm: Option<f64>,
 }
 
 impl Reading {
@@ -302,7 +298,6 @@ impl Reading {
             high_c: Some(weather.high_c),
             low_c: Some(weather.low_c),
             source,
-            precip_mm: weather.precip_mm,
         }
     }
 

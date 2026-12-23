@@ -182,7 +182,7 @@ pub(super) fn show(
             ui.label("No temperatures selected.");
             None
         } else {
-            lines.notices(ui, options, resolution);
+            lines.notices(ui, options, resolution, history.older_status);
             let has_visible_forecast = show_readings
                 && display.entries().iter().any(|entry| {
                     entry.reading.is_forecast()
@@ -463,16 +463,8 @@ fn show_plot(
     }
     lines.paint(painter, area, &axes, units, series);
 
-    if let Some(entry) = preview {
-        let response = response.on_hover_cursor(CursorIcon::PointingHand);
-        if let Some(mm) = entry.reading.precip_mm {
-            let resolution = display.resolution();
-            let label = match resolution {
-                Resolution::Day => "Precipitation".to_owned(),
-                _ => format!("{} precipitation total", resolution.adjective()),
-            };
-            response.on_hover_text(format!("{label}: {}", units.format_precipitation(mm)));
-        }
+    if preview.is_some() {
+        response.on_hover_cursor(CursorIcon::PointingHand);
     } else if let Some(year) = hovered_year {
         response.on_hover_text(format!("No {} instance in {year}", display.period_label()));
     }

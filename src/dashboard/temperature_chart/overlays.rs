@@ -1,20 +1,20 @@
 //! History chart controls and optional baseline lines for the selected calendar period.
 
 use super::{Axes, Series};
-use crate::dashboard::HistoryView;
 use crate::{
     archive::{Baseline, BaselinePeriod, Resolution, TemperatureKind, Units},
+    dashboard::{older_archive_note, HistoryView},
     theme,
+    weather_data::OlderStatus,
 };
 use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Sense, Shape, Stroke, Ui};
 
 fn paint_line(period: BaselinePeriod, painter: &Painter, line: &[Pos2], color: Color32) {
     let (length, gap) = match period {
         BaselinePeriod::Modern => (9.0, 4.0),
-        BaselinePeriod::Historical => (2.0, 3.0),
         BaselinePeriod::WmoReference => (16.0, 5.0),
         BaselinePeriod::Early => (6.0, 6.0),
-        BaselinePeriod::LongTerm => (4.0, 2.0),
+        BaselinePeriod::Custom => (4.0, 2.0),
     };
     painter.extend(Shape::dashed_line(
         line,
@@ -137,9 +137,27 @@ impl ReferenceLines {
         }
     }
 
-    pub(super) fn notices(&self, ui: &mut Ui, options: ChartOptions, resolution: Resolution) {
-        for (period, baseline) in BaselinePeriod::ALL.into_iter().zip(self.0) {
-            if options.enabled(ChartLayer::Baseline(period)) && baseline.is_none() {
+    pub(super) fn notices(
+        &self,
+        ui: &mut Ui,
+        options: ChartOptions,
+        resolution: Resolution,
+        older_status: OlderStatus,
+    ) {
+        let enabled = BaselinePeriod::ALL
+            .into_iter()
+            .filter(|&period| options.enabled(ChartLayer::Baseline(period)));
+        if enabled.clone().any(BaselinePeriod::needs_older_archive) {
+            if let Some(note) = older_archive_note(older_status) {
+                ui.label(note).on_hover_text(
+                    "Turn this overlay off and on to request this city's older records.",
+                );
+            }
+        }
+        for period in enabled {
+            if self.0[period.index()].is_none()
+                && (!period.needs_older_archive() || older_status.checked())
+            {
                 ui.label(format!(
                     "The {} average is unavailable for this {}.",
                     period.label(),

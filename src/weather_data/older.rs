@@ -25,16 +25,23 @@ impl OlderArchive {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OlderStatus {
     NotRequested,
+    Queued,
     Loading,
     Loaded,
     Empty,
     Failed,
 }
 
+impl OlderStatus {
+    pub(crate) fn checked(self) -> bool {
+        matches!(self, Self::Loaded | Self::Empty)
+    }
+}
+
 impl<'a> StationWeather<'a> {
     pub(crate) fn older_status(&self) -> OlderStatus {
-        if self.older_loading {
-            return OlderStatus::Loading;
+        if let Some(pending) = self.older_pending {
+            return pending;
         }
         let Some(feeds) = self.feeds else {
             return OlderStatus::NotRequested;
@@ -74,27 +81,53 @@ impl<'a> StationWeather<'a> {
             OlderArchive::Area(archive) => Some(archive),
         }
     }
-
-    pub(crate) fn older_download_busy(&self) -> bool {
-        self.older_busy
-    }
 }
 
 impl WeatherData {
-    /// One opt-in job at a time. Results are collected even if the user switches cities.
-    pub(crate) fn request_older(
-        &mut self,
-        station: &'static Station,
-        wake: impl FnOnce() + Send + 'static,
-    ) {
+    pub(super) fn pending_older_status(&self, station: &Station) -> Option<OlderStatus> {
+        if self
+            .older_request
+            .as_ref()
+            .is_some_and(|(id, _)| *id == station.ghcn_id)
+        {
+            Some(OlderStatus::Loading)
+        } else if self
+            .older_queue
+            .iter()
+            .any(|queued| queued.ghcn_id == station.ghcn_id)
+        {
+            Some(OlderStatus::Queued)
+        } else {
+            None
+        }
+    }
+
+    /// Only an explicit baseline selection queues a job; both older baselines share the result.
+    pub(crate) fn request_older(&mut self, station: &'static Station) {
+        if self
+            .stations
+            .get(station.ghcn_id)
+            .is_some_and(|feeds| feeds.older.is_some())
+            || self.pending_older_status(station).is_some()
+        {
+            return;
+        }
+        self.older_queue.push_back(station);
+    }
+
+    /// Run one opt-in job at a time, even when the user switches cities before it completes.
+    pub(crate) fn advance_older(&mut self, wake: impl FnOnce() + Clone + Send + 'static) {
         self.collect_older();
-        if self.older_request.is_some() {
-            return;
+        while self.older_request.is_none() {
+            let Some(station) = self.older_queue.pop_front() else {
+                break;
+            };
+            self.start_older(station, wake.clone());
         }
+    }
+
+    fn start_older(&mut self, station: &'static Station, wake: impl FnOnce() + Send + 'static) {
         let feeds = self.stations.entry(station.ghcn_id).or_default();
-        if feeds.older.is_some() {
-            return;
-        }
         let Some(agent) = self.agent.clone() else {
             feeds.older_failed = true;
             return;
@@ -121,7 +154,7 @@ impl WeatherData {
         }
     }
 
-    pub(crate) fn collect_older(&mut self) {
+    fn collect_older(&mut self) {
         let Some((station, receiver)) = &self.older_request else {
             return;
         };

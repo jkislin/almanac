@@ -45,10 +45,10 @@ fn leap_day_uses_only_leap_years() {
     );
     assert_eq!(
         history
-            .baseline_for(BaselinePeriod::Historical)
+            .baseline_for(BaselinePeriod::WmoReference)
             .unwrap()
             .instance_count,
-        8
+        7
     );
 }
 
@@ -138,7 +138,7 @@ fn a_single_baseline_instance_has_no_temperature_spread() {
 }
 
 #[test]
-fn the_modern_and_historical_baselines_have_independent_coverage() {
+fn the_modern_and_wmo_baselines_have_independent_coverage() {
     let history = TemperatureHistory::from_instances(&[
         instance(date(1985, 6, 1), 15.0, 10.0),
         instance(date(1971, 6, 1), 19.0, 12.0),
@@ -149,10 +149,10 @@ fn the_modern_and_historical_baselines_have_independent_coverage() {
     assert!(history.baseline_for(BaselinePeriod::Modern).is_none());
     assert_eq!(
         history
-            .baseline_for(BaselinePeriod::Historical)
+            .baseline_for(BaselinePeriod::WmoReference)
             .unwrap()
             .instance_count,
-        2
+        3
     );
 }
 
@@ -182,24 +182,27 @@ fn no_observations_means_no_history() {
 }
 
 #[test]
-fn early_wmo_and_long_term_windows_use_only_their_own_years() {
+fn the_four_baselines_use_their_inclusive_years_and_pool_available_instances() {
     let samples = [
-        instance(date(2026, 8, 16), 30.0, 20.0),
-        instance(date(1971, 8, 16), 20.0, 10.0),
-        instance(date(1970, 8, 16), 14.0, 4.0),
-        instance(date(1961, 8, 16), 12.0, 2.0),
+        instance(date(2021, 8, 16), 90.0, 80.0),
+        instance(date(2020, 8, 16), 28.0, 18.0),
+        instance(date(1991, 8, 16), 20.0, 10.0),
+        instance(date(1990, 8, 16), 18.0, 8.0),
+        instance(date(1971, 8, 16), 16.0, 6.0),
+        instance(date(1961, 8, 16), 14.0, 4.0),
         instance(date(1960, 8, 16), 10.0, 0.0),
         instance(date(1931, 8, 16), 8.0, -2.0),
+        instance(date(1930, 8, 16), 4.0, -6.0),
     ];
-    let without_older = TemperatureHistory::from_instances(&samples[..4]).unwrap();
-    assert!(without_older.baseline_for(BaselinePeriod::Early).is_none());
     let archive = TemperatureHistory::from_instances(&samples).unwrap();
-    for (period, count, high) in [
-        (BaselinePeriod::WmoReference, 3, 46.0 / 3.0),
-        (BaselinePeriod::Early, 2, 9.0),
-        (BaselinePeriod::LongTerm, 2, 25.0),
-    ] {
+    for (period, (label, count, high)) in BaselinePeriod::ALL.into_iter().zip([
+        ("1991–2020", 2, 24.0),
+        ("1961–1990", 3, 16.0),
+        ("1931–1960", 2, 9.0),
+        ("1931–2020", 7, 114.0 / 7.0),
+    ]) {
         let baseline = archive.baseline_for(period).unwrap();
+        assert_eq!(period.label(), label);
         assert_eq!(baseline.instance_count, count);
         assert_eq!(baseline.temperature(High).average_c, high);
     }
@@ -232,6 +235,4 @@ fn temperature_differences_do_not_add_the_fahrenheit_offset() {
     assert_eq!(Units::Imperial.format_temperature(0.0), "32°F");
     assert_eq!(Units::Imperial.round_temperature_difference(5.0), 9);
     assert_eq!(Units::Metric.round_temperature_difference(-3.0), -3);
-    assert_eq!(Units::Imperial.format_precipitation(25.4), "1.00 in");
-    assert_eq!(Units::Metric.format_precipitation(25.4), "25.4 mm");
 }

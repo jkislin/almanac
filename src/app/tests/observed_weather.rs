@@ -99,7 +99,7 @@ fn the_comparison_period_updates_the_day_ranges_without_changing_chart_lines() {
             "−1 SD: 20°C",
         ],
     );
-    ui.click("1971–2000");
+    ui.click("1961–1990");
     day_contains(
         &ui,
         &[
@@ -113,17 +113,17 @@ fn the_comparison_period_updates_the_day_ranges_without_changing_chart_lines() {
         ],
     );
     assert!(ui.find("1991–2020 average").is_some());
-    assert!(ui.find("1971–2000 average").is_none());
+    assert!(ui.find("1961–1990 average").is_none());
 
     ui.choose_year(2015);
-    assert_eq!(ui.app.comparison_period, BaselinePeriod::Historical);
+    assert_eq!(ui.app.comparison_period, BaselinePeriod::WmoReference);
     day_contains(&ui, &["12°C warmer"]);
     ui.click("1991–2020");
     day_contains(&ui, &["2°C warmer"]);
 }
 
 #[test]
-fn the_plot_hover_shows_reported_precipitation() {
+fn the_plot_hover_previews_temperatures_without_a_precipitation_tooltip() {
     let mut ui = open_seattle();
     let oldest_high = ui
         .circles(2.0)
@@ -136,7 +136,10 @@ fn the_plot_hover_shows_reported_precipitation() {
     for _ in 0..45 {
         ui.frame(vec![], eframe::egui::Modifiers::NONE);
     }
-    assert!(ui.find("Precipitation: 0.15 in").is_some());
+    assert!(ui
+        .find("Preview year: 1998  ·  High 66°F  ·  Midpoint 59°F  ·  Low 52°F")
+        .is_some());
+    assert!(ui.find("Precipitation: 0.15 in").is_none());
 }
 
 #[test]
@@ -433,8 +436,8 @@ fn saranac_lake_labels_area_and_airport_observations_in_the_same_history() {
         .find("Saranac Lake Area observation (ThreadEx)")
         .is_some());
     assert!(ui.find("August 16 · 5 archive instances").is_some());
-    ui.click("1971–2000 averages");
-    assert!(ui.find("1971–2000 average").is_some());
+    ui.click("1961–1990 averages");
+    assert!(ui.find("1961–1990 average").is_some());
 
     ui.choose_year(2025);
     assert!(ui

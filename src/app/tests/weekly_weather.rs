@@ -97,7 +97,7 @@ fn the_week_view_uses_finished_years_and_opens_the_same_week_from_its_chart() {
         .find("Selected year: 2009  ·  Avg. high 18°C  ·  Avg. midpoint 13°C  ·  Avg. low 8°C")
         .is_some());
     assert!(ui.find("Avg. 18°C").is_some());
-    ui.click("1971–2000");
+    ui.click("1961–1990");
     assert!(ui.find("Avg. 10°C").is_some());
     ui.click("1991–2020 averages");
     assert!(ui.find("1991–2020 average").is_some());

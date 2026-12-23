@@ -144,8 +144,8 @@ fn winter_uses_its_ending_year_for_navigation_records_and_baselines() {
     assert!(ui
         .find("Selected year: 2024  ·  Avg. high 24°C  ·  Avg. midpoint 19°C  ·  Avg. low 14°C")
         .is_some());
-    ui.click("1971–2000");
-    assert!(ui.find("Avg. 14°C").is_some());
+    ui.click("1961–1990");
+    assert!(ui.find("Avg. 10°C").is_some());
     ui.click("1991–2020 averages");
     assert!(ui.find("1991–2020 average").is_some());
     let oldest = ui

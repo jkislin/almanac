@@ -27,7 +27,6 @@ pub(crate) enum Action {
     OpenPlace(&'static Place),
     OpenDate(NaiveDate),
     SetResolution(Resolution),
-    LoadOlderRecords,
     SetDailySource(DailySource),
     SetComparisonPeriod(BaselinePeriod),
     SetChartLayer(dashboard::ChartLayer, bool),
@@ -74,7 +73,9 @@ impl Alnomac {
 
     /// Runs one frame. The clock is passed in so tests can control it.
     fn show(&mut self, ctx: &Context, now: DateTime<Utc>) {
-        self.weather.collect_older();
+        let context = ctx.clone();
+        self.weather
+            .advance_older(move || context.request_repaint());
         if let Some(selection) = &mut self.selection {
             selection.refresh_today(now);
             // Keep the city's local date current even if the window is left idle.
@@ -231,23 +232,29 @@ impl Alnomac {
                     self.scroll_to_top = true;
                 }
             }
-            Action::LoadOlderRecords => {
-                if let Some(selection) = &self.selection {
-                    let context = ctx.clone();
-                    self.weather
-                        .request_older(&selection.place().station, move || {
-                            context.request_repaint()
-                        });
+            Action::SetDailySource(source) => self.daily_source = source,
+            Action::SetComparisonPeriod(period) => {
+                self.comparison_period = period;
+                self.request_baseline_archive(period);
+            }
+            Action::SetChartLayer(layer, enabled) => {
+                self.chart_options.set(layer, enabled);
+                if let (dashboard::ChartLayer::Baseline(period), true) = (layer, enabled) {
+                    self.request_baseline_archive(period);
                 }
             }
-            Action::SetDailySource(source) => self.daily_source = source,
-            Action::SetComparisonPeriod(period) => self.comparison_period = period,
-            Action::SetChartLayer(layer, enabled) => self.chart_options.set(layer, enabled),
             Action::SetUnits(units) => self.units = units,
             Action::SetTheme(theme) => theme::set_window_theme(ctx, theme),
             Action::ScrollToTop => self.scroll_to_top = true,
         }
         ctx.request_repaint();
+    }
+
+    /// Opt in for the current station only; retaining a preference while browsing is not a request.
+    fn request_baseline_archive(&mut self, period: BaselinePeriod) {
+        if let Some(selection) = self.selection.filter(|_| period.needs_older_archive()) {
+            self.weather.request_older(&selection.place().station);
+        }
     }
 
     fn change_page(&mut self, selection: Option<Selection>, ctx: &Context) {

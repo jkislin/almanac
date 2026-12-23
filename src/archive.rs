@@ -22,20 +22,13 @@ use std::{collections::BTreeMap, ops::RangeInclusive};
 pub(crate) enum BaselinePeriod {
     #[default]
     Modern,
-    Historical,
     WmoReference,
     Early,
-    LongTerm,
+    Custom,
 }
 
 impl BaselinePeriod {
-    pub(crate) const ALL: [Self; 5] = [
-        Self::Modern,
-        Self::Historical,
-        Self::WmoReference,
-        Self::Early,
-        Self::LongTerm,
-    ];
+    pub(crate) const ALL: [Self; 4] = [Self::Modern, Self::WmoReference, Self::Early, Self::Custom];
 
     pub(crate) fn index(self) -> usize {
         self as usize
@@ -44,33 +37,34 @@ impl BaselinePeriod {
     fn years(self) -> RangeInclusive<i32> {
         match self {
             Self::Modern => 1991..=2020,
-            Self::Historical => 1971..=2000,
             Self::WmoReference => 1961..=1990,
             Self::Early => 1931..=1960,
-            Self::LongTerm => 1971..=i32::MAX,
+            Self::Custom => 1931..=2020,
         }
     }
 
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Modern => "1991–2020",
-            Self::Historical => "1971–2000",
             Self::WmoReference => "1961–1990",
             Self::Early => "1931–1960",
-            Self::LongTerm => "1971–present",
+            Self::Custom => "1931–2020",
         }
+    }
+
+    pub(crate) fn needs_older_archive(self) -> bool {
+        matches!(self, Self::Early | Self::Custom)
     }
 
     pub(crate) fn description(self) -> &'static str {
         match self {
             Self::Modern => "Current NOAA/WMO reference window.",
-            Self::Historical => "Earlier NOAA climate-normal window.",
             Self::WmoReference => "WMO reference window for long-term climate comparisons.",
             Self::Early => {
-                "Former WMO standard window. Use Load older records to fetch it for this city."
+                "Former WMO standard window. Selecting it loads this city's older records."
             }
-            Self::LongTerm => {
-                "Custom average from 1971 through the latest qualifying observations."
+            Self::Custom => {
+                "Alnomac's custom 90-year window. Selecting it loads this city's older records."
             }
         }
     }

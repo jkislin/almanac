@@ -278,27 +278,27 @@ fn the_day_comparison_shows_independent_temperature_departures() {
 }
 
 #[test]
-fn the_two_baselines_can_be_toggled_independently() {
+fn the_modern_and_wmo_overlays_can_be_toggled_independently() {
     let mut ui = UiTest::with_history(1280.0, 1200.0);
     ui.click("Seattle");
     assert!(ui.find("1991–2020 average").is_none());
-    assert!(ui.find("1971–2000 average").is_none());
+    assert!(ui.find("1961–1990 average").is_none());
 
     ui.click("1991–2020 averages");
     assert!(ui.find("1991–2020 average").is_some());
-    assert!(ui.find("1971–2000 average").is_none());
+    assert!(ui.find("1961–1990 average").is_none());
 
-    ui.click("1971–2000 averages");
+    ui.click("1961–1990 averages");
     assert!(ui.find("1991–2020 average").is_some());
-    assert!(ui.find("1971–2000 average").is_some());
+    assert!(ui.find("1961–1990 average").is_some());
 
     ui.click("1991–2020 averages");
     assert!(ui.find("1991–2020 average").is_none());
-    assert!(ui.find("1971–2000 average").is_some());
+    assert!(ui.find("1961–1990 average").is_some());
     assert!(ui.find("1991–2020 baseline").is_some()); // The comparison card did not change reference.
 
-    ui.click("1971–2000 averages");
-    assert!(ui.find("1971–2000 average").is_none());
+    ui.click("1961–1990 averages");
+    assert!(ui.find("1961–1990 average").is_none());
 }
 
 #[test]

@@ -33,8 +33,15 @@ fn the_older_result_is_kept_separately_for_the_requested_station() {
         weather.station_weather(seattle, today).older_status(),
         OlderStatus::Loading
     );
-    weather.request_older(miami, || panic!("another request is pending"));
-    assert!(weather.station_weather(miami, today).older_download_busy());
+    weather.request_older(seattle);
+    weather.request_older(miami);
+    weather.request_older(miami);
+    weather.advance_older(|| panic!("the in-flight request is still pending"));
+    assert_eq!(weather.older_queue.len(), 1);
+    assert_eq!(
+        weather.station_weather(miami, today).older_status(),
+        OlderStatus::Queued
+    );
 
     let archive = noaa::parse_range(
         b"STATION,DATE,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES,PRCP,PRCP_ATTRIBUTES\nUSW00024233,1931-01-01,10,,5,,,\nUSW00024233,1961-01-01,20,,10,,,\n".as_slice(),
@@ -46,8 +53,12 @@ fn the_older_result_is_kept_separately_for_the_requested_station() {
         .send(Some(OlderArchive::Station(archive)))
         .ok()
         .unwrap();
-    weather.collect_older();
-    weather.request_older(seattle, || panic!("a successful result is cached"));
+    weather.advance_older(|| panic!("the test has no HTTP client"));
+    weather.request_older(seattle);
+    assert!(
+        weather.older_queue.is_empty(),
+        "the Seattle result is cached"
+    );
     let station = weather.station_weather(seattle, today);
     assert_eq!(station.older_status(), OlderStatus::Loaded);
     assert_eq!(station.first_date(), OLDER_FIRST_DATE);
@@ -57,6 +68,10 @@ fn the_older_result_is_kept_separately_for_the_requested_station() {
     );
     assert!(station.archive().value().is_none());
     assert_eq!(
+        weather.station_weather(miami, today).older_status(),
+        OlderStatus::Failed
+    );
+    assert_eq!(
         weather.station_weather(miami, today).first_date(),
         FIRST_DATE
     );
@@ -64,6 +79,40 @@ fn the_older_result_is_kept_separately_for_the_requested_station() {
         .station_weather(miami, today)
         .observation(OLDER_FIRST_DATE)
         .is_none());
+}
+
+#[test]
+fn a_failed_older_download_can_be_retried_but_an_empty_result_is_cached() {
+    let seattle = &catalog::search("Seattle")[0].station;
+    let today = NaiveDate::from_ymd_opt(2026, 8, 17).unwrap();
+    let mut weather = WeatherData::offline();
+    weather.request_older(seattle);
+    weather.advance_older(|| panic!("the test has no HTTP client"));
+    assert_eq!(
+        weather.station_weather(seattle, today).older_status(),
+        OlderStatus::Failed
+    );
+    assert!(weather.older_queue.is_empty());
+
+    weather.request_older(seattle);
+    assert_eq!(
+        weather.station_weather(seattle, today).older_status(),
+        OlderStatus::Queued
+    );
+    let (sender, receiver) = std::sync::mpsc::channel();
+    weather.older_queue.pop_front();
+    weather.older_request = Some((seattle.ghcn_id, receiver));
+    sender
+        .send(Some(OlderArchive::Station(DailyArchive::new())))
+        .ok()
+        .unwrap();
+    weather.advance_older(|| panic!("the test has no HTTP client"));
+
+    weather.request_older(seattle);
+    assert!(weather.older_queue.is_empty());
+    let station = weather.station_weather(seattle, today);
+    assert_eq!(station.older_status(), OlderStatus::Empty);
+    assert_eq!(station.first_date(), FIRST_DATE);
 }
 
 #[test]

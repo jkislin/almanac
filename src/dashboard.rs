@@ -19,7 +19,10 @@ use crate::{
     },
 };
 use chrono::{DateTime, Utc};
-use eframe::egui::{FontSelection, Rect, TextWrapMode, Ui, WidgetInfo, WidgetText, WidgetType};
+use eframe::egui::{
+    vec2, Align, FontSelection, Layout, Rect, Separator, TextWrapMode, Ui, WidgetInfo, WidgetText,
+    WidgetType,
+};
 use temperature_chart::HistoryEntries;
 pub(crate) use temperature_chart::{ChartLayer, ChartOptions};
 
@@ -99,7 +102,7 @@ pub(crate) fn show(
         ui,
         selection,
         weather.comparison_period,
-        station,
+        station.older_status(),
         covered.as_ref(),
     );
     ui.add_space(10.0);
@@ -185,7 +188,9 @@ pub(crate) struct WeatherView<'a> {
 struct HistoryView<'a> {
     archive: Option<&'a TemperatureHistory>,
     comparison_period: BaselinePeriod,
-    historical_ready: bool,
+    older_status: OlderStatus,
+    area_ready: bool,
+    station_archive_ready: bool,
 }
 
 impl<'a> HistoryView<'a> {
@@ -194,19 +199,23 @@ impl<'a> HistoryView<'a> {
         comparison_period: BaselinePeriod,
         station: &StationWeather<'_>,
     ) -> Self {
-        // Do not compare Saranac Lake with just the few airport years in 1971–2000
-        // while the actual area records for that period are missing.
-        let historical_ready = station.station.threadex.is_none()
-            || station.area_availability() == Availability::Available;
         Self {
             archive,
             comparison_period,
-            historical_ready,
+            older_status: station.older_status(),
+            area_ready: station.station.threadex.is_none()
+                || station.area_availability() == Availability::Available,
+            station_archive_ready: station.archive().value().is_some(),
         }
     }
 
     fn baseline(self, period: BaselinePeriod) -> Option<Baseline> {
-        if period == BaselinePeriod::Historical && !self.historical_ready {
+        if period.needs_older_archive() && !self.older_status.checked() {
+            return None;
+        }
+        // Don't label an older-only or airport-only sample as the custom window while a feed
+        // for the rest of that window is missing. A checked archive may still have gaps.
+        if period == BaselinePeriod::Custom && !(self.station_archive_ready && self.area_ready) {
             return None;
         }
         self.archive
@@ -397,16 +406,11 @@ fn title(
     ui: &mut Ui,
     selection: &Selection,
     period: BaselinePeriod,
-    station: &StationWeather<'_>,
+    older_status: OlderStatus,
     covered: Option<&CoveredPeriods<'_>>,
 ) -> Option<Action> {
     let width = ui.available_width();
     let date_controls = |ui: &mut Ui| date_bar::show(ui, selection, covered).map(Action::OpenDate);
-    let settings = |ui: &mut Ui| {
-        let comparison = comparison_controls(ui, period);
-        let older = older_controls(ui, station);
-        comparison.or(older)
-    };
     if width >= DATE_BESIDE_TITLE_MIN_WIDTH {
         const GAP: f32 = 10.0;
         let date_fraction = DATE_COLUMN_WIDTH / (width - GAP);
@@ -417,7 +421,7 @@ fn title(
             |[city, date]| {
                 place_heading(city, selection.place(), width);
                 let view = resolution_controls(city, selection.resolution());
-                let comparison = settings(city);
+                let comparison = comparison_controls(city, period, older_status);
                 date_controls(date).or(view).or(comparison)
             },
         )
@@ -426,36 +430,22 @@ fn title(
         let view = resolution_controls(ui, selection.resolution());
         let date = date_controls(ui);
         ui.add_space(4.0);
-        date.or(view).or(settings(ui))
+        let comparison = comparison_controls(ui, period, older_status);
+        date.or(view).or(comparison)
     }
 }
 
-fn older_controls(ui: &mut Ui, station: &StationWeather<'_>) -> Option<Action> {
-    ui.horizontal_wrapped(|ui| {
-        let label = match station.older_status() {
-            OlderStatus::Loaded => "1931–1960 archive loaded",
-            OlderStatus::Loading => "Loading 1931–1960…",
-            OlderStatus::Empty => "No 1931–1960 records for this site",
-            OlderStatus::Failed => "Retry older records",
-            OlderStatus::NotRequested => "Load older records",
-        };
-        match station.older_status() {
-            OlderStatus::NotRequested | OlderStatus::Failed => {
-                let hint = if station.older_download_busy() {
-                    "Another city's older archive is already downloading."
-                } else {
-                    "Fetch this city's available 1931–1960 observations. They are kept for this session."
-                };
-                ui.add_enabled_ui(!station.older_download_busy(), |ui| {
-                    theme::chip(ui, label, false).on_hover_text(hint).clicked().then_some(Action::LoadOlderRecords)
-                }).inner
-            }
-            _ => {
-                ui.label(theme::text(label, theme::sans(11.5), theme::colors(ui).muted));
-                None
-            }
+fn older_archive_note(status: OlderStatus) -> Option<&'static str> {
+    match status {
+        OlderStatus::NotRequested => {
+            Some("1931–1960 records haven’t been requested for this city.")
         }
-    }).inner
+        OlderStatus::Queued => Some("1931–1960 records queued…"),
+        OlderStatus::Loading => Some("Loading 1931–1960 records…"),
+        OlderStatus::Empty => Some("No 1931–1960 records for this site."),
+        OlderStatus::Failed => Some("Couldn’t load 1931–1960 records."),
+        OlderStatus::Loaded => None,
+    }
 }
 
 fn resolution_controls(ui: &mut Ui, current: Resolution) -> Option<Action> {
@@ -481,29 +471,83 @@ fn resolution_controls(ui: &mut Ui, current: Resolution) -> Option<Action> {
     .inner
 }
 
-fn comparison_controls(ui: &mut Ui, current: BaselinePeriod) -> Option<Action> {
-    ui.horizontal_wrapped(|ui| {
-        ui.label(theme::text(
-            "Compare to",
-            theme::strong(12.0),
-            theme::colors(ui).muted,
-        ));
-        let mut action = None;
-        for period in BaselinePeriod::ALL {
-            let selected = period == current;
-            let response = theme::chip(ui, period.label(), selected).on_hover_text(format!(
-                "{} Set the comparison card baseline; chart lines are controlled separately.",
-                period.description(),
+fn comparison_controls(
+    ui: &mut Ui,
+    current: BaselinePeriod,
+    older_status: OlderStatus,
+) -> Option<Action> {
+    let comparison = ui
+        .horizontal_wrapped(|ui| {
+            ui.label(theme::text(
+                "Compare to:",
+                theme::strong(12.0),
+                theme::colors(ui).muted,
             ));
-            response.widget_info(|| {
-                WidgetInfo::selected(WidgetType::SelectableLabel, true, selected, period.label())
-            });
-            if response.clicked() && !selected {
-                action = Some(Action::SetComparisonPeriod(period));
+            let mut action = None;
+            for period in [
+                BaselinePeriod::Early,
+                BaselinePeriod::WmoReference,
+                BaselinePeriod::Modern,
+            ] {
+                action = action.or(comparison_chip(ui, period, current));
             }
+            action.or(custom_comparison(ui, current))
+        })
+        .inner;
+    if current.needs_older_archive() {
+        if let Some(note) = older_archive_note(older_status) {
+            ui.label(theme::text(
+                note,
+                theme::sans(11.5),
+                theme::colors(ui).muted,
+            ))
+            .on_hover_text("Select the baseline again to request this city's older records.");
         }
-        action
-    })
+    }
+    comparison
+}
+
+fn comparison_chip(ui: &mut Ui, period: BaselinePeriod, current: BaselinePeriod) -> Option<Action> {
+    let selected = period == current;
+    let response = theme::chip(ui, period.label(), selected).on_hover_text(format!(
+        "{} Set the comparison card baseline; chart lines are controlled separately.",
+        period.description(),
+    ));
+    response.widget_info(|| {
+        WidgetInfo::selected(WidgetType::SelectableLabel, true, selected, period.label())
+    });
+    // An already selected baseline can be requested again after switching cities or
+    // after a failed download. The weather cache deduplicates successful and pending jobs.
+    (response.clicked() && (!selected || period.needs_older_archive()))
+        .then_some(Action::SetComparisonPeriod(period))
+}
+
+fn custom_comparison(ui: &mut Ui, current: BaselinePeriod) -> Option<Action> {
+    const DIVIDER_WIDTH: f32 = 6.0;
+    let custom = BaselinePeriod::Custom;
+    let muted = theme::colors(ui).muted;
+    let note = ui
+        .painter()
+        .layout_no_wrap("(90-year average)".into(), theme::sans(11.5), muted);
+    let label = ui
+        .painter()
+        .layout_no_wrap(custom.label().into(), theme::strong(12.0), muted);
+    let spacing = ui.spacing();
+    let width = DIVIDER_WIDTH
+        + label.size().x
+        + note.size().x
+        + 2.0 * (spacing.button_padding.x + spacing.item_spacing.x);
+    // Wrap the divider, chip, and caption together so the divider is never left behind.
+    ui.allocate_ui_with_layout(
+        vec2(width, spacing.interact_size.y),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            ui.add(Separator::default().spacing(DIVIDER_WIDTH).shrink(6.0));
+            let action = comparison_chip(ui, custom, current);
+            ui.label(note);
+            action
+        },
+    )
     .inner
 }
 

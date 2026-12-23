@@ -121,8 +121,7 @@ fn recent_station_data_keep_the_exact_site_skip_missing_and_yield_to_noaa() {
         today: date(2026, 17),
         feeds: Some(&feeds),
         online: false,
-        older_loading: false,
-        older_busy: false,
+        older_pending: None,
     };
     let reading = |day| {
         station
