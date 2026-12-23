@@ -1,6 +1,5 @@
 use super::{forecast_legend, Axes, HistoryEntries, FORECAST_DIAMOND_RADIUS};
 use crate::{
-    archive::DataMode,
     catalog,
     selection::Selection,
     theme::{self, Palette},
@@ -61,11 +60,11 @@ fn the_forecast_legend_draws_a_diamond_with_room_for_its_outline() {
 
 #[test]
 fn a_forecast_inside_the_baseline_is_an_entry_but_not_an_observation() {
-    let place = catalog::search("Seattle", DataMode::Real)[0];
+    let place = catalog::search("Seattle")[0];
     let now = Utc.with_ymd_and_hms(2026, 8, 16, 20, 0, 0).unwrap();
-    let selection = Selection::open(place, now, DataMode::Real);
+    let selection = Selection::open(place, now);
     let today = selection.today();
-    let station = place.station().unwrap();
+    let station = &place.station;
     let mut weather = WeatherData::offline();
     weather.load_fixture(
         station,
@@ -83,14 +82,14 @@ fn a_forecast_inside_the_baseline_is_an_entry_but_not_an_observation() {
     );
 
     let (display, history) =
-        HistoryEntries::real(&selection, &weather.station_weather(station, today));
+        HistoryEntries::from_station(&selection, &weather.station_weather(station, today));
     let forecast = display.in_year(2017).unwrap().reading;
     assert_eq!(forecast.source, DailySource::ArchivedForecast);
     assert_eq!(forecast.high_c, Some(40.0));
     assert!(display.in_year(2026).is_none()); // The latest observation is not a daily report.
 
     let history = history.as_ref().unwrap();
-    assert_eq!(history.instances().len(), 2);
+    assert_eq!(history.instance_count, 2);
     assert_eq!(history.records.highest_high.weather.high_c, 22.0);
     let baseline = history.baseline.unwrap();
     assert_eq!(baseline.instance_count, 2);
@@ -100,13 +99,13 @@ fn a_forecast_inside_the_baseline_is_an_entry_but_not_an_observation() {
 
 #[test]
 fn a_same_day_forecast_across_new_year_is_included_while_viewing_an_older_year() {
-    let place = catalog::search("Seattle", DataMode::Real)[0];
+    let place = catalog::search("Seattle")[0];
     let now = Utc.with_ymd_and_hms(2027, 1, 1, 2, 0, 0).unwrap();
-    let mut selection = Selection::open(place, now, DataMode::Real);
+    let mut selection = Selection::open(place, now);
     let today = selection.today();
     assert_eq!(today, NaiveDate::from_ymd_opt(2026, 12, 31).unwrap());
     let older = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
-    selection.set_date(older, DataMode::Real);
+    selection.set_date(older);
     let mut weather = WeatherData::offline();
     weather.load_recent_fixture(
         place,
@@ -117,8 +116,8 @@ fn a_same_day_forecast_across_new_year_is_included_while_viewing_an_older_year()
         today,
     );
 
-    let station = weather.station_weather(place.station().unwrap(), today);
-    let (display, history) = HistoryEntries::real(&selection, &station);
+    let station = weather.station_weather(&place.station, today);
+    let (display, history) = HistoryEntries::from_station(&selection, &station);
     assert_eq!(display.date(), older);
     assert_eq!(display.years(), 2026..=2027);
     assert!(display.in_year(2026).is_none());

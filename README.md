@@ -41,9 +41,9 @@ cargo run --locked
 
 Alnomac uses [egui/eframe](https://github.com/emilk/egui) and needs a graphical desktop.
 
-It opens on **Home** in **Real data** mode. The original five cities—New York, Seattle, San Diego, Chicago, and Miami—are now joined by Saranac Lake. Switch to **Demo data** in the top bar for the full city list and simulated weather, without going online.
+The current app opens on **Home** and provides station weather and forecasts for New York, Seattle, San Diego, Chicago, Miami, and Saranac Lake. Weather feeds need an internet connection; the city picker and map still work offline.
 
-![An earlier version of New York’s Real data dashboard in dark mode](docs/dashboard.png)
+![An earlier version of New York’s dashboard in dark mode](docs/dashboard.png)
 
 ## Using Alnomac
 
@@ -52,7 +52,7 @@ It opens on **Home** in **Real data** mode. The original five cities—New York,
 3. Use **Compare to** in the city header to set the day card's baseline. The default is **1991–2020**; **1971–2000** is also available.
 4. Scroll to **Temperature history** to compare the same calendar day across years. Hover over a year to preview its readings, including precipitation when reported, or click it to open that year's instance. The two optional baseline lines on the plot are independent of **Compare to**.
 
-The archive starts in 1965; Real coverage varies by station and date. Saranac Lake uses the labeled **Area** record before June 6, 1998, and **Airport** observations from that date. **Automatic** prefers NOAA/NCEI reports, then preliminary RCC ACIS observations, then an available forecast for station dates. Forecasts never enter records or averages. See [weather data sources and verification](docs/weather-data.md) for details.
+The archive starts in 1965; coverage varies by station and date. Saranac Lake uses the labeled **Area** record before June 6, 1998, and **Airport** observations from that date. **Automatic** prefers NOAA/NCEI reports, then preliminary RCC ACIS observations, then an available forecast for station dates. Forecasts never enter records or averages. See [weather data sources and verification](docs/weather-data.md) for details.
 
 ## Development
 
@@ -62,7 +62,7 @@ cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-Start with [`src/app.rs`](src/app.rs) for navigation, [`src/dashboard/`](src/dashboard/) for the city page, [`src/archive.rs`](src/archive.rs) for statistics, and [`src/weather_data/`](src/weather_data/) for Real data. Tests live next to their modules; the [UI tests](src/app/tests/) run without a desktop or live weather requests.
+Start with [`src/app.rs`](src/app.rs) for navigation, [`src/dashboard/`](src/dashboard/) for the city page, [`src/archive.rs`](src/archive.rs) for statistics, and [`src/weather_data/`](src/weather_data/) for data feeds. Tests live next to their modules; the [UI tests](src/app/tests/) run without a desktop or live weather requests.
 
 ## Included assets
 

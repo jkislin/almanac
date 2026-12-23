@@ -1,7 +1,7 @@
 //! The selected month, day, and year, with a shortcut back to the city's Today.
 
 use crate::{
-    archive::{max_days_in_month, CalendarDay, DataMode, FIRST_YEAR},
+    archive::{max_days_in_month, CalendarDay, FIRST_YEAR},
     icons::Icon,
     selection::Selection,
     theme,
@@ -41,9 +41,9 @@ const YEAR_MENU: GridMenu = GridMenu {
     row_gap: 3.0,
 };
 
-pub(super) fn show(ui: &mut Ui, selection: &Selection, mode: DataMode) -> Option<NaiveDate> {
+pub(super) fn show(ui: &mut Ui, selection: &Selection) -> Option<NaiveDate> {
     let date = selection.date();
-    let through = selection.last_selectable_date(mode);
+    let through = selection.last_selectable_date();
     ui.label(theme::text(
         long_date(date),
         theme::display(24.0),

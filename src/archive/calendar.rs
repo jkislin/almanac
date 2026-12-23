@@ -28,11 +28,6 @@ impl CalendarDay {
         self.0.month() == 2 && self.0.day() == 29
     }
 
-    /// The day's position (1–366) in a leap year, so February 29 has a place of its own.
-    pub(crate) fn day_of_year(self) -> u32 {
-        self.0.ordinal()
-    }
-
     /// This day in every year from `FIRST_YEAR` to `today`'s, newest first. Years without the day
     /// (February 29) and dates still in the future are skipped.
     pub(crate) fn dates_through(self, today: NaiveDate) -> impl Iterator<Item = NaiveDate> {

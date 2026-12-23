@@ -299,7 +299,7 @@ impl Reading {
 
     pub(crate) fn day_type(self) -> &'static str {
         match self.source {
-            DailySource::Automatic => "Simulated",
+            DailySource::Automatic => "No daily reading",
             DailySource::Noaa => "NOAA/NCEI observation",
             DailySource::Acis => "Preliminary RCC ACIS observation",
             DailySource::ThreadEx => "Saranac Lake Area observation (ThreadEx)",

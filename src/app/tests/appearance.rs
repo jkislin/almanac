@@ -45,7 +45,7 @@ fn the_app_follows_the_system_theme_until_the_user_chooses_one() {
 /// chart, collecting every color painted along the way.
 fn colors_painted_on_a_tour(ui: &mut UiTest) -> HashSet<Color32> {
     let mut colors = ui.painted_colors();
-    ui.search_for("Port");
+    ui.search_for("San");
     colors.extend(ui.painted_colors());
     ui.key(Key::Escape, Modifiers::NONE);
     ui.click("Seattle");
@@ -65,7 +65,7 @@ fn each_theme_paints_only_its_own_colors() {
         (Theme::Dark, &Palette::DARK, &Palette::LIGHT),
     ] {
         for (width, height) in [(1280.0, 810.0), (440.0, 700.0)] {
-            let mut ui = UiTest::demo(width, height);
+            let mut ui = UiTest::with_history(width, height);
             ui.system_theme = Some(theme);
             ui.frame(vec![], Modifiers::NONE);
             let painted = colors_painted_on_a_tour(&mut ui);

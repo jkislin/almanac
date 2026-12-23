@@ -7,7 +7,7 @@ mod temperature_chart;
 
 use crate::{
     app::Action,
-    archive::{Baseline, BaselinePeriod, DataMode, DayHistory, Units, FIRST_YEAR},
+    archive::{Baseline, BaselinePeriod, DayHistory, Units},
     catalog::Place,
     layout,
     map::Atlas,
@@ -22,8 +22,6 @@ pub(crate) use temperature_chart::Overlays;
 
 /// From this width the page splits into a main column and a side column holding the map.
 const TWO_COLUMNS_MIN_WIDTH: f32 = 892.0;
-/// Keep the side map proportionate to the compact two-row day card.
-const SIDE_MAP_HEIGHT: f32 = 166.0;
 const STACKED_MAP_HEIGHT: f32 = 230.0;
 /// From this width the date sits beside the city name instead of below it.
 const DATE_BESIDE_TITLE_MIN_WIDTH: f32 = 780.0;
@@ -40,77 +38,42 @@ pub(crate) fn show(
     atlas: &mut Atlas,
     weather: WeatherView<'_>,
 ) -> Option<Action> {
-    let header_action = title(ui, selection, weather.mode, weather.comparison_period);
+    let header_action = title(ui, selection, weather.comparison_period);
     ui.add_space(10.0);
 
     let place = selection.place();
-    let demo = if weather.mode == DataMode::Demo {
-        selection.demo_history()
-    } else {
-        None
-    };
-    let (display, observed) = if let Some(station) = &weather.station {
-        HistoryEntries::real(selection, station)
-    } else {
-        (HistoryEntries::demo(selection.date(), demo), None)
-    };
-    let history = HistoryView::new(
-        observed.as_ref().or(demo),
-        weather.comparison_period,
-        weather.station.as_ref(),
-    );
-    let (map_pick, source_pick) = reading_and_map(ui, place, atlas, weather.mode, |ui| {
+    let station = &weather.station;
+    let (display, observed) = HistoryEntries::from_station(selection, station);
+    let history = HistoryView::new(observed.as_ref(), weather.comparison_period, station);
+    let (map_pick, source_pick) = reading_and_map(ui, place, atlas, |ui| {
         let view = day_reading::View {
             history,
             units,
-            mode: weather.mode,
             is_today: selection.is_today(),
-            history_loading: weather
-                .station
-                .as_ref()
-                .is_some_and(StationWeather::history_loading),
+            history_loading: station.history_loading(),
         };
-        if let Some(day) = &weather.station {
-            show_station_day(ui, selection, view, weather.source, weather.now, day)
-        } else {
-            let reading = history
-                .archive
-                .and_then(|history| history.in_year(selection.year()))
-                .map_or_else(Reading::default, |instance| {
-                    Reading::observed(instance.weather, DailySource::Automatic)
-                });
-            (day_reading::show(ui, view, reading, |_| {}), None)
-        }
+        show_station_day(ui, selection, view, weather.source, weather.now, station)
     });
 
     ui.add_space(14.0);
     let chart_action = if display.is_empty() {
-        if let Some(day) = &weather.station {
-            let message = if day.history_loading() {
-                "Loading recorded daily history…"
-            } else if !day.has_history() {
-                "The daily archive is unavailable. The app will try again shortly."
-            } else {
-                "No complete daily temperature reports for this calendar day."
-            };
-            observed::daily_notice(ui, "Temperature history", message);
-            ui.add_space(6.0);
-            if day.uses_area(selection.date()) {
-                observed::area_source(ui, None);
-            } else {
-                observed::archive_source(ui, day.station);
-            }
+        let message = if station.history_loading() {
+            "Loading recorded daily history…"
+        } else if !station.has_history() {
+            "The daily archive is unavailable. The app will try again shortly."
+        } else {
+            "No complete daily temperature reports for this calendar day."
+        };
+        observed::daily_notice(ui, "Temperature history", message);
+        ui.add_space(6.0);
+        if station.uses_area(selection.date()) {
+            observed::area_source(ui, None);
+        } else {
+            observed::archive_source(ui, station.station);
         }
         None
     } else {
-        temperature_chart::show(
-            ui,
-            &display,
-            history,
-            units,
-            weather.overlays,
-            weather.station.as_ref(),
-        )
+        temperature_chart::show(ui, &display, history, units, weather.overlays, station)
     };
 
     header_action
@@ -125,9 +88,8 @@ pub(crate) fn show(
 }
 
 pub(crate) struct WeatherView<'a> {
-    pub(crate) mode: DataMode,
     pub(crate) source: DailySource,
-    pub(crate) station: Option<StationWeather<'a>>,
+    pub(crate) station: StationWeather<'a>,
     pub(crate) now: DateTime<Utc>,
     pub(crate) comparison_period: BaselinePeriod,
     pub(crate) overlays: Overlays,
@@ -144,14 +106,12 @@ impl<'a> HistoryView<'a> {
     fn new(
         archive: Option<&'a DayHistory>,
         comparison_period: BaselinePeriod,
-        station: Option<&StationWeather<'_>>,
+        station: &StationWeather<'_>,
     ) -> Self {
         // Do not compare Saranac Lake with just the few airport years in 1971–2000
         // while the actual area records for that period are missing.
-        let historical_ready = !station.is_some_and(|weather| {
-            weather.station.threadex.is_some()
-                && weather.area_availability() != Availability::Available
-        });
+        let historical_ready = station.station.threadex.is_none()
+            || station.area_availability() == Availability::Available;
         Self {
             archive,
             comparison_period,
@@ -266,56 +226,30 @@ fn reading_and_map(
     ui: &mut Ui,
     place: &Place,
     atlas: &mut Atlas,
-    mode: DataMode,
     show_reading: impl FnOnce(&mut Ui) -> (Rect, Option<Action>),
 ) -> (Option<&'static Place>, Option<Action>) {
     if ui.available_width() >= TWO_COLUMNS_MIN_WIDTH {
         layout::columns(ui, [0.623, 0.377], 14.0, |[reading, atlas_column]| {
             let (frame, action) = show_reading(reading);
-            let map = match mode {
-                DataMode::Real => {
-                    let top_gap = frame.top() - atlas_column.cursor().top();
-                    if top_gap > 0.0 {
-                        atlas_column.add_space(top_gap);
-                    }
-                    atlas.matching_city_card(atlas_column, place, frame.height(), mode)
-                }
-                DataMode::Demo => location_panel(atlas_column, atlas, place, SIDE_MAP_HEIGHT, mode),
-            };
+            let top_gap = frame.top() - atlas_column.cursor().top();
+            if top_gap > 0.0 {
+                atlas_column.add_space(top_gap);
+            }
+            let map = atlas.matching_city_card(atlas_column, place, frame.height());
             (map, action)
         })
     } else {
         let (_, action) = show_reading(ui);
         ui.add_space(12.0);
-        let map = location_panel(ui, atlas, place, STACKED_MAP_HEIGHT, mode);
+        let map = atlas.card(ui, Some(place), STACKED_MAP_HEIGHT);
         (map, action)
     }
 }
 
-fn location_panel(
-    ui: &mut Ui,
-    atlas: &mut Atlas,
-    place: &Place,
-    map_height: f32,
-    mode: DataMode,
-) -> Option<&'static Place> {
-    let picked = atlas.card(ui, Some(place), map_height, mode);
-    if mode == DataMode::Demo {
-        ui.add_space(9.0);
-        method_note(ui);
-    }
-    picked
-}
-
 /// Keep the date controls with the date heading, beside the city name when there's room.
-fn title(
-    ui: &mut Ui,
-    selection: &Selection,
-    mode: DataMode,
-    period: BaselinePeriod,
-) -> Option<Action> {
+fn title(ui: &mut Ui, selection: &Selection, period: BaselinePeriod) -> Option<Action> {
     let width = ui.available_width();
-    let date_controls = |ui: &mut Ui| date_bar::show(ui, selection, mode).map(Action::OpenDate);
+    let date_controls = |ui: &mut Ui| date_bar::show(ui, selection).map(Action::OpenDate);
     if width >= DATE_BESIDE_TITLE_MIN_WIDTH {
         const GAP: f32 = 10.0;
         let date_fraction = DATE_COLUMN_WIDTH / (width - GAP);
@@ -392,15 +326,4 @@ fn place_heading(ui: &mut Ui, place: &Place, page_width: f32) {
         ui.label(city);
         ui.label(area);
     }
-}
-
-fn method_note(ui: &mut Ui) {
-    ui.label(theme::text(
-        format!(
-            "Demo archive starts in {FIRST_YEAR}. Averages use simulated instances. \
-             A single day’s difference from average isn’t evidence of climate change."
-        ),
-        theme::sans(11.5),
-        theme::colors(ui).muted,
-    ));
 }

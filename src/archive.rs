@@ -1,7 +1,6 @@
 //! Groups daily readings by calendar day and calculates historical records and averages.
 
 mod calendar;
-mod demo_weather;
 mod units;
 
 #[cfg(test)]
@@ -10,17 +9,8 @@ mod tests;
 pub(crate) use calendar::{max_days_in_month, CalendarDay, FIRST_DATE, FIRST_YEAR};
 pub(crate) use units::Units;
 
-use crate::catalog::Place;
 use chrono::{Datelike, NaiveDate};
 use std::{collections::BTreeMap, ops::RangeInclusive};
-
-/// Which weather data the app should show. Demo data are always a deliberate choice.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum DataMode {
-    #[default]
-    Real,
-    Demo,
-}
 
 const BASELINE_YEARS: RangeInclusive<i32> = 1991..=2020;
 const HISTORICAL_BASELINE_YEARS: RangeInclusive<i32> = 1971..=2000;
@@ -161,9 +151,9 @@ impl Baseline {
     }
 }
 
-/// The nonempty archive for one city and calendar day. Missing years have no instance.
+/// Statistics for the available observations on one city's calendar day.
 pub(crate) struct DayHistory {
-    instances: Vec<Instance>,
+    pub(crate) instance_count: usize,
     pub(crate) records: Records,
     /// Absent if no instance falls in the baseline years.
     pub(crate) baseline: Option<Baseline>,
@@ -171,35 +161,18 @@ pub(crate) struct DayHistory {
 }
 
 impl DayHistory {
-    /// The simulated instances of `day` up to `today`.
-    pub(crate) fn new(place: &Place, day: CalendarDay, today: NaiveDate) -> Option<Self> {
-        Self::from_instances(
-            day.dates_through(today)
-                .map(|date| Instance {
-                    date,
-                    weather: demo_weather::generate(place, date),
-                })
-                .collect(),
-        )
-    }
-
     /// Build statistics from dated observations in newest-first order.
-    pub(crate) fn from_instances(instances: Vec<Instance>) -> Option<Self> {
+    pub(crate) fn from_instances(instances: &[Instance]) -> Option<Self> {
         let (&newest, older) = instances.split_first()?;
         let records = Records::from_instances(newest, older);
-        let baseline = Baseline::from_instances(&instances, BASELINE_YEARS);
-        let historical_baseline = Baseline::from_instances(&instances, HISTORICAL_BASELINE_YEARS);
+        let baseline = Baseline::from_instances(instances, BASELINE_YEARS);
+        let historical_baseline = Baseline::from_instances(instances, HISTORICAL_BASELINE_YEARS);
         Some(Self {
-            instances,
+            instance_count: instances.len(),
             records,
             baseline,
             historical_baseline,
         })
-    }
-
-    /// The available instances, newest first.
-    pub(crate) fn instances(&self) -> &[Instance] {
-        &self.instances
     }
 
     pub(crate) fn baseline_for(&self, period: BaselinePeriod) -> Option<Baseline> {
@@ -207,12 +180,5 @@ impl DayHistory {
             BaselinePeriod::Modern => self.baseline,
             BaselinePeriod::Historical => self.historical_baseline,
         }
-    }
-
-    pub(crate) fn in_year(&self, year: i32) -> Option<Instance> {
-        self.instances
-            .iter()
-            .copied()
-            .find(|instance| instance.year() == year)
     }
 }

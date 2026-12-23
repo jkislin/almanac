@@ -116,7 +116,7 @@ pub(super) fn show(
     history: HistoryView<'_>,
     units: Units,
     overlays: Overlays,
-    weather: Option<&StationWeather<'_>>,
+    weather: &StationWeather<'_>,
 ) -> Option<Action> {
     let colors = theme::colors(ui);
     let [high, low] = Series::pair(colors);
@@ -124,9 +124,7 @@ pub(super) fn show(
     let frame = theme::card(ui).inner_margin(Margin::symmetric(16, 12));
     layout::full_width_frame(ui, frame, |ui| {
         let back_to_top = title_row(ui);
-        let archive_count = history
-            .archive
-            .map_or(0, |archive| archive.instances().len());
+        let archive_count = history.archive.map_or(0, |archive| archive.instance_count);
         let forecast_count = display
             .entries()
             .iter()
@@ -145,48 +143,7 @@ pub(super) fn show(
             theme::sans(12.0),
             colors.muted,
         ));
-        if let Some(weather) = weather {
-            let station = weather.station;
-            let includes = |source| {
-                display
-                    .entries()
-                    .iter()
-                    .any(|entry| entry.reading.source == source)
-            };
-            if includes(DailySource::Noaa) {
-                super::observed::archive_source(ui, station);
-            }
-            if includes(DailySource::Acis) {
-                super::observed::preliminary_source(ui, station);
-            }
-            if let Some(series) = station.threadex {
-                ui.label(theme::text(
-                    format!(
-                        "Before {}: Saranac Lake Area · From that date: airport",
-                        series.station_start.format("%B %-d, %Y")
-                    ),
-                    theme::sans(11.5),
-                    colors.muted,
-                ));
-                match weather.area_availability() {
-                    Availability::Available if includes(DailySource::ThreadEx) => {
-                        super::observed::area_source(ui, None)
-                    }
-                    Availability::Loading => {
-                        ui.label("Loading the earlier Saranac Lake Area record…");
-                    }
-                    Availability::Unavailable => {
-                        ui.label("The earlier Saranac Lake Area record is unavailable.");
-                    }
-                    Availability::Available => {}
-                }
-            }
-            if weather.history_refresh_failed() {
-                ui.label(
-                    "Couldn’t refresh the daily archive; showing previously downloaded reports.",
-                );
-            }
-        }
+        archive_credits(ui, display, weather);
         let overlay_change = overlays::controls(ui, overlays)
             .map(|(overlay, enabled)| Action::SetHistoryOverlay(overlay, enabled));
         lines.notices(ui, overlays);
@@ -208,6 +165,47 @@ pub(super) fn show(
             .or(back_to_top.then_some(Action::ScrollToTop))
     })
     .inner
+}
+
+fn archive_credits(ui: &mut Ui, display: &HistoryEntries, weather: &StationWeather<'_>) {
+    let station = weather.station;
+    let includes = |source| {
+        display
+            .entries()
+            .iter()
+            .any(|entry| entry.reading.source == source)
+    };
+    if includes(DailySource::Noaa) {
+        super::observed::archive_source(ui, station);
+    }
+    if includes(DailySource::Acis) {
+        super::observed::preliminary_source(ui, station);
+    }
+    if let Some(series) = station.threadex {
+        ui.label(theme::text(
+            format!(
+                "Before {}: Saranac Lake Area · From that date: airport",
+                series.station_start.format("%B %-d, %Y")
+            ),
+            theme::sans(11.5),
+            theme::colors(ui).muted,
+        ));
+        match weather.area_availability() {
+            Availability::Available if includes(DailySource::ThreadEx) => {
+                super::observed::area_source(ui, None)
+            }
+            Availability::Loading => {
+                ui.label("Loading the earlier Saranac Lake Area record…");
+            }
+            Availability::Unavailable => {
+                ui.label("The earlier Saranac Lake Area record is unavailable.");
+            }
+            Availability::Available => {}
+        }
+    }
+    if weather.history_refresh_failed() {
+        ui.label("Couldn’t refresh the daily archive; showing previously downloaded reports.");
+    }
 }
 
 fn forecast_legend(ui: &mut Ui, colors: &Palette) {
@@ -276,13 +274,11 @@ fn plot_with_reading(
             theme::strong(11.5),
             colors.ink,
         ));
-        if reading.source != DailySource::Automatic {
-            ui.label(theme::text(
-                display.reading_detail(reading),
-                theme::sans(11.5),
-                colors.muted,
-            ));
-        }
+        ui.label(theme::text(
+            display.reading_detail(reading),
+            theme::sans(11.5),
+            colors.muted,
+        ));
     }
     ui.label(theme::text(
         "Hover for both temperatures. Click a year to open its instance.",

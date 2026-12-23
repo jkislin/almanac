@@ -1,9 +1,7 @@
 use super::*;
 
 fn saranac() -> &'static Station {
-    catalog::search("Saranac Lake", DataMode::Real)[0]
-        .station()
-        .unwrap()
+    &catalog::search("Saranac Lake")[0].station
 }
 
 const AREA: &str = r#"{"meta":{"sids":["SLKthr 9"]},"data":[
@@ -58,7 +56,7 @@ fn airport_reports_take_over_on_the_cutover_and_do_not_fill_area_gaps() {
     let mut weather = WeatherData::offline();
     weather
         .stations
-        .entry(station.city_id)
+        .entry(station.ghcn_id)
         .or_default()
         .archive
         .value = Some(days);

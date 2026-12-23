@@ -1,9 +1,7 @@
 //! The built-in cities and the search over them.
 //!
-//! This is a small searchable set of locations, not a geocoding service. Each city's climate
-//! numbers are illustrative inputs to the simulated weather, not measurements.
+//! This is a small searchable set of locations with verified weather stations, not a geocoder.
 
-use crate::archive::DataMode;
 use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::Tz;
 use std::sync::LazyLock;
@@ -15,36 +13,20 @@ mod stations;
 mod tests;
 
 pub(crate) use places::PLACES;
-use stations::PILOT_STATIONS;
 pub(crate) use stations::{Station, ThreadExSeries};
 
-/// The numbers that shape a city's simulated weather.
-#[derive(Clone, Copy)]
-pub(crate) struct Climate {
-    /// Typical daily high at the annual average, in °C.
-    pub(crate) mean_high_c: f64,
-    /// How far the typical high rises and falls over the year, in °C.
-    pub(crate) seasonal_swing_c: f64,
-    /// Typical gap between a day's high and low, in °C.
-    pub(crate) daily_range_c: f64,
-    /// Chance (0–1) that a day has precipitation.
-    pub(crate) wet_day_chance: f64,
-}
-
-/// A city with its map coordinates, local time zone, and demo weather inputs.
+/// A city with its map coordinates, local time zone, and source station.
 pub(crate) struct Place {
-    /// Stable identifier. Changing it changes the city's simulated weather.
     pub(crate) id: &'static str,
     pub(crate) city: &'static str,
-    /// The state, province, or other region shown with the city name, if useful.
-    region: Option<&'static str>,
-    pub(crate) country: &'static str,
+    region: &'static str,
+    country: &'static str,
     /// Additional names and abbreviations to match in search.
     aliases: &'static [&'static str],
     pub(crate) latitude: f32,
     pub(crate) longitude: f32,
     time_zone: Tz,
-    pub(crate) climate: Climate,
+    pub(crate) station: Station,
 }
 
 impl Place {
@@ -61,45 +43,14 @@ impl Place {
         self.local_time(now).date_naive()
     }
 
-    pub(crate) fn station(&self) -> Option<&'static Station> {
-        PILOT_STATIONS
-            .iter()
-            .find(|station| station.city_id == self.id)
-    }
-
-    /// The region and country, or just the country when there is no region.
+    /// The region and country.
     pub(crate) fn area(&self) -> String {
-        match self.region {
-            Some(region) => format!("{region}, {}", self.country),
-            None => self.country.to_owned(),
-        }
+        format!("{}, {}", self.region, self.country)
     }
 
     /// For example "Seattle, Washington, United States".
     pub(crate) fn qualified_name(&self) -> String {
-        format!("{}, {}", self.city, self.area())
-    }
-}
-
-const FEATURED_IDS: [&str; 5] = ["nyc", "sea", "lon", "syd", "tyo"];
-
-pub(crate) fn includes(mode: DataMode, place: &Place) -> bool {
-    mode == DataMode::Demo || place.station().is_some()
-}
-
-pub(crate) fn cities(mode: DataMode) -> impl Iterator<Item = &'static Place> {
-    PLACES.iter().filter(move |place| includes(mode, place))
-}
-
-/// Home suggests the entire real-data pilot, or a few cities from the demo catalog.
-pub(crate) fn featured(mode: DataMode) -> Vec<&'static Place> {
-    let place_by_id = |id| PLACES.iter().find(|place| place.id == id);
-    match mode {
-        DataMode::Real => PILOT_STATIONS
-            .iter()
-            .filter_map(|station| place_by_id(station.city_id))
-            .collect(),
-        DataMode::Demo => FEATURED_IDS.into_iter().filter_map(place_by_id).collect(),
+        format!("{}, {}, {}", self.city, self.region, self.country)
     }
 }
 
@@ -172,15 +123,14 @@ fn relevance(entry: &SearchEntry, query: &str) -> Option<Relevance> {
     contains_all_words.then_some(Relevance::ContainsAllWords)
 }
 
-/// Cities matching `query` in this mode, best match first; every eligible city for an empty query.
-pub(crate) fn search(query: &str, mode: DataMode) -> Vec<&'static Place> {
+/// Cities matching `query`, best match first; all supported cities for an empty query.
+pub(crate) fn search(query: &str) -> Vec<&'static Place> {
     let query = normalize(query);
     if query.is_empty() {
-        return cities(mode).collect();
+        return PLACES.iter().collect();
     }
     let mut ranked_matches: Vec<_> = SEARCH_INDEX
         .iter()
-        .filter(|entry| includes(mode, entry.place))
         .filter_map(|entry| relevance(entry, &query).map(|rank| (rank, entry.place)))
         .collect();
     // The sort is stable, so equally relevant cities keep their order in the table.

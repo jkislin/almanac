@@ -15,7 +15,7 @@ fn instance(year: i32, high_c: f64, low_c: f64) -> Instance {
 
 #[test]
 fn the_two_baselines_use_their_own_inclusive_periods() {
-    let history = DayHistory::from_instances(vec![
+    let history = DayHistory::from_instances(&[
         instance(2021, 50.0, 40.0),
         instance(2020, 30.0, 20.0),
         instance(2000, 24.0, 12.0),
@@ -24,7 +24,11 @@ fn the_two_baselines_use_their_own_inclusive_periods() {
         instance(1970, -2.0, -10.0),
     ])
     .unwrap();
-    let view = HistoryView::new(Some(&history), BaselinePeriod::Historical, None);
+    let view = HistoryView {
+        archive: Some(&history),
+        comparison_period: BaselinePeriod::Historical,
+        historical_ready: true,
+    };
     let mut overlays = Overlays::default();
     assert!(ReferenceLines::new(view, overlays)
         .0
@@ -43,7 +47,7 @@ fn the_two_baselines_use_their_own_inclusive_periods() {
 
 #[test]
 fn the_earlier_overlay_can_wait_for_area_history_without_hiding_the_modern_one() {
-    let history = DayHistory::from_instances(vec![instance(1999, 20.0, 10.0)]).unwrap();
+    let history = DayHistory::from_instances(&[instance(1999, 20.0, 10.0)]).unwrap();
     let view = HistoryView {
         archive: Some(&history),
         comparison_period: BaselinePeriod::Historical,

@@ -8,8 +8,7 @@ mod world;
 mod tests;
 
 use crate::{
-    archive::DataMode,
-    catalog::{self, Place},
+    catalog::{Place, PLACES},
     layout, theme,
 };
 use eframe::egui::{Frame, Margin, Ui, UiBuilder};
@@ -46,9 +45,8 @@ impl Atlas {
         ui: &mut Ui,
         selected: Option<&Place>,
         map_height: f32,
-        mode: DataMode,
     ) -> Option<&'static Place> {
-        self.show_card(ui, selected, |_, _| map_height, mode)
+        self.show_card(ui, selected, |_, _| map_height)
     }
 
     /// Match the neighboring day card, counting the map's own border and footer.
@@ -57,17 +55,11 @@ impl Atlas {
         ui: &mut Ui,
         place: &Place,
         outer_height: f32,
-        mode: DataMode,
     ) -> Option<&'static Place> {
-        self.show_card(
-            ui,
-            Some(place),
-            |ui, vertical_margin| {
-                let footer = city_footer_height(ui, place) + ui.spacing().item_spacing.y;
-                (outer_height - (vertical_margin + footer)).max(0.0)
-            },
-            mode,
-        )
+        self.show_card(ui, Some(place), |ui, vertical_margin| {
+            let footer = city_footer_height(ui, place) + ui.spacing().item_spacing.y;
+            (outer_height - (vertical_margin + footer)).max(0.0)
+        })
     }
 
     fn show_card(
@@ -75,17 +67,16 @@ impl Atlas {
         ui: &mut Ui,
         selected: Option<&Place>,
         height: impl FnOnce(&mut Ui, f32) -> f32,
-        mode: DataMode,
     ) -> Option<&'static Place> {
         // Inset the untitled city map so it clears the card's rounded corners.
         let frame = theme::card(ui).inner_margin(if selected.is_some() { 6 } else { 0 });
         layout::full_width_frame(ui, frame, |ui| {
             if selected.is_none() {
                 let header = Frame::new().inner_margin(Margin::symmetric(15, 9));
-                layout::full_width_frame(ui, header, |ui| home_header(ui, mode));
+                layout::full_width_frame(ui, header, home_header);
             }
             let map_height = height(ui, frame.total_margin().sum().y);
-            let picked = self.view.show(ui, &self.world, map_height, selected, mode);
+            let picked = self.view.show(ui, &self.world, map_height, selected);
             map_caption(ui, selected);
             picked
         })
@@ -112,9 +103,9 @@ fn city_footer_height(ui: &mut Ui, place: &Place) -> f32 {
     measure.min_rect().height()
 }
 
-fn home_header(ui: &mut Ui, mode: DataMode) {
+fn home_header(ui: &mut Ui) {
     let colors = theme::colors(ui);
-    let count = catalog::cities(mode).count();
+    let count = PLACES.len();
     ui.horizontal(|ui| {
         ui.label(theme::text(
             "Explore the map",

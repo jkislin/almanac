@@ -1,11 +1,7 @@
 //! Exercises the real-data dashboard with NOAA/NWS response fixtures, without HTTP.
 
 use super::harness::UiTest;
-use crate::{
-    archive::{BaselinePeriod, DataMode},
-    catalog,
-    weather_data::DailySource,
-};
+use crate::{archive::BaselinePeriod, catalog, weather_data::DailySource};
 use chrono::{NaiveDate, TimeDelta, TimeZone, Utc};
 
 const DAILY: &str = "STATION,DATE,PRCP,PRCP_ATTRIBUTES,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES\n\
@@ -31,9 +27,7 @@ fn open_seattle() -> UiTest {
 
 fn open_seattle_at_width(width: f32) -> UiTest {
     let mut ui = UiTest::new(width, 1600.0);
-    let station = catalog::search("Seattle", DataMode::Real)[0]
-        .station()
-        .unwrap();
+    let station = &catalog::search("Seattle")[0].station;
     let yesterday = NaiveDate::from_ymd_opt(2026, 8, 15).unwrap();
     ui.app
         .weather
@@ -45,9 +39,7 @@ fn open_seattle_at_width(width: f32) -> UiTest {
 #[test]
 fn the_comparison_period_updates_the_day_ranges_without_changing_chart_lines() {
     let mut ui = UiTest::new(1280.0, 1600.0);
-    let station = catalog::search("Seattle", DataMode::Real)[0]
-        .station()
-        .unwrap();
+    let station = &catalog::search("Seattle")[0].station;
     ui.app.weather.load_fixture(
         station,
         "STATION,DATE,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES,PRCP,PRCP_ATTRIBUTES\n\
@@ -364,9 +356,7 @@ fn automatic_prefers_noaa_but_the_source_picker_can_show_the_acis_report() {
 #[test]
 fn saranac_lake_labels_area_and_airport_observations_in_the_same_history() {
     let mut ui = UiTest::new(1280.0, 1600.0);
-    let station = catalog::search("Saranac Lake", DataMode::Real)[0]
-        .station()
-        .unwrap();
+    let station = &catalog::search("Saranac Lake")[0].station;
     ui.app.weather.load_fixture(
         station,
         "STATION,DATE,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES,PRCP,PRCP_ATTRIBUTES\n\

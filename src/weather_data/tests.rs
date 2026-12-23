@@ -1,8 +1,5 @@
 use super::*;
-use crate::{
-    archive::{DataMode, Weather},
-    catalog,
-};
+use crate::{archive::Weather, catalog};
 use chrono::TimeZone;
 
 mod area;
@@ -13,9 +10,7 @@ fn date(year: i32, day: u32) -> NaiveDate {
 }
 
 fn seattle() -> &'static Station {
-    catalog::search("Seattle", DataMode::Real)[0]
-        .station()
-        .unwrap()
+    &catalog::search("Seattle")[0].station
 }
 
 #[test]
@@ -45,9 +40,7 @@ fn parses_metric_daily_summaries_without_inventing_missing_measurements() {
     for day in [18, 20, 21] {
         assert!(!days.contains_key(&date(2025, day)));
     }
-    let another_station = catalog::search("Miami", DataMode::Real)[0]
-        .station()
-        .unwrap();
+    let another_station = &catalog::search("Miami")[0].station;
     assert!(noaa::parse(csv.as_bytes(), another_station, date(2025, 20)).is_err());
 }
 
@@ -248,8 +241,8 @@ fn live_endpoints() {
     let weather = WeatherData::new();
     let agent = weather.agent.as_ref().unwrap();
     let through = date(2025, 16);
-    for place in catalog::cities(DataMode::Real) {
-        let station = place.station().unwrap();
+    for place in catalog::PLACES {
+        let station = &place.station;
         let days = noaa::fetch(agent, station, through)
             .unwrap_or_else(|error| panic!("{} daily archive: {error}", place.city));
         assert!(days.contains_key(&through), "{} daily report", place.city);
@@ -269,8 +262,8 @@ fn live_fallback_feeds() {
     let weather = WeatherData::new();
     let agent = weather.agent.as_ref().unwrap();
     let now = Utc::now();
-    for place in catalog::cities(DataMode::Real) {
-        let station = place.station().unwrap();
+    for place in catalog::PLACES {
+        let station = &place.station;
         let today = place.local_day(now);
         let reports = acis::fetch(agent, station, today)
             .unwrap_or_else(|error| panic!("{} ACIS: {error}", place.city));

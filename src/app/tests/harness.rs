@@ -2,7 +2,7 @@
 
 use crate::{
     app::Alnomac,
-    archive::{DayHistory, Instance},
+    archive::{CalendarDay, DailyArchive, DayHistory, Instance},
     selection::Selection,
     weather_data::WeatherData,
 };
@@ -14,6 +14,8 @@ use eframe::egui::{
     Rect, Shape, Theme, Vec2,
 };
 use std::collections::HashSet;
+
+use super::fixtures;
 
 /// Runs `Alnomac` frame by frame in a virtual window.
 pub struct UiTest {
@@ -31,7 +33,7 @@ pub struct UiTest {
 
 impl UiTest {
     /// Starts the app in a window of the given size. The clock reads 2026-08-17 02:00 UTC, which is
-    /// still the 16th in Seattle and already the 17th in Tokyo.
+    /// still the 16th in the supported cities.
     pub fn new(width: f32, height: f32) -> Self {
         let ctx = Context::default();
         ctx.enable_accesskit();
@@ -49,16 +51,16 @@ impl UiTest {
         test
     }
 
-    /// Starts the app and chooses the populated, offline archive.
-    pub fn demo(width: f32, height: f32) -> Self {
+    /// Starts the app with known station reports, without contacting the providers.
+    pub fn with_history(width: f32, height: f32) -> Self {
         let mut test = Self::new(width, height);
-        test.click("Demo data");
+        fixtures::load_history(&mut test.app.weather, test.now);
         test
     }
 
-    /// Tall enough to inspect the whole demo city page without scrolling.
-    pub fn tall_demo(width: f32) -> Self {
-        Self::demo(width, 2400.0)
+    /// Tall enough to inspect the whole city page without scrolling.
+    pub fn tall_with_history(width: f32) -> Self {
+        Self::with_history(width, 2400.0)
     }
 
     /// Runs one frame with the given input events.
@@ -298,15 +300,31 @@ impl UiTest {
         self.app.selection.as_ref().expect("a city is open")
     }
 
-    pub fn demo_history(&self) -> &DayHistory {
-        self.selected()
-            .demo_history()
-            .expect("demo archive data are available")
+    /// The primary-station archive loaded by `with_history`.
+    pub fn archive(&self) -> &DailyArchive {
+        let selection = self.selected();
+        self.app
+            .weather
+            .station_weather(&selection.place().station, selection.today())
+            .archive()
+            .value()
+            .expect("fixture archive is loaded")
     }
 
-    pub fn demo_instance(&self) -> Instance {
-        self.demo_history()
-            .in_year(self.selected().year())
-            .expect("selected demo instance exists")
+    pub fn observed_instances(&self) -> Vec<Instance> {
+        let archive = self.archive();
+        CalendarDay::from(self.selected().date())
+            .dates_through(self.selected().today().pred_opt().unwrap())
+            .filter_map(|date| {
+                archive
+                    .get(&date)
+                    .map(|&weather| Instance { date, weather })
+            })
+            .collect()
+    }
+
+    pub fn history(&self) -> DayHistory {
+        DayHistory::from_instances(&self.observed_instances())
+            .expect("observations for the selected calendar day")
     }
 }

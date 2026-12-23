@@ -6,8 +6,7 @@ use self::range_track::RangeScale;
 use super::HistoryView;
 use crate::{
     archive::{
-        Baseline, BaselinePeriod, DataMode, DayHistory, Instance, TemperatureBaseline, Units,
-        Weather,
+        Baseline, BaselinePeriod, DayHistory, Instance, TemperatureBaseline, Units, Weather,
     },
     layout,
     theme::{self, FOREST, ON_FOREST, ON_FOREST_MUTED},
@@ -33,7 +32,6 @@ const GOLD: Color32 = Color32::from_rgb(246, 199, 127);
 pub(super) struct View<'a> {
     pub(super) history: HistoryView<'a>,
     pub(super) units: Units,
-    pub(super) mode: DataMode,
     pub(super) is_today: bool,
     pub(super) history_loading: bool,
 }
@@ -47,7 +45,6 @@ pub(super) fn show(
     let View {
         history,
         units,
-        mode,
         is_today,
         history_loading,
     } = view;
@@ -61,14 +58,7 @@ pub(super) fn show(
     let response = layout::full_width_frame(ui, frame, |ui| {
         ui.spacing_mut().interact_size.y = 17.0;
         ui.spacing_mut().item_spacing.y = 3.0;
-        header(
-            ui,
-            baseline,
-            history.comparison_period,
-            compact,
-            mode,
-            is_today,
-        );
+        header(ui, baseline, history.comparison_period, compact, is_today);
         ui.add_space(8.0);
         temperature_rows(
             ui,
@@ -89,7 +79,6 @@ fn header(
     baseline: Option<Baseline>,
     period: BaselinePeriod,
     compact: bool,
-    mode: DataMode,
     is_today: bool,
 ) {
     ui.horizontal_wrapped(|ui| {
@@ -105,11 +94,6 @@ fn header(
         ));
         if let Some(baseline) = baseline.filter(|_| ui.available_width() >= BASELINE_NOTE_MIN_WIDTH)
         {
-            let kind = if mode == DataMode::Demo {
-                "simulated"
-            } else {
-                "observed"
-            };
             layout::right_to_left(ui, |ui| {
                 ui.label(theme::text(
                     format!("{} baseline", period.label()),
@@ -117,7 +101,7 @@ fn header(
                     ON_FOREST_MUTED,
                 ))
                 .on_hover_text(format!(
-                    "Average of {} {kind} instances in {}",
+                    "Average of {} observed instances in {}",
                     baseline.instance_count,
                     period.label()
                 ));

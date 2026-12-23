@@ -1,7 +1,7 @@
 //! History display data, separate from the observed readings used for archive statistics.
 
 use crate::{
-    archive::{CalendarDay, DataMode, DayHistory, Instance},
+    archive::{CalendarDay, DayHistory, Instance},
     selection::Selection,
     weather_data::{DailySource, Reading, StationWeather},
 };
@@ -21,14 +21,14 @@ pub(in crate::dashboard) struct HistoryEntries {
 }
 
 impl HistoryEntries {
-    pub(in crate::dashboard) fn real(
+    pub(in crate::dashboard) fn from_station(
         selection: &Selection,
         station: &StationWeather<'_>,
     ) -> (Self, Option<DayHistory>) {
         let date = selection.date();
         let day = CalendarDay::from(date);
         // Resolve source priority once per year, keeping forecasts out of archive statistics.
-        let through = selection.last_selectable_date(DataMode::Real);
+        let through = selection.last_selectable_date();
         let mut entries = Vec::new();
         let mut observations = Vec::new();
         for date in day.dates_through(through) {
@@ -49,24 +49,8 @@ impl HistoryEntries {
                 entries,
                 distinguishes_area: station.station.threadex.is_some(),
             },
-            DayHistory::from_instances(observations),
+            DayHistory::from_instances(&observations),
         )
-    }
-
-    pub(in crate::dashboard) fn demo(date: NaiveDate, history: Option<&DayHistory>) -> Self {
-        let entries = history
-            .into_iter()
-            .flat_map(DayHistory::instances)
-            .map(|instance| Entry {
-                date: instance.date,
-                reading: Reading::observed(instance.weather, DailySource::Automatic),
-            })
-            .collect();
-        Self {
-            date,
-            entries,
-            distinguishes_area: false,
-        }
     }
 
     pub(in crate::dashboard) fn date(&self) -> NaiveDate {

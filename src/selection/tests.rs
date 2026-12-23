@@ -1,10 +1,9 @@
 use super::*;
 use crate::catalog;
 use chrono::{Duration, TimeZone};
-use DataMode::Demo;
 
 fn place(name: &str) -> &'static Place {
-    catalog::search(name, Demo)[0]
+    catalog::search(name)[0]
 }
 
 fn date(year: i32, month: u32, day: u32) -> NaiveDate {
@@ -13,51 +12,42 @@ fn date(year: i32, month: u32, day: u32) -> NaiveDate {
 
 #[test]
 fn opening_a_city_starts_on_its_today_then_year_navigation_is_independent() {
-    let now = Utc.with_ymd_and_hms(2026, 8, 17, 2, 0, 0).unwrap();
-    let mut seattle = Selection::open(place("Seattle"), now, Demo);
+    let now = Utc.with_ymd_and_hms(2026, 8, 17, 5, 0, 0).unwrap();
+    let mut seattle = Selection::open(place("Seattle"), now);
     assert_eq!(seattle.date(), date(2026, 8, 16));
+    assert_eq!(
+        Selection::open(place("New York"), now).date(),
+        date(2026, 8, 17)
+    );
 
-    seattle.set_date(date(2016, 8, 16), Demo);
+    seattle.set_date(date(2016, 8, 16));
+    seattle.refresh_today(now + Duration::days(1));
     assert_eq!(seattle.date(), date(2016, 8, 16));
-    seattle.refresh_today(now + Duration::days(1), Demo);
-    assert_eq!(seattle.date(), date(2016, 8, 16));
-
-    let tokyo = Selection::open(place("Tokyo"), now, Demo);
-    assert_eq!(tokyo.date(), date(2026, 8, 17));
+    assert_eq!(seattle.today(), date(2026, 8, 17));
 }
 
 #[test]
-fn today_follows_local_midnight_without_changing_historical_selections() {
-    let now = Utc.with_ymd_and_hms(2026, 12, 31, 23, 59, 0).unwrap();
-    let mut selection = Selection::open(place("London"), now, Demo);
-    selection.refresh_today(now + Duration::minutes(2), Demo);
+fn today_follows_local_midnight() {
+    let now = Utc.with_ymd_and_hms(2027, 1, 1, 4, 59, 0).unwrap();
+    let mut selection = Selection::open(place("New York"), now);
+    assert_eq!(selection.date(), date(2026, 12, 31));
+    selection.refresh_today(now + Duration::minutes(2));
     assert_eq!(selection.date(), date(2027, 1, 1));
-    let instances = selection.demo_history().unwrap().instances();
-    assert_eq!(instances[0].date, selection.date());
-    assert_eq!(instances.last().unwrap().date, date(FIRST_YEAR, 1, 1));
+    assert!(selection.is_today());
 }
 
 #[test]
-fn the_selected_instance_always_matches_the_selected_date() {
+fn only_dates_from_the_archive_start_through_the_forecast_window_can_open() {
     let now = Utc.with_ymd_and_hms(2026, 8, 17, 2, 0, 0).unwrap();
-    let mut selection = Selection::open(place("Seattle"), now, Demo);
-    for next in [
-        date(2016, 8, 16),
-        date(2016, 2, 29),
-        date(2024, 2, 29),
-        date(1965, 8, 16),
-    ] {
-        selection.set_date(next, Demo);
-        let history = selection.demo_history().unwrap();
-        assert_eq!(history.in_year(selection.year()).unwrap().date, next);
-    }
-}
+    let mut selection = Selection::open(place("Seattle"), now);
+    selection.set_date(date(1965, 1, 1));
+    assert_eq!(selection.date(), FIRST_DATE);
+    selection.set_date(date(1964, 12, 31));
+    assert_eq!(selection.date(), FIRST_DATE);
 
-#[test]
-fn dates_outside_the_archive_are_ignored() {
-    let now = Utc.with_ymd_and_hms(2026, 8, 17, 2, 0, 0).unwrap();
-    let mut selection = Selection::open(place("Seattle"), now, Demo);
-    selection.set_date(date(2026, 8, 17), Demo); // tomorrow, in Seattle
-    selection.set_date(date(1964, 12, 31), Demo); // before the archive begins
-    assert_eq!(selection.date(), date(2026, 8, 16));
+    assert_eq!(selection.last_selectable_date(), date(2026, 8, 23));
+    selection.set_date(date(2026, 8, 23));
+    assert_eq!(selection.date(), date(2026, 8, 23));
+    selection.set_date(date(2026, 8, 24));
+    assert_eq!(selection.date(), date(2026, 8, 23));
 }

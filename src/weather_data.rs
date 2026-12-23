@@ -1,7 +1,7 @@
 //! Background requests and an in-memory cache for the pilot stations.
 //!
 //! The UI calls `refresh` for the open city. Each due request runs off the UI thread and only
-//! writes to that station's result slot. No request is made from the demo archive or Home.
+//! writes to that station's result slot. No request is made on Home.
 
 mod acis;
 mod archived_forecast;
@@ -308,24 +308,22 @@ impl WeatherData {
         StationWeather {
             station,
             today,
-            feeds: self.stations.get(station.city_id),
+            feeds: self.stations.get(station.ghcn_id),
             online: self.agent.is_some(),
         }
     }
 
     pub(crate) fn refresh(
         &mut self,
-        place: &Place,
+        place: &'static Place,
         date: NaiveDate,
         today: NaiveDate,
         now: DateTime<Utc>,
         wake: impl FnOnce() + Clone + Send + 'static,
     ) {
         let Some(agent) = &self.agent else { return };
-        let Some(station) = place.station() else {
-            return;
-        };
-        let feeds = self.stations.entry(station.city_id).or_default();
+        let station = &place.station;
+        let feeds = self.stations.entry(station.ghcn_id).or_default();
         if let Some(yesterday) = today
             .pred_opt()
             .filter(|&date| date >= station.archive_start())
@@ -402,7 +400,7 @@ impl WeatherData {
         json: &str,
         through: NaiveDate,
     ) {
-        let feeds = self.stations.entry(station.city_id).or_default();
+        let feeds = self.stations.entry(station.ghcn_id).or_default();
         feeds.archive.value = Some(noaa::parse(csv.as_bytes(), station, through).unwrap());
         feeds.current.value = Some(nws::parse(json.as_bytes()).unwrap());
     }
@@ -415,8 +413,8 @@ impl WeatherData {
         forecast: &str,
         today: NaiveDate,
     ) {
-        let station = place.station().unwrap();
-        let feeds = self.stations.entry(station.city_id).or_default();
+        let station = &place.station;
+        let feeds = self.stations.entry(station.ghcn_id).or_default();
         feeds.recent.value = Some(acis::parse(recent.as_bytes(), station, today).unwrap());
         feeds.forecast.value =
             Some(forecast::parse(forecast.as_bytes(), place.time_zone()).unwrap());
@@ -424,7 +422,7 @@ impl WeatherData {
 
     #[cfg(test)]
     pub(crate) fn load_area_fixture(&mut self, station: &Station, data: &str) {
-        self.stations.entry(station.city_id).or_default().area.value =
+        self.stations.entry(station.ghcn_id).or_default().area.value =
             Some(acis::parse_area(data.as_bytes(), station.threadex.unwrap()).unwrap());
     }
 
@@ -436,7 +434,7 @@ impl WeatherData {
         run: DateTime<Utc>,
         data: &str,
     ) {
-        let station = place.station().unwrap();
+        let station = &place.station;
         let forecast = archived_forecast::parse(
             data.as_bytes(),
             station,
@@ -447,7 +445,7 @@ impl WeatherData {
         )
         .unwrap();
         self.stations
-            .entry(station.city_id)
+            .entry(station.ghcn_id)
             .or_default()
             .archived_forecasts
             .store(date, forecast);

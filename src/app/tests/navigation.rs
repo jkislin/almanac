@@ -11,7 +11,7 @@ fn date(year: i32, month: u32, day: u32) -> NaiveDate {
 
 #[test]
 fn gui_searches_from_the_masthead_and_jumps_to_the_same_day() {
-    let mut ui = UiTest::demo(1280.0, 810.0);
+    let mut ui = UiTest::new(1280.0, 810.0);
     assert!(ui.find("Alnomac").is_some());
     assert!(ui.find("Explore the map").is_some());
     assert!(ui.find("LOCATION ATLAS").is_none());
@@ -31,11 +31,11 @@ fn gui_searches_from_the_masthead_and_jumps_to_the_same_day() {
     ui.choose_year(1965);
     assert_eq!(ui.selected().date(), date(1965, 8, 16));
 
-    ui.search_for("Portland");
-    assert!(ui.find("Portland, Maine, United States").is_some());
+    ui.search_for("NY");
+    assert!(ui.find("New York, New York, United States").is_some());
     ui.key(Key::ArrowDown, Modifiers::NONE);
     ui.key(Key::Enter, Modifiers::NONE);
-    assert_eq!(ui.selected().place().id, "pwm");
+    assert_eq!(ui.selected().place().id, "slk");
     assert!(ui.selected().is_today());
 }
 
@@ -83,7 +83,7 @@ fn the_year_menu_can_scroll_back_to_1965_in_a_small_window() {
 
 #[test]
 fn the_page_header_shows_the_city_beside_its_region_and_an_ordinal_date() {
-    let mut ui = UiTest::demo(1280.0, 810.0);
+    let mut ui = UiTest::new(1280.0, 810.0);
     ui.click("Seattle");
     let city = ui.find("Seattle").unwrap();
     let region = ui.find("WASHINGTON, UNITED STATES").unwrap();
@@ -102,12 +102,12 @@ fn the_page_header_shows_the_city_beside_its_region_and_an_ordinal_date() {
 
 #[test]
 fn a_long_region_wraps_below_its_city_in_a_narrow_window() {
-    let mut ui = UiTest::demo(440.0, 560.0);
-    ui.search_for("Washington DC");
+    let mut ui = UiTest::new(440.0, 560.0);
+    ui.search_for("Saranac Lake");
     ui.key(Key::Enter, Modifiers::NONE);
 
-    let city = ui.find("Washington").unwrap();
-    let region = ui.find("DISTRICT OF COLUMBIA, UNITED STATES").unwrap();
+    let city = ui.find("Saranac Lake").unwrap();
+    let region = ui.find("NEW YORK, UNITED STATES").unwrap();
     let date = ui.find("August 16th, 2026").unwrap();
     assert!((0.0..45.0).contains(&(region.y - city.y)));
     assert!(region.y < date.y);
@@ -115,7 +115,7 @@ fn a_long_region_wraps_below_its_city_in_a_narrow_window() {
 
 #[test]
 fn the_date_selector_preserves_february_29_and_skips_non_leap_years() {
-    let mut ui = UiTest::demo(1280.0, 810.0);
+    let mut ui = UiTest::with_history(1280.0, 810.0);
     ui.click("Seattle");
     ui.click("Aug");
     ui.click("Feb");
@@ -129,7 +129,7 @@ fn the_date_selector_preserves_february_29_and_skips_non_leap_years() {
 
     // Years without a February 29 get no marker, so clicking where 2017 would be does nothing.
     ui.scroll_to_history();
-    let count = ui.demo_history().instances().len();
+    let count = ui.history().instance_count;
     assert!(ui
         .find(&format!("February 29 · {count} archive instances"))
         .is_some());
@@ -145,22 +145,23 @@ fn the_date_selector_preserves_february_29_and_skips_non_leap_years() {
 
 #[test]
 fn map_pins_open_their_city_on_the_local_day() {
-    let mut ui = UiTest::demo(1280.0, 810.0);
-    // Auckland's pin is the easternmost in the default world view.
-    let auckland = ui
+    let mut ui = UiTest::new(1280.0, 810.0);
+    // At 05:00 UTC it is the 17th in New York but still the 16th in Seattle, the westernmost pin.
+    ui.now += chrono::TimeDelta::hours(3);
+    let seattle = ui
         .circles(3.1)
         .into_iter()
         .map(|pin| pin.center)
-        .max_by(|a, b| a.x.total_cmp(&b.x))
-        .expect("Auckland pin");
-    ui.click_at(auckland);
-    assert_eq!(ui.selected().place().id, "akl");
-    assert_eq!(ui.selected().date(), date(2026, 8, 17));
+        .min_by(|a, b| a.x.total_cmp(&b.x))
+        .expect("Seattle pin");
+    ui.click_at(seattle);
+    assert_eq!(ui.selected().place().id, "sea");
+    assert_eq!(ui.selected().date(), date(2026, 8, 16));
 }
 
 #[test]
 fn clicking_the_open_citys_own_pin_keeps_the_selected_day() {
-    let mut ui = UiTest::demo(1280.0, 810.0);
+    let mut ui = UiTest::new(1280.0, 810.0);
     ui.click("Seattle");
     ui.choose_year(2016);
     let seattle_pin = ui.circles(8.6).first().expect("highlighted pin").center;
@@ -171,22 +172,20 @@ fn clicking_the_open_citys_own_pin_keeps_the_selected_day() {
 
 #[test]
 fn masthead_stays_visible_when_the_window_is_narrow() {
-    let mut ui = UiTest::demo(440.0, 560.0);
+    let mut ui = UiTest::with_history(440.0, 560.0);
     ui.key(Key::K, Modifiers::COMMAND);
     assert!(ui.find("New York, New York, United States").is_some());
     ui.key(Key::Enter, Modifiers::NONE);
     assert!(ui.find("Alnomac").is_some());
     assert!(ui.find("Find a city…").is_some());
-    assert!(ui.find("Demo data").is_some());
     assert!(ui.find("Alnomac").unwrap().y < 57.0);
     assert!(ui.find("Today").is_some());
 
-    // Home and the units keep their room in the first row; the theme switch sits under them, beside
-    // the data mode switch.
+    // Home, the units and the theme switch stay in the first row, above search.
     let toggle = ui.find_button("Switch to dark mode").expect("theme switch");
-    assert!(toggle.y > ui.find("Alnomac").unwrap().y + 30.0);
+    assert!(toggle.y < 54.0);
     assert!(toggle.x < 440.0 - 19.0);
-    assert!(ui.find("Demo data").unwrap().x < toggle.x);
+    assert!(ui.find("Find a city…").unwrap().y > toggle.y + 30.0);
     assert!(ui.find("°F").unwrap().x - ui.find("Home").unwrap().x > 75.0);
 
     ui.scroll_to_history();
@@ -198,7 +197,7 @@ fn masthead_stays_visible_when_the_window_is_narrow() {
 
 #[test]
 fn home_returns_to_the_start_page_and_a_new_city_opens_today() {
-    let mut ui = UiTest::demo(1280.0, 810.0);
+    let mut ui = UiTest::new(1280.0, 810.0);
     ui.click("Seattle");
     ui.choose_year(2016);
     ui.click("°C");

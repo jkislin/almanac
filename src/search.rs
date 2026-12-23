@@ -1,7 +1,6 @@
 //! The city search box: a text field with a dropdown of matching cities.
 
 use crate::{
-    archive::DataMode,
     catalog::{self, Place},
     icons::Icon,
     theme,
@@ -28,8 +27,7 @@ pub(crate) struct PlaceSearch {
 
 #[derive(Default)]
 struct SearchResults {
-    query: String,
-    mode: Option<DataMode>,
+    query: Option<String>,
     places: Vec<&'static Place>,
 }
 
@@ -77,13 +75,7 @@ impl PlaceSearch {
     }
 
     /// Shows the box. `focus` moves the keyboard focus into it. Returns the city the user chose.
-    pub(crate) fn show(
-        &mut self,
-        ui: &mut Ui,
-        size: Vec2,
-        mode: DataMode,
-        focus: bool,
-    ) -> Option<&'static Place> {
+    pub(crate) fn show(&mut self, ui: &mut Ui, size: Vec2, focus: bool) -> Option<&'static Place> {
         let id = field_id();
         let popup_id = id.with("results");
         let colors = theme::colors(ui);
@@ -130,7 +122,7 @@ impl PlaceSearch {
             return None;
         }
 
-        self.matches.update(&self.query, mode);
+        self.matches.update(&self.query);
         let matches = &self.matches.places;
         self.highlighted = self
             .highlighted
@@ -199,12 +191,10 @@ impl PlaceSearch {
 }
 
 impl SearchResults {
-    fn update(&mut self, query: &str, mode: DataMode) {
-        if self.query != query || self.mode != Some(mode) {
-            self.query.clear();
-            self.query.push_str(query);
-            self.mode = Some(mode);
-            self.places = catalog::search(query, mode);
+    fn update(&mut self, query: &str) {
+        if self.query.as_deref() != Some(query) {
+            self.query = Some(query.to_owned());
+            self.places = catalog::search(query);
         }
     }
 
@@ -240,18 +230,9 @@ impl SearchResults {
                         theme::strong(13.0),
                         colors.ink,
                     ));
-                    ui.label(theme::text(
-                        if self.mode == Some(DataMode::Real) {
-                            "Choose Demo data to search the full city list."
-                        } else {
-                            "Try a city, region, or country."
-                        },
-                        theme::sans(12.0),
-                        colors.muted,
-                    ));
                     return None;
                 }
-                let heading = if self.query.trim().is_empty() {
+                let heading = if self.query.as_deref().unwrap_or_default().trim().is_empty() {
                     "LOCATIONS"
                 } else {
                     "MATCHING LOCATIONS"
@@ -277,15 +258,14 @@ impl SearchResults {
                 let colors = theme::colors(ui);
                 let mut choice = None;
                 for (index, &place) in self.places.iter().enumerate() {
-                    let label = if place.city == place.country {
-                        place.city.to_owned()
-                    } else {
-                        place.qualified_name()
-                    };
-                    let button = Button::new(theme::text(label, theme::sans(13.0), colors.ink))
-                        .selected(index == highlighted)
-                        .corner_radius(6)
-                        .truncate();
+                    let button = Button::new(theme::text(
+                        place.qualified_name(),
+                        theme::sans(13.0),
+                        colors.ink,
+                    ))
+                    .selected(index == highlighted)
+                    .corner_radius(6)
+                    .truncate();
                     let row = ui.add_sized([ui.available_width(), RESULT_ROW_HEIGHT], button);
                     if index == highlighted && scroll_to_highlight {
                         row.scroll_to_me(Some(Align::Center));
