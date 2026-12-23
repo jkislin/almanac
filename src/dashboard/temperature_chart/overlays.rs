@@ -1,9 +1,9 @@
-//! History chart controls and optional same-calendar-day baseline lines.
+//! History chart controls and optional baseline lines for the selected calendar period.
 
 use super::{Axes, Series};
 use crate::dashboard::HistoryView;
 use crate::{
-    archive::{Baseline, BaselinePeriod, TemperatureKind, Units},
+    archive::{Baseline, BaselinePeriod, Resolution, TemperatureKind, Units},
     theme,
 };
 use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Sense, Shape, Stroke, Ui};
@@ -24,14 +24,14 @@ fn paint_line(period: BaselinePeriod, painter: &Painter, line: &[Pos2], color: C
 #[derive(Clone, Copy)]
 pub(crate) enum ChartLayer {
     Temperature(TemperatureKind),
-    DailyReadings,
+    PeriodReadings,
     Baseline(BaselinePeriod),
 }
 
 #[derive(Clone, Copy)]
 pub(crate) struct ChartOptions {
     temperatures: [bool; TemperatureKind::ALL.len()],
-    daily_readings: bool,
+    period_readings: bool,
     baselines: [bool; BaselinePeriod::ALL.len()],
 }
 
@@ -39,7 +39,7 @@ impl Default for ChartOptions {
     fn default() -> Self {
         Self {
             temperatures: [true; TemperatureKind::ALL.len()],
-            daily_readings: true,
+            period_readings: true,
             baselines: [false; BaselinePeriod::ALL.len()],
         }
     }
@@ -49,7 +49,7 @@ impl ChartOptions {
     pub(crate) fn set(&mut self, layer: ChartLayer, enabled: bool) {
         match layer {
             ChartLayer::Temperature(kind) => self.temperatures[kind.index()] = enabled,
-            ChartLayer::DailyReadings => self.daily_readings = enabled,
+            ChartLayer::PeriodReadings => self.period_readings = enabled,
             ChartLayer::Baseline(period) => self.baselines[period as usize] = enabled,
         }
     }
@@ -57,7 +57,7 @@ impl ChartOptions {
     pub(super) fn enabled(self, layer: ChartLayer) -> bool {
         match layer {
             ChartLayer::Temperature(kind) => self.temperatures[kind.index()],
-            ChartLayer::DailyReadings => self.daily_readings,
+            ChartLayer::PeriodReadings => self.period_readings,
             ChartLayer::Baseline(period) => self.baselines[period as usize],
         }
     }
@@ -107,7 +107,7 @@ impl ReferenceLines {
         }
     }
 
-    pub(super) fn legend(&self, ui: &mut Ui) {
+    pub(super) fn legend(&self, ui: &mut Ui, resolution: Resolution) {
         let colors = theme::colors(ui);
         for (period, baseline) in BaselinePeriod::ALL.into_iter().zip(self.0) {
             let Some(baseline) = baseline else { continue };
@@ -126,26 +126,32 @@ impl ReferenceLines {
                     colors.muted,
                 ))
                 .on_hover_text(format!(
-                    "Means of the visible temperatures from {} observations for this calendar day.",
-                    baseline.instance_count
+                    "Means of the visible temperatures from {} observed {}s in the baseline period.",
+                    baseline.instance_count,
+                    resolution.period_name()
                 ));
             });
         }
     }
 
-    pub(super) fn notices(&self, ui: &mut Ui, options: ChartOptions) {
+    pub(super) fn notices(&self, ui: &mut Ui, options: ChartOptions, resolution: Resolution) {
         for (period, baseline) in BaselinePeriod::ALL.into_iter().zip(self.0) {
             if options.enabled(ChartLayer::Baseline(period)) && baseline.is_none() {
                 ui.label(format!(
-                    "The {} average is unavailable for this calendar day.",
-                    period.label()
+                    "The {} average is unavailable for this {}.",
+                    period.label(),
+                    resolution.period_name()
                 ));
             }
         }
     }
 }
 
-pub(super) fn controls(ui: &mut Ui, current: ChartOptions) -> Option<(ChartLayer, bool)> {
+pub(super) fn controls(
+    ui: &mut Ui,
+    current: ChartOptions,
+    resolution: Resolution,
+) -> Option<(ChartLayer, bool)> {
     let mut change = None;
     let mut checkbox = |ui: &mut Ui, layer, label: &str, hint: &str| {
         let mut enabled = current.enabled(layer);
@@ -161,7 +167,7 @@ pub(super) fn controls(ui: &mut Ui, current: ChartOptions) -> Option<(ChartLayer
         ui.label("Show on chart:");
         for (kind, label) in TemperatureKind::ALL
             .into_iter()
-            .zip(["Highs", "Lows", "Midpoints"])
+            .zip(["Highs", "Midpoints", "Lows"])
         {
             checkbox(
                 ui,
@@ -174,8 +180,8 @@ pub(super) fn controls(ui: &mut Ui, current: ChartOptions) -> Option<(ChartLayer
     ui.horizontal_wrapped(|ui| {
         checkbox(
             ui,
-            ChartLayer::DailyReadings,
-            "Daily readings",
+            ChartLayer::PeriodReadings,
+            &format!("{} readings", resolution.adjective()),
             "Turn off to show only the enabled baseline lines.",
         );
         for period in BaselinePeriod::ALL {
@@ -183,7 +189,7 @@ pub(super) fn controls(ui: &mut Ui, current: ChartOptions) -> Option<(ChartLayer
                 ui,
                 ChartLayer::Baseline(period),
                 &format!("{} averages", period.label()),
-                "Show averages for the visible temperatures without changing the day card.",
+                "Show averages for the visible temperatures without changing the comparison card.",
             );
         }
     });

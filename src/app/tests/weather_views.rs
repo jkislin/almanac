@@ -97,8 +97,8 @@ fn the_day_comparison_shows_all_three_ranges_and_their_record_years() {
         for kind in TemperatureKind::ALL {
             let heading = ui.find(&kind.label().to_uppercase()).unwrap();
             let (low, high) = records.range(kind);
-            let left = endpoint(low.weather.temperature(kind), low.year());
-            let right = endpoint(high.weather.temperature(kind), high.year());
+            let left = endpoint(low.weather.temperature(kind), low.year);
+            let right = endpoint(high.weather.temperature(kind), high.year);
             assert!(panel.contains(left) && panel.contains(right));
             assert!(left.x < right.x);
             assert!(heading.y < left.y && heading.y < right.y);
@@ -405,25 +405,25 @@ fn temperature_history_plots_the_selected_day_in_both_units_and_opens_a_year() {
         + vec2(1.0, 0.0);
     ui.hover(first_marker);
     let preview = format!(
-        "Preview year: {}  ·  High {}  ·  Low {}  ·  Midpoint {}",
-        first.year(),
+        "Preview year: {}  ·  High {}  ·  Midpoint {}  ·  Low {}",
+        first.year,
         Units::Imperial.format_temperature(first.weather.high_c),
-        Units::Imperial.format_temperature(first.weather.low_c),
         Units::Imperial.format_temperature(first.weather.temperature(TemperatureKind::Midpoint)),
+        Units::Imperial.format_temperature(first.weather.low_c),
     );
     assert!(ui.find(&preview).is_some());
     assert_eq!(ui.selected().date(), today);
 
     ui.click_at(first_marker);
-    assert_eq!(ui.selected().date(), first.date);
+    assert_eq!(ui.selected().period().year(), first.year);
 
     ui.click("°C");
     let selected_reading = format!(
-        "Selected year: {}  ·  High {}  ·  Low {}  ·  Midpoint {}",
-        first.year(),
+        "Selected year: {}  ·  High {}  ·  Midpoint {}  ·  Low {}",
+        first.year,
         Units::Metric.format_temperature(first.weather.high_c),
-        Units::Metric.format_temperature(first.weather.low_c),
         Units::Metric.format_temperature(first.weather.temperature(TemperatureKind::Midpoint)),
+        Units::Metric.format_temperature(first.weather.low_c),
     );
     assert!(ui.text_positions("°C").count() >= 2);
     assert!(ui.find(&selected_reading).is_some());

@@ -1,7 +1,10 @@
-//! The selected month, day, and year, with a shortcut back to the city's Today.
+//! Date and period controls for the city header.
 
 use crate::{
-    archive::{max_days_in_month, CalendarDay, FIRST_YEAR},
+    archive::{
+        max_days_in_month, CalendarDay, CalendarWeek, DateSpan, Resolution, Season, FIRST_DATE,
+        FIRST_YEAR,
+    },
     icons::Icon,
     selection::Selection,
     theme,
@@ -41,7 +44,32 @@ const YEAR_MENU: GridMenu = GridMenu {
     row_gap: 3.0,
 };
 
+const WEEK_MENU: GridMenu = GridMenu {
+    id: "archive-week",
+    button_width: 88.0,
+    popup_height: Some(375.0),
+    columns: 5,
+    cell_size: [42.0, 25.0],
+    row_gap: 3.0,
+};
+
+const SEASON_MENU: GridMenu = GridMenu {
+    id: "archive-season",
+    button_width: 88.0,
+    popup_height: None,
+    columns: 2,
+    cell_size: [78.0, 28.0],
+    row_gap: 4.0,
+};
+
 pub(super) fn show(ui: &mut Ui, selection: &Selection) -> Option<NaiveDate> {
+    match selection.resolution() {
+        Resolution::Day => day_controls(ui, selection),
+        _ => period_controls(ui, selection),
+    }
+}
+
+fn day_controls(ui: &mut Ui, selection: &Selection) -> Option<NaiveDate> {
     let date = selection.date();
     let through = selection.last_selectable_date();
     ui.label(theme::text(
@@ -59,6 +87,109 @@ pub(super) fn show(ui: &mut Ui, selection: &Selection) -> Option<NaiveDate> {
         today.or(day).or(year)
     })
     .inner
+}
+
+fn period_controls(ui: &mut Ui, selection: &Selection) -> Option<NaiveDate> {
+    let date = selection.date();
+    let today = selection.today();
+    let resolution = selection.resolution();
+    let span = selection.period();
+    let year = span.year();
+    let colors = theme::colors(ui);
+    let period = period_label(resolution, date);
+    let dates = date_span_label(span);
+    let (title, subtitle) = if resolution == Resolution::Week {
+        (format!("{dates}, {year}"), period.clone())
+    } else {
+        (format!("{period} {year}"), dates)
+    };
+    ui.label(theme::text(title, theme::display(24.0), colors.ink));
+    ui.label(theme::text(subtitle, theme::sans(11.5), colors.muted));
+
+    ui.horizontal_wrapped(|ui| {
+        Icon::Calendar.show(ui, vec2(21.0, 28.0), 19.0, colors.green);
+        let menu = match resolution {
+            Resolution::Week => &WEEK_MENU,
+            Resolution::Month => &MONTH_MENU,
+            Resolution::Season => &SEASON_MENU,
+            Resolution::Day => unreachable!("days are picked with month and day controls"),
+        };
+        let choices = resolution
+            .spans_in_year(year)
+            .filter(|span| span.start <= today && span.end >= FIRST_DATE)
+            .map(|span| {
+                (
+                    picker_label(resolution, span.start),
+                    span.start,
+                    Some(date_span_label(span)),
+                )
+            });
+        let kind = resolution.period_name();
+        let picked_period = menu.show(
+            ui,
+            picker_label(resolution, date),
+            choices,
+            span.start,
+            &format!("Choose {kind}"),
+        );
+        let through = resolution.year_of(today);
+        let years = (FIRST_YEAR..=through).rev().filter_map(|year| {
+            let span = resolution.in_year(date, year)?;
+            (span.start <= today && span.end >= FIRST_DATE)
+                .then(|| (year.to_string(), span.start, None))
+        });
+        let picked_year = YEAR_MENU.show(
+            ui,
+            year.to_string(),
+            years,
+            span.start,
+            &format!("Choose year for this {kind}"),
+        );
+        let current = theme::chip(ui, &format!("This {kind}"), span.contains(today))
+            .on_hover_text(format!("Return to the current {kind} in this city"))
+            .clicked()
+            .then_some(today);
+        current
+            .or(picked_period)
+            .or(picked_year)
+            .map(|date| date.max(FIRST_DATE))
+    })
+    .inner
+}
+
+pub(super) fn period_label(resolution: Resolution, date: NaiveDate) -> String {
+    match resolution {
+        Resolution::Day => date.format("%B %-d").to_string(),
+        Resolution::Week => format!("Week {}", CalendarWeek::from(date).number()),
+        Resolution::Month => date.format("%B").to_string(),
+        Resolution::Season => Season::from(date).label().to_owned(),
+    }
+}
+
+fn picker_label(resolution: Resolution, date: NaiveDate) -> String {
+    match resolution {
+        Resolution::Week => CalendarWeek::from(date).number().to_string(),
+        Resolution::Month => date.format("%b").to_string(),
+        _ => period_label(resolution, date),
+    }
+}
+
+pub(super) fn date_span_label(span: DateSpan) -> String {
+    if span.start.year() != span.end.year() {
+        format!(
+            "{}–{}",
+            span.start.format("%b %-d, %Y"),
+            span.end.format("%b %-d, %Y")
+        )
+    } else if span.start.month() == span.end.month() {
+        format!("{}–{}", span.start.format("%b %-d"), span.end.day())
+    } else {
+        format!(
+            "{}–{}",
+            span.start.format("%b %-d"),
+            span.end.format("%b %-d")
+        )
+    }
 }
 
 fn long_date(date: NaiveDate) -> String {
@@ -86,7 +217,7 @@ fn month_and_day(ui: &mut Ui, date: NaiveDate, through: NaiveDate) -> Option<Nai
                 MONTHS
                     .iter()
                     .zip(1_u32..)
-                    .map(|(name, number)| ((*name).to_owned(), number)),
+                    .map(|(name, number)| ((*name).to_owned(), number, None)),
                 current_month,
                 "Choose month",
             )
@@ -99,7 +230,7 @@ fn month_and_day(ui: &mut Ui, date: NaiveDate, through: NaiveDate) -> Option<Nai
             .show(
                 ui,
                 current_day.to_string(),
-                (1..=last_day).map(|day| (day.to_string(), day)),
+                (1..=last_day).map(|day| (day.to_string(), day, None)),
                 current_day,
                 "Choose day",
             )
@@ -120,7 +251,7 @@ fn year_menu(ui: &mut Ui, date: NaiveDate, through: NaiveDate) -> Option<NaiveDa
         // The newest year plus an in-range month/day lets users reach forecasts over New Year's.
         // Non-leap years still aren't choices for February 29.
         let day = calendar_day.in_year(year)?.min(through);
-        Some((year.to_string(), day))
+        Some((year.to_string(), day, None))
     });
     YEAR_MENU.show(ui, date.year().to_string(), choices, date, "Choose year")
 }
@@ -156,7 +287,7 @@ impl GridMenu {
         &self,
         ui: &mut Ui,
         label: String,
-        choices: impl Iterator<Item = (String, T)>,
+        choices: impl Iterator<Item = (String, T, Option<String>)>,
         current: T,
         hint: &str,
     ) -> Option<T> {
@@ -165,17 +296,17 @@ impl GridMenu {
             .width(self.button_width)
             .selected_text(theme::text(label, theme::strong(13.0), ink));
         if let Some(height) = self.popup_height {
-            // Scroll the year grid rather than flipping it above the heading when there's
-            // already room for a useful menu below. Leave space for the popup's frame.
-            let below = ui.ctx().screen_rect().bottom()
-                - ui.next_widget_position().y
-                - ui.spacing().interact_size.y
-                - 18.0;
-            combo = combo.height(if below >= 120.0 {
-                height.min(below)
+            // Leave room for the popup frame. In a short window even the larger side
+            // may not fit every row, so cap the scroll region to that side.
+            let screen = ui.ctx().screen_rect();
+            let top = ui.next_widget_position().y;
+            let below = screen.bottom() - top - ui.spacing().interact_size.y - 18.0;
+            let above = top - screen.top() - 18.0;
+            combo = combo.height(height.min(if below >= 120.0 {
+                below
             } else {
-                height
-            });
+                below.max(above).max(48.0)
+            }));
         }
         let response = combo.show_ui(ui, |ui| {
             ui.spacing_mut().interact_size.y = self.cell_size[1];
@@ -184,11 +315,15 @@ impl GridMenu {
                 .spacing(vec2(6.0, self.row_gap))
                 .show(ui, |ui| {
                     let mut picked = None;
-                    for (index, (text, value)) in choices.enumerate() {
+                    for (index, (text, value, hint)) in choices.enumerate() {
                         let button = Button::new(theme::text(text, theme::strong(12.0), ink))
                             .selected(value == current)
                             .corner_radius(6);
-                        if ui.add_sized(self.cell_size, button).clicked() {
+                        let mut response = ui.add_sized(self.cell_size, button);
+                        if let Some(hint) = hint {
+                            response = response.on_hover_text(hint);
+                        }
+                        if response.clicked() {
                             picked = Some(value);
                             ui.close_menu();
                         }

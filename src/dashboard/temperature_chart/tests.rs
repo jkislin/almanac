@@ -120,11 +120,11 @@ fn a_same_day_forecast_across_new_year_is_included_while_viewing_an_older_year()
 
     let station = weather.station_weather(&place.station, today);
     let (display, history) = HistoryEntries::from_station(&selection, &station);
-    assert_eq!(display.date(), older);
+    assert_eq!(display.selected_year(), 2026);
     assert_eq!(display.years(), 2026..=2027);
     assert!(display.in_year(2026).is_none());
     let forecast = display.in_year(2027).unwrap();
-    assert_eq!(forecast.date, today.succ_opt().unwrap());
+    assert_eq!(forecast.date(), today.succ_opt().unwrap());
     assert_eq!(forecast.reading.source, DailySource::Forecast);
     assert!(history.is_none());
 }

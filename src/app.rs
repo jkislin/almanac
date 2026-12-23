@@ -1,7 +1,7 @@
 //! Application state and frame loop. Screens describe what the user clicked with an [`Action`].
 
 use crate::{
-    archive::{BaselinePeriod, Units},
+    archive::{BaselinePeriod, Resolution, Units},
     catalog::Place,
     dashboard,
     layout::{self, PAGE_SIDE_MARGIN},
@@ -26,6 +26,7 @@ pub(crate) enum Action {
     /// Open a city on its current local day.
     OpenPlace(&'static Place),
     OpenDate(NaiveDate),
+    SetResolution(Resolution),
     SetDailySource(DailySource),
     SetComparisonPeriod(BaselinePeriod),
     SetChartLayer(dashboard::ChartLayer, bool),
@@ -84,10 +85,15 @@ impl Alnomac {
             .as_ref()
             .map(|selection| masthead::CityControls {
                 units: self.units,
-                availability: self
-                    .weather
-                    .station_weather(&selection.place().station, selection.today())
-                    .availability(selection.date()),
+                availability: {
+                    let station = self
+                        .weather
+                        .station_weather(&selection.place().station, selection.today());
+                    match selection.resolution() {
+                        Resolution::Day => station.availability(selection.date()),
+                        _ => station.history_availability(),
+                    }
+                },
             });
         if let Some(action) = masthead::show(ctx, &mut self.search, city, focus_search) {
             self.apply(action, now, ctx);
@@ -96,7 +102,7 @@ impl Alnomac {
             let context = ctx.clone();
             self.weather.refresh(
                 selection.place(),
-                selection.date(),
+                (selection.resolution() == Resolution::Day).then_some(selection.date()),
                 selection.today(),
                 now,
                 move || context.request_repaint(),
@@ -191,6 +197,13 @@ impl Alnomac {
                 if let Some(selection) = &mut self.selection {
                     selection.set_date(date);
                     self.daily_source = DailySource::Automatic;
+                }
+            }
+            Action::SetResolution(resolution) => {
+                if let Some(selection) = &mut self.selection {
+                    selection.set_resolution(resolution);
+                    self.daily_source = DailySource::Automatic;
+                    self.scroll_to_top = true;
                 }
             }
             Action::SetDailySource(source) => self.daily_source = source,

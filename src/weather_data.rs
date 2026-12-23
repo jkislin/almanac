@@ -8,6 +8,7 @@ mod archived_forecast;
 mod forecast;
 mod noaa;
 mod nws;
+mod periods;
 mod readings;
 #[cfg(test)]
 mod tests;
@@ -16,6 +17,7 @@ pub(crate) use acis::AreaReport;
 pub(crate) use archived_forecast::ArchivedForecast;
 pub(crate) use forecast::{forecast_url, PointForecast, FORECAST_DAYS};
 pub(crate) use nws::observation_url;
+pub(crate) use periods::{ObservationSite, ObservedPeriod};
 pub(crate) use readings::{Availability, DailyReading, DailySource, Reading, StationWeather};
 
 use crate::{
@@ -316,7 +318,7 @@ impl WeatherData {
     pub(crate) fn refresh(
         &mut self,
         place: &'static Place,
-        date: NaiveDate,
+        selected_day: Option<NaiveDate>,
         today: NaiveDate,
         now: DateTime<Utc>,
         wake: impl FnOnce() + Clone + Send + 'static,
@@ -346,6 +348,8 @@ impl WeatherData {
             .refresh(now, RECENT_REFRESH, agent, &wake, move |agent| {
                 acis::fetch(agent, station, today)
             });
+        // Period views use only the daily observation archives.
+        let Some(date) = selected_day else { return };
         if date == today {
             feeds
                 .current

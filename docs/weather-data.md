@@ -51,11 +51,19 @@ A value beyond the observed range has a hollow marker at the nearer endpoint. Ho
 
 ## Historical baselines
 
-**Compare to** switches the day card's departures, means, and standard-deviation markers between **1991–2020** (the default) and **1971–2000**. Recorded range endpoints are unchanged. If a baseline is unavailable, the app leaves its comparisons blank rather than using the other period.
+**Compare to** switches the comparison card's departures, means, and standard-deviation markers between **1991–2020** (the default) and **1971–2000**. Recorded range endpoints are unchanged. If a baseline is unavailable, the app leaves its comparisons blank rather than using the other period.
 
 **Midpoint** is `(high + low) / 2` for the displayed pair. It is not a measured daily mean or a median of hourly readings. For a forecast it uses the displayed daytime high and forecast low; if either value is missing, there is no midpoint. The midpoint range and baseline use individual observed daily midpoints, not a combination of the separate high and low records.
 
-Each chart overlay shows the means for its period and only for the temperature series you’ve enabled. Both periods are off by default and independent of **Compare to**. Turn off **Daily readings** to show just those reference lines. Hover over the legend for the number of contributing observations. Alnomac calculates its baselines from observations, not published climate normals. Forecasts do not enter records or baselines.
+Each chart overlay shows the means for its period and only for the temperature series you’ve enabled. Both periods are off by default and independent of **Compare to**. Turn off the readings toggle to show just those reference lines. Hover over the legend for the number of contributing observations. Alnomac calculates its baselines from observations, not published climate normals. Forecasts do not enter records or baselines.
+
+## Weekly, monthly, and seasonal comparisons
+
+- **Week** uses numbered, city-local periods beginning on January 1: Week 1 is Jan 1–7, Week 2 is Jan 8–14, and so on. These are not ISO weeks. Week 52 takes the year-end remainder, so it has eight days in a regular year and nine in a leap year. The dates shown for a week can shift after February 29.
+- **Month** uses calendar months, including February 29 in leap years.
+- **Season** uses Northern Hemisphere meteorological seasons: Winter (Dec–Feb), Spring (Mar–May), Summer (Jun–Aug), and Fall (Sep–Nov). Winter is labeled by the year containing January and February. That year is also used for its chart point, records, and baselines.
+
+Each period averages its observed daily highs, midpoints, and lows. A date contributes at most once: NOAA/NCEI takes priority, and preliminary RCC ACIS can fill a gap. The labeled Saranac Lake Area record still supplies dates before the airport handoff. No forecasts or latest station snapshots are used. A historical period needs observations for at least 70% of its days; the readout shows the coverage. The current period shows only observations from completed local days and joins the history, records, and baselines only after it ends and meets the coverage rule. Baselines give each qualifying year's period average equal weight. The chart shows a precipitation total on hover only when all days in the period have usable precipitation reports.
 
 ## Refresh and verification
 

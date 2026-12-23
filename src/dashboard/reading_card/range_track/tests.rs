@@ -1,3 +1,5 @@
+//! Range-track behavior shared by the day and week cards.
+
 use super::*;
 
 #[test]

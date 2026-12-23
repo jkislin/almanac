@@ -186,7 +186,7 @@ pub(super) fn current(
     });
 }
 
-pub(super) fn daily_notice(ui: &mut Ui, heading: &str, message: &str) {
+pub(super) fn history_notice(ui: &mut Ui, heading: &str, message: &str) {
     let colors = theme::colors(ui);
     let frame = theme::card(ui).inner_margin(Margin::symmetric(16, 12));
     layout::full_width_frame(ui, frame, |ui| {

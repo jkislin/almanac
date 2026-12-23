@@ -1,7 +1,7 @@
 //! The city and date the user is looking at, whether or not weather data are available.
 
 use crate::{
-    archive::{CalendarDay, FIRST_DATE},
+    archive::{CalendarDay, DateSpan, Resolution, FIRST_DATE},
     catalog::Place,
     weather_data::FORECAST_DAYS,
 };
@@ -15,6 +15,7 @@ pub(crate) struct Selection {
     /// Today's date in the city's time zone.
     today: NaiveDate,
     date: NaiveDate,
+    resolution: Resolution,
 }
 
 impl Selection {
@@ -25,6 +26,7 @@ impl Selection {
             place,
             today,
             date: today,
+            resolution: Resolution::Day,
         }
     }
 
@@ -44,8 +46,24 @@ impl Selection {
         self.date() == self.today
     }
 
+    pub(crate) fn resolution(&self) -> Resolution {
+        self.resolution
+    }
+
+    pub(crate) fn set_resolution(&mut self, resolution: Resolution) {
+        self.resolution = resolution;
+        if resolution != Resolution::Day {
+            // Aggregate views stop at the period containing today.
+            self.date = self.date.min(self.today);
+        }
+    }
+
+    pub(crate) fn period(&self) -> DateSpan {
+        self.resolution.span(self.date)
+    }
+
     pub(crate) fn last_selectable_date(&self) -> NaiveDate {
-        Self::last_allowed_date(self.today)
+        self.last_allowed_date(self.today)
     }
 
     /// Follows the clock past local midnight. If "today" was selected it stays selected; a
@@ -57,10 +75,13 @@ impl Selection {
         }
         if self.is_today() {
             self.date = today;
-        } else if self.date > Self::last_allowed_date(today) {
-            self.date = CalendarDay::from(self.date)
-                .resolve(self.date.year(), today)
-                .unwrap_or(today);
+        } else if self.date > self.last_allowed_date(today) {
+            self.date = match self.resolution {
+                Resolution::Day => CalendarDay::from(self.date)
+                    .resolve(self.date.year(), today)
+                    .unwrap_or(today),
+                _ => today,
+            };
         }
         self.today = today;
     }
@@ -72,7 +93,10 @@ impl Selection {
         }
     }
 
-    fn last_allowed_date(today: NaiveDate) -> NaiveDate {
-        today.checked_add_signed(FORECAST_DAYS).unwrap_or(today)
+    fn last_allowed_date(&self, today: NaiveDate) -> NaiveDate {
+        match self.resolution {
+            Resolution::Day => today.checked_add_signed(FORECAST_DAYS).unwrap_or(today),
+            _ => today,
+        }
     }
 }

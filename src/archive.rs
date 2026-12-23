@@ -1,21 +1,26 @@
 //! Groups daily readings by calendar day and calculates historical records and averages.
 
 mod calendar;
+mod period;
 mod units;
 
 #[cfg(test)]
 mod tests;
 
-pub(crate) use calendar::{max_days_in_month, CalendarDay, FIRST_DATE, FIRST_YEAR};
+pub(crate) use calendar::{
+    max_days_in_month, CalendarDay, CalendarWeek, DateSpan, Resolution, Season, FIRST_DATE,
+    FIRST_YEAR,
+};
+pub(crate) use period::PeriodAverage;
 pub(crate) use units::Units;
 
-use chrono::{Datelike, NaiveDate};
+use chrono::NaiveDate;
 use std::{collections::BTreeMap, ops::RangeInclusive};
 
 const BASELINE_YEARS: RangeInclusive<i32> = 1991..=2020;
 const HISTORICAL_BASELINE_YEARS: RangeInclusive<i32> = 1971..=2000;
 
-/// A reference period for same-calendar-day averages.
+/// A reference window for the same calendar period across years.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum BaselinePeriod {
     #[default]
@@ -37,12 +42,12 @@ impl BaselinePeriod {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TemperatureKind {
     High,
-    Low,
     Midpoint,
+    Low,
 }
 
 impl TemperatureKind {
-    pub(crate) const ALL: [Self; 3] = [Self::High, Self::Low, Self::Midpoint];
+    pub(crate) const ALL: [Self; 3] = [Self::High, Self::Midpoint, Self::Low];
     pub(crate) const MIDPOINT_HINT: &str =
         "Halfway between the displayed high and low, not the median of hourly readings.";
 
@@ -85,20 +90,14 @@ impl Weather {
 /// Available daily readings for one station, indexed by their reported dates.
 pub(crate) type DailyArchive = BTreeMap<NaiveDate, Weather>;
 
-/// The weather on one date.
+/// An observed day or aggregate, indexed by the year in which its period ends.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Instance {
-    pub(crate) date: NaiveDate,
+    pub(crate) year: i32,
     pub(crate) weather: Weather,
 }
 
-impl Instance {
-    pub(crate) fn year(self) -> i32 {
-        self.date.year()
-    }
-}
-
-/// Temperature extremes among a day's instances. A tie goes to the most recent year.
+/// Temperature extremes among the period's instances. A tie goes to the most recent year.
 #[derive(Clone, Copy)]
 pub(crate) struct Records {
     ranges: [(Instance, Instance); TemperatureKind::ALL.len()],
@@ -127,7 +126,7 @@ impl Records {
     }
 }
 
-/// Statistics for one type of daily temperature in the baseline.
+/// Statistics for one temperature series in the baseline.
 #[derive(Clone, Copy)]
 pub(crate) struct TemperatureBaseline {
     pub(crate) average_c: f64,
@@ -146,7 +145,7 @@ impl Baseline {
     fn from_instances(instances: &[Instance], years: RangeInclusive<i32>) -> Option<Self> {
         let samples = instances
             .iter()
-            .filter(|instance| years.contains(&instance.year()));
+            .filter(|instance| years.contains(&instance.year));
         let mut totals = [0.0; TemperatureKind::ALL.len()];
         let mut instance_count = 0;
         for instance in samples.clone() {
@@ -182,8 +181,8 @@ impl Baseline {
     }
 }
 
-/// Statistics for the available observations on one city's calendar day.
-pub(crate) struct DayHistory {
+/// Statistics for one recurring calendar period, with one observed instance per year.
+pub(crate) struct TemperatureHistory {
     pub(crate) instance_count: usize,
     pub(crate) records: Records,
     /// Absent if no instance falls in the baseline years.
@@ -191,8 +190,8 @@ pub(crate) struct DayHistory {
     pub(crate) historical_baseline: Option<Baseline>,
 }
 
-impl DayHistory {
-    /// Build statistics from dated observations in newest-first order.
+impl TemperatureHistory {
+    /// Build statistics from observations in newest-first year order.
     pub(crate) fn from_instances(instances: &[Instance]) -> Option<Self> {
         let (&newest, older) = instances.split_first()?;
         let records = Records::from_instances(newest, older);

@@ -1,4 +1,5 @@
 use super::*;
+use chrono::Datelike;
 use TemperatureKind::{High, Low, Midpoint};
 
 fn date(year: i32, month: u32, day: u32) -> NaiveDate {
@@ -7,7 +8,7 @@ fn date(year: i32, month: u32, day: u32) -> NaiveDate {
 
 fn instance(date: NaiveDate, high_c: f64, low_c: f64) -> Instance {
     Instance {
-        date,
+        year: date.year(),
         weather: Weather {
             high_c,
             low_c,
@@ -31,7 +32,7 @@ fn leap_day_uses_only_leap_years() {
         .into_iter()
         .map(|date| instance(date, 10.0, 0.0))
         .collect();
-    let history = DayHistory::from_instances(&samples).unwrap();
+    let history = TemperatureHistory::from_instances(&samples).unwrap();
     assert_eq!(history.baseline.unwrap().instance_count, 8);
     assert_eq!(history.historical_baseline.unwrap().instance_count, 8);
 }
@@ -57,10 +58,10 @@ fn records_cover_the_archive_but_the_baseline_uses_only_its_observed_years() {
         instance(date(1991, 12, 20), 22.0, 14.0),
         instance(date(1965, 12, 20), 8.0, -2.0),
     ];
-    let history = DayHistory::from_instances(&samples).unwrap();
+    let history = TemperatureHistory::from_instances(&samples).unwrap();
     assert_eq!(history.instance_count, 4);
-    assert_eq!(history.records.range(High).1.year(), 2025);
-    assert_eq!(history.records.range(Low).0.year(), 1965);
+    assert_eq!(history.records.range(High).1.year, 2025);
+    assert_eq!(history.records.range(Low).0.year, 1965);
     let baseline = history.baseline_for(BaselinePeriod::Modern).unwrap();
     assert_eq!(baseline.instance_count, 2);
     assert_eq!(baseline.temperature(High).average_c, 20.0);
@@ -71,7 +72,7 @@ fn records_cover_the_archive_but_the_baseline_uses_only_its_observed_years() {
 #[test]
 fn temperature_deviations_use_the_same_baseline_instances_as_the_averages() {
     let instance = |year, high_c, low_c| Instance {
-        date: date(year, 2, 29),
+        year,
         weather: Weather {
             high_c,
             low_c,
@@ -99,7 +100,7 @@ fn temperature_deviations_use_the_same_baseline_instances_as_the_averages() {
 #[test]
 fn a_single_baseline_instance_has_no_temperature_spread() {
     let instance = Instance {
-        date: date(1991, 8, 17),
+        year: 1991,
         weather: Weather {
             high_c: 25.0,
             low_c: 15.0,
@@ -114,7 +115,7 @@ fn a_single_baseline_instance_has_no_temperature_spread() {
 
 #[test]
 fn the_modern_and_historical_baselines_have_independent_coverage() {
-    let history = DayHistory::from_instances(&[
+    let history = TemperatureHistory::from_instances(&[
         instance(date(1985, 6, 1), 15.0, 10.0),
         instance(date(1971, 6, 1), 19.0, 12.0),
         instance(date(1965, 6, 1), 14.0, 9.0),
@@ -127,7 +128,7 @@ fn the_modern_and_historical_baselines_have_independent_coverage() {
 
 #[test]
 fn each_temperature_record_points_to_the_correct_extreme_and_year() {
-    let history = DayHistory::from_instances(&[
+    let history = TemperatureHistory::from_instances(&[
         instance(date(2025, 8, 17), 27.0, 14.0),
         instance(date(2016, 8, 17), 24.0, 19.0),
         instance(date(1995, 8, 17), 15.0, 11.0),
@@ -141,13 +142,13 @@ fn each_temperature_record_points_to_the_correct_extreme_and_year() {
         (Midpoint, 1965, 2016),
     ] {
         let (low, high) = records.range(kind);
-        assert_eq!((low.year(), high.year()), (coldest, warmest));
+        assert_eq!((low.year, high.year), (coldest, warmest));
     }
 }
 
 #[test]
 fn no_observations_means_no_history() {
-    assert!(DayHistory::from_instances(&[]).is_none());
+    assert!(TemperatureHistory::from_instances(&[]).is_none());
 }
 
 #[test]
@@ -158,17 +159,17 @@ fn the_newest_instance_keeps_a_tied_record() {
         precip_mm: Some(0.0),
     };
     let newest = Instance {
-        date: date(2026, 8, 17),
+        year: 2026,
         weather,
     };
     let older = Instance {
-        date: date(2025, 8, 17),
+        year: 2025,
         weather,
     };
     let records = Records::from_instances(newest, &[older]);
     for kind in TemperatureKind::ALL {
         let (low, high) = records.range(kind);
-        assert_eq!((low.date, high.date), (newest.date, newest.date));
+        assert_eq!((low.year, high.year), (newest.year, newest.year));
     }
 }
 

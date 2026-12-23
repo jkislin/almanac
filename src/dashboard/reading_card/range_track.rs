@@ -1,4 +1,4 @@
-//! The temperature scale shared by a range track and the markers on it.
+//! The temperature scale shared by a range track and its markers.
 
 use crate::archive::TemperatureBaseline;
 use eframe::egui::{lerp, pos2, Color32, Mesh, Painter, Rect, Shape};

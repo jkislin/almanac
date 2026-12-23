@@ -1,13 +1,13 @@
 //! The city page, assembled from the panels in `dashboard/`.
 
 mod date_bar;
-mod day_reading;
 mod observed;
+mod reading_card;
 mod temperature_chart;
 
 use crate::{
     app::Action,
-    archive::{Baseline, BaselinePeriod, DayHistory, Units},
+    archive::{Baseline, BaselinePeriod, Resolution, TemperatureHistory, TemperatureKind, Units},
     catalog::Place,
     layout,
     map::Atlas,
@@ -19,6 +19,54 @@ use chrono::{DateTime, Utc};
 use eframe::egui::{FontSelection, Rect, TextWrapMode, Ui, WidgetInfo, WidgetText, WidgetType};
 use temperature_chart::HistoryEntries;
 pub(crate) use temperature_chart::{ChartLayer, ChartOptions};
+
+impl Resolution {
+    fn adjective(self) -> &'static str {
+        match self {
+            Self::Day => "Daily",
+            Self::Week => "Weekly",
+            Self::Month => "Monthly",
+            Self::Season => "Seasonal",
+        }
+    }
+
+    fn period_name(self) -> &'static str {
+        match self {
+            Self::Day => "day",
+            Self::Week => "week",
+            Self::Month => "month",
+            Self::Season => "season",
+        }
+    }
+
+    fn history_title(self) -> &'static str {
+        match self {
+            Self::Day => "Temperature history",
+            Self::Week => "Weekly temperature history",
+            Self::Month => "Monthly temperature history",
+            Self::Season => "Seasonal temperature history",
+        }
+    }
+
+    fn comparison_title(self, is_today: bool) -> &'static str {
+        match self {
+            Self::Day if is_today => "Today vs average",
+            Self::Day => "This day vs average",
+            Self::Week => "Week vs average",
+            Self::Month => "Month vs average",
+            Self::Season => "Season vs average",
+        }
+    }
+
+    fn temperature_label(self, reading: Reading, kind: TemperatureKind) -> &'static str {
+        match (self, kind) {
+            (Self::Day, _) => reading.temperature_label(kind),
+            (_, TemperatureKind::High) => "Avg. high",
+            (_, TemperatureKind::Midpoint) => "Avg. midpoint",
+            (_, TemperatureKind::Low) => "Avg. low",
+        }
+    }
+}
 
 /// From this width the page splits into a main column and a side column holding the map.
 const TWO_COLUMNS_MIN_WIDTH: f32 = 892.0;
@@ -43,28 +91,41 @@ pub(crate) fn show(
 
     let place = selection.place();
     let station = &weather.station;
+    let resolution = selection.resolution();
     let (display, observed) = HistoryEntries::from_station(selection, station);
     let history = HistoryView::new(observed.as_ref(), weather.comparison_period, station);
     let (map_pick, source_pick) = reading_and_map(ui, place, atlas, |ui| {
-        let view = day_reading::View {
+        let view = reading_card::View {
             history,
             units,
-            is_today: selection.is_today(),
+            resolution,
+            title: resolution.comparison_title(selection.is_today()),
             history_loading: station.history_loading(),
         };
-        show_station_day(ui, selection, view, weather.source, weather.now, station)
+        match resolution {
+            Resolution::Day => {
+                show_station_day(ui, selection, view, weather.source, weather.now, station)
+            }
+            _ => (show_station_period(ui, selection, view, station), None),
+        }
     });
 
     ui.add_space(14.0);
     let chart_action = if display.is_empty() {
         let message = if station.history_loading() {
-            "Loading recorded daily history…"
+            "Loading recorded daily history…".to_owned()
         } else if !station.has_history() {
-            "The daily archive is unavailable. The app will try again shortly."
+            "The daily archive is unavailable. The app will try again shortly.".to_owned()
+        } else if resolution == Resolution::Day {
+            "No complete daily temperature reports for this calendar day.".to_owned()
         } else {
-            "No complete daily temperature reports for this calendar day."
+            format!(
+                "No finished {}s with enough observations for {}.",
+                resolution.period_name(),
+                display.period_label()
+            )
         };
-        observed::daily_notice(ui, "Temperature history", message);
+        observed::history_notice(ui, resolution.history_title(), &message);
         ui.add_space(6.0);
         if station.uses_area(selection.date()) {
             observed::area_source(ui, None);
@@ -97,14 +158,14 @@ pub(crate) struct WeatherView<'a> {
 
 #[derive(Clone, Copy)]
 struct HistoryView<'a> {
-    archive: Option<&'a DayHistory>,
+    archive: Option<&'a TemperatureHistory>,
     comparison_period: BaselinePeriod,
     historical_ready: bool,
 }
 
 impl<'a> HistoryView<'a> {
     fn new(
-        archive: Option<&'a DayHistory>,
+        archive: Option<&'a TemperatureHistory>,
         comparison_period: BaselinePeriod,
         station: &StationWeather<'_>,
     ) -> Self {
@@ -135,7 +196,7 @@ impl<'a> HistoryView<'a> {
 fn show_station_day(
     ui: &mut Ui,
     selection: &Selection,
-    view: day_reading::View<'_>,
+    view: reading_card::View<'_>,
     source: DailySource,
     now: DateTime<Utc>,
     weather: &StationWeather<'_>,
@@ -147,7 +208,7 @@ fn show_station_day(
     let picked = observed::source_picker(ui, sources, source);
     let daily = weather.choose(date, picked.unwrap_or(source));
     let reading = daily.map_or_else(Reading::default, DailyReading::temperatures);
-    let frame = day_reading::show(ui, view, reading, |ui| {
+    let frame = reading_card::show(ui, view, reading, reading.marked(), |ui| {
         if selection.is_today() {
             observed::current(
                 ui,
@@ -221,7 +282,68 @@ fn show_station_day(
     (frame, picked.map(Action::SetDailySource))
 }
 
-/// The selected day's reading and map, side by side or stacked on narrow screens.
+fn show_station_period(
+    ui: &mut Ui,
+    selection: &Selection,
+    view: reading_card::View<'_>,
+    weather: &StationWeather<'_>,
+) -> Rect {
+    let resolution = selection.resolution();
+    let period = weather.observed_period(selection.period());
+    let average = period.average;
+    let reading = average
+        .weather
+        .map_or_else(Reading::default, Reading::from_period);
+    let frame = reading_card::show(ui, view, reading, period.sources.acis, |ui| {
+        ui.add_space(8.0);
+        let coverage = format!(
+            "{}/{} days observed",
+            average.observed_days, average.total_days
+        );
+        let text = if average.finished {
+            coverage
+        } else {
+            format!("{} to date · {coverage}", resolution.label())
+        };
+        let response = ui.label(theme::text(text, theme::sans(11.5), theme::ON_FOREST_MUTED));
+        if !average.finished {
+            response.on_hover_text("Only completed local days. This period is not yet included in the chart, records, or baselines.");
+        }
+    });
+    ui.add_space(6.0);
+    if average.weather.is_none() {
+        if weather.history_loading() {
+            ui.label("Looking for daily station reports…");
+        } else if average.finished {
+            ui.label(format!(
+                "Not enough observations to average this {} (at least {} days needed).",
+                resolution.period_name(),
+                average.minimum_days()
+            ));
+        } else {
+            ui.label(format!(
+                "No completed days with observations yet this {}.",
+                resolution.period_name()
+            ));
+        }
+    }
+    let station = weather.station;
+    if period.sources.noaa {
+        observed::archive_source(ui, station);
+        if weather.archive().refresh_failed() {
+            ui.label("Showing previously downloaded daily reports.");
+        }
+    }
+    if period.sources.acis {
+        observed::preliminary_source(ui, station);
+    }
+    if period.sources.area {
+        observed::area_source(ui, None);
+    }
+    frame
+}
+
+/// The comparison card and map, side by side or stacked on narrow screens.
 fn reading_and_map(
     ui: &mut Ui,
     place: &Place,
@@ -259,16 +381,41 @@ fn title(ui: &mut Ui, selection: &Selection, period: BaselinePeriod) -> Option<A
             GAP,
             |[city, date]| {
                 place_heading(city, selection.place(), width);
+                let view = resolution_controls(city, selection.resolution());
                 let comparison = comparison_controls(city, period);
-                date_controls(date).or(comparison)
+                date_controls(date).or(view).or(comparison)
             },
         )
     } else {
         place_heading(ui, selection.place(), width);
+        let view = resolution_controls(ui, selection.resolution());
         let date = date_controls(ui);
         ui.add_space(4.0);
-        date.or(comparison_controls(ui, period))
+        date.or(view).or(comparison_controls(ui, period))
     }
+}
+
+fn resolution_controls(ui: &mut Ui, current: Resolution) -> Option<Action> {
+    ui.horizontal_wrapped(|ui| {
+        let mut action = None;
+        for resolution in Resolution::ALL {
+            let selected = resolution == current;
+            let response = theme::chip(ui, resolution.label(), selected);
+            response.widget_info(|| {
+                WidgetInfo::selected(
+                    WidgetType::SelectableLabel,
+                    true,
+                    selected,
+                    resolution.label(),
+                )
+            });
+            if response.clicked() && !selected {
+                action = Some(Action::SetResolution(resolution));
+            }
+        }
+        action
+    })
+    .inner
 }
 
 fn comparison_controls(ui: &mut Ui, current: BaselinePeriod) -> Option<Action> {
@@ -281,8 +428,9 @@ fn comparison_controls(ui: &mut Ui, current: BaselinePeriod) -> Option<Action> {
         let mut action = None;
         for period in BaselinePeriod::ALL {
             let selected = period == current;
-            let response = theme::chip(ui, period.label(), selected)
-                .on_hover_text("Set the day card baseline. Chart lines are controlled separately.");
+            let response = theme::chip(ui, period.label(), selected).on_hover_text(
+                "Set the comparison card baseline. Chart lines are controlled separately.",
+            );
             response.widget_info(|| {
                 WidgetInfo::selected(WidgetType::SelectableLabel, true, selected, period.label())
             });

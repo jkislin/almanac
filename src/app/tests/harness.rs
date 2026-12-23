@@ -2,7 +2,7 @@
 
 use crate::{
     app::Alnomac,
-    archive::{CalendarDay, DailyArchive, DayHistory, Instance},
+    archive::{CalendarDay, DailyArchive, Instance, TemperatureHistory},
     selection::Selection,
     weather_data::WeatherData,
 };
@@ -238,7 +238,7 @@ impl UiTest {
 
     /// Open the numeric year selector near the top of the city page.
     pub fn choose_year(&mut self, year: i32) {
-        let current = self.selected().date().year().to_string();
+        let current = self.selected().period().year().to_string();
         self.click(&current);
         // The plot can show the same year behind the open menu.
         let choice = self
@@ -316,15 +316,16 @@ impl UiTest {
         CalendarDay::from(self.selected().date())
             .dates_through(self.selected().today().pred_opt().unwrap())
             .filter_map(|date| {
-                archive
-                    .get(&date)
-                    .map(|&weather| Instance { date, weather })
+                archive.get(&date).map(|&weather| Instance {
+                    year: date.year(),
+                    weather,
+                })
             })
             .collect()
     }
 
-    pub fn history(&self) -> DayHistory {
-        DayHistory::from_instances(&self.observed_instances())
+    pub fn history(&self) -> TemperatureHistory {
+        TemperatureHistory::from_instances(&self.observed_instances())
             .expect("observations for the selected calendar day")
     }
 }
