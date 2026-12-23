@@ -90,11 +90,13 @@ fn a_forecast_inside_the_baseline_is_an_entry_but_not_an_observation() {
 
     let history = history.as_ref().unwrap();
     assert_eq!(history.instance_count, 2);
-    assert_eq!(history.records.highest_high.weather.high_c, 22.0);
+    use crate::archive::TemperatureKind::{High, Low, Midpoint};
+    assert_eq!(history.records.range(High).1.weather.high_c, 22.0);
     let baseline = history.baseline.unwrap();
     assert_eq!(baseline.instance_count, 2);
-    assert_eq!(baseline.high.average_c, 21.0);
-    assert_eq!(baseline.low.average_c, 12.0);
+    assert_eq!(baseline.temperature(High).average_c, 21.0);
+    assert_eq!(baseline.temperature(Low).average_c, 12.0);
+    assert_eq!(baseline.temperature(Midpoint).average_c, 16.5);
 }
 
 #[test]

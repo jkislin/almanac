@@ -1,7 +1,10 @@
 //! What the dashboard shows for a day, its records and its history.
 
 use super::harness::UiTest;
-use crate::{archive::Units, theme::Palette};
+use crate::{
+    archive::{TemperatureKind, Units},
+    theme::Palette,
+};
 use eframe::egui::{lerp, pos2, vec2, Mesh, Shape};
 
 #[test]
@@ -46,7 +49,7 @@ fn the_compact_day_card_and_map_keep_the_history_close() {
 
         assert!(reading.right() < map.left(), "at {width}px");
         assert!((reading.top() - map.top()).abs() <= 1.0, "at {width}px");
-        assert!(reading.height() < 280.0, "at {width}px: {reading:?}");
+        assert!(reading.height() < 340.0, "at {width}px: {reading:?}");
         assert!(credit.y > reading.bottom());
         // The station name can wrap onto a second line at intermediate widths.
         let credit_bottom = ui
@@ -72,7 +75,7 @@ fn the_compact_day_card_and_map_keep_the_history_close() {
 }
 
 #[test]
-fn the_day_comparison_shows_both_ranges_and_their_record_years() {
+fn the_day_comparison_shows_all_three_ranges_and_their_record_years() {
     for (width, units) in [(1280.0, Units::Imperial), (440.0, Units::Metric)] {
         let mut ui = UiTest::tall_with_history(width);
         ui.click("Seattle");
@@ -82,8 +85,6 @@ fn the_day_comparison_shows_both_ranges_and_their_record_years() {
         let panel = ui
             .background_at(ui.find("This day vs average").unwrap())
             .rect;
-        let high_heading = ui.find("HIGH").unwrap();
-        let low_heading = ui.find("LOW").unwrap();
         assert!(ui.find("HIGHS ACROSS THE ARCHIVE").is_none());
         assert!(ui.find("LOWS ACROSS THE ARCHIVE").is_none());
         let records = ui.history().records;
@@ -92,30 +93,19 @@ fn the_day_comparison_shows_both_ranges_and_their_record_years() {
             ui.find(&label)
                 .unwrap_or_else(|| panic!("missing {label:?}"))
         };
-        let lowest_high = endpoint(
-            records.lowest_high.weather.high_c,
-            records.lowest_high.year(),
-        );
-        let highest_high = endpoint(
-            records.highest_high.weather.high_c,
-            records.highest_high.year(),
-        );
-        let lowest_low = endpoint(records.lowest_low.weather.low_c, records.lowest_low.year());
-        let highest_low = endpoint(
-            records.highest_low.weather.low_c,
-            records.highest_low.year(),
-        );
-
-        for (heading, left, right) in [
-            (high_heading, lowest_high, highest_high),
-            (low_heading, lowest_low, highest_low),
-        ] {
+        let mut previous_bottom = panel.top();
+        for kind in TemperatureKind::ALL {
+            let heading = ui.find(&kind.label().to_uppercase()).unwrap();
+            let (low, high) = records.range(kind);
+            let left = endpoint(low.weather.temperature(kind), low.year());
+            let right = endpoint(high.weather.temperature(kind), high.year());
             assert!(panel.contains(left) && panel.contains(right));
             assert!(left.x < right.x);
             assert!(heading.y < left.y && heading.y < right.y);
+            assert!(heading.y > previous_bottom);
+            previous_bottom = left.y.max(right.y);
         }
-        assert!(highest_high.y < low_heading.y);
-        assert!(highest_low.y < ui.find("Temperature history").unwrap().y);
+        assert!(previous_bottom < ui.find("Temperature history").unwrap().y);
         assert!(ui.find("The record book").is_none());
     }
 }
@@ -144,9 +134,7 @@ fn the_archive_ranges_share_a_palette_but_position_the_green_band_at_their_own_n
         })
         .collect();
     tracks.sort_by(|a, b| a.calc_bounds().top().total_cmp(&b.calc_bounds().top()));
-    let [highs, lows] = tracks.as_slice() else {
-        panic!("expected one gradient per range")
-    };
+    assert_eq!(tracks.len(), TemperatureKind::ALL.len());
 
     let colors = |track: &Mesh| {
         track
@@ -156,26 +144,19 @@ fn the_archive_ranges_share_a_palette_but_position_the_green_band_at_their_own_n
             .map(|vertex| vertex.color)
             .collect::<Vec<_>>()
     };
-    assert_eq!(colors(highs), colors(lows));
-    assert_eq!(colors(highs).len(), 7);
+    for track in &tracks {
+        assert_eq!(colors(track), colors(tracks[0]));
+        assert_eq!(colors(track).len(), 7);
+    }
 
     let history = ui.history();
     let baseline = history.baseline.unwrap();
     let records = &history.records;
-    for (track, stats, min, max) in [
-        (
-            highs,
-            baseline.high,
-            records.lowest_high.weather.high_c,
-            records.highest_high.weather.high_c,
-        ),
-        (
-            lows,
-            baseline.low,
-            records.lowest_low.weather.low_c,
-            records.highest_low.weather.low_c,
-        ),
-    ] {
+    for (kind, track) in TemperatureKind::ALL.into_iter().zip(tracks) {
+        let stats = baseline.temperature(kind);
+        let (low, high) = records.range(kind);
+        let min = low.weather.temperature(kind);
+        let max = high.weather.temperature(kind);
         let bounds = track.calc_bounds();
         let average_label = format!(
             "Avg. {}",
@@ -248,7 +229,7 @@ fn the_history_plot_uses_the_full_width_without_a_compare_years_table() {
 
 #[test]
 fn the_page_can_scroll_to_the_end_of_the_history_plot() {
-    const FOOTER: &str = "Hover for both temperatures. Click a year to open its instance.";
+    const FOOTER: &str = "Hover for temperatures. Click a year to open its instance.";
     for width in [1280.0, 440.0] {
         let height = 560.0;
         let mut ui = UiTest::with_history(width, height);
@@ -264,7 +245,7 @@ fn the_page_can_scroll_to_the_end_of_the_history_plot() {
 }
 
 #[test]
-fn the_day_comparison_shows_independent_high_and_low_departures() {
+fn the_day_comparison_shows_independent_temperature_departures() {
     let mut ui = UiTest::with_history(1280.0, 810.0);
     ui.click("Seattle");
     assert!(ui.find("Today vs average").is_some());
@@ -284,13 +265,11 @@ fn the_day_comparison_shows_independent_high_and_low_departures() {
                 format!("{}{} {direction}", degrees.abs(), units.degree_unit())
             }
         };
-        for (name, temperature, baseline) in [
-            ("HIGH", weather.high_c, average.high.average_c),
-            ("LOW", weather.low_c, average.low.average_c),
-        ] {
-            let heading = ui.find(name).unwrap();
+        for kind in TemperatureKind::ALL {
+            let heading = ui.find(&kind.label().to_uppercase()).unwrap();
+            let difference = weather.temperature(kind) - average.temperature(kind).average_c;
             let badge = ui
-                .text_positions(&blurb(temperature - baseline))
+                .text_positions(&blurb(difference))
                 .find(|at| (at.y - heading.y).abs() < 20.0)
                 .expect("a departure badge on the same row");
             assert!(badge.x > heading.x);
@@ -320,6 +299,78 @@ fn the_two_baselines_can_be_toggled_independently() {
 
     ui.click("1971–2000 averages");
     assert!(ui.find("1971–2000 average").is_none());
+}
+
+#[test]
+fn chart_controls_can_isolate_temperatures_show_only_averages_or_hide_everything() {
+    let mut ui = UiTest::tall_with_history(1280.0);
+    ui.click("Seattle");
+    ui.click("1991–2020 averages");
+    let baseline_colors = |ui: &UiTest| {
+        ui.output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                Shape::LineSegment { points, stroke }
+                    if stroke.width == 1.0
+                        && points[0].y == points[1].y
+                        && [
+                            Palette::LIGHT.hot,
+                            Palette::LIGHT.cold,
+                            Palette::LIGHT.midpoint,
+                        ]
+                        .contains(&stroke.color) =>
+                {
+                    Some(stroke.color)
+                }
+                _ => None,
+            })
+            .collect::<std::collections::HashSet<_>>()
+    };
+
+    ui.click("Lows");
+    ui.click("Midpoints");
+    assert_eq!(baseline_colors(&ui), [Palette::LIGHT.hot].into());
+    assert!(ui.find("Daily low").is_none());
+    assert!(ui
+        .circles(2.0)
+        .iter()
+        .any(|marker| marker.fill == Palette::LIGHT.hot));
+
+    ui.click("Lows");
+    ui.click("Highs");
+    assert_eq!(baseline_colors(&ui), [Palette::LIGHT.cold].into());
+    assert!(ui.find("Daily high").is_none());
+    assert!(!ui
+        .circles(2.0)
+        .iter()
+        .any(|marker| marker.fill == Palette::LIGHT.hot));
+
+    ui.click("Midpoints");
+    ui.click("Daily readings");
+    assert_eq!(
+        baseline_colors(&ui),
+        [Palette::LIGHT.cold, Palette::LIGHT.midpoint].into()
+    );
+    assert!(ui
+        .find("Hover for temperatures. Click a year to open its instance.")
+        .is_none());
+    assert!(
+        !ui.output.shapes.iter().any(|clipped| match &clipped.shape {
+            Shape::Rect(shape) => shape.fill == Palette::LIGHT.cold,
+            Shape::Path(shape) => shape.fill == Palette::LIGHT.midpoint,
+            _ => false,
+        })
+    );
+
+    ui.click("Lows");
+    ui.click("Midpoints");
+    assert!(ui.find("No temperatures selected.").is_some());
+    assert!(baseline_colors(&ui).is_empty());
+    assert!(
+        ui.find("MIDPOINT").is_some(),
+        "chart settings must not change the day card"
+    );
 }
 
 #[test]
@@ -354,10 +405,11 @@ fn temperature_history_plots_the_selected_day_in_both_units_and_opens_a_year() {
         + vec2(1.0, 0.0);
     ui.hover(first_marker);
     let preview = format!(
-        "Preview year: {}  ·  High {}  ·  Low {}",
+        "Preview year: {}  ·  High {}  ·  Low {}  ·  Midpoint {}",
         first.year(),
         Units::Imperial.format_temperature(first.weather.high_c),
-        Units::Imperial.format_temperature(first.weather.low_c)
+        Units::Imperial.format_temperature(first.weather.low_c),
+        Units::Imperial.format_temperature(first.weather.temperature(TemperatureKind::Midpoint)),
     );
     assert!(ui.find(&preview).is_some());
     assert_eq!(ui.selected().date(), today);
@@ -367,10 +419,11 @@ fn temperature_history_plots_the_selected_day_in_both_units_and_opens_a_year() {
 
     ui.click("°C");
     let selected_reading = format!(
-        "Selected year: {}  ·  High {}  ·  Low {}",
+        "Selected year: {}  ·  High {}  ·  Low {}  ·  Midpoint {}",
         first.year(),
         Units::Metric.format_temperature(first.weather.high_c),
-        Units::Metric.format_temperature(first.weather.low_c)
+        Units::Metric.format_temperature(first.weather.low_c),
+        Units::Metric.format_temperature(first.weather.temperature(TemperatureKind::Midpoint)),
     );
     assert!(ui.text_positions("°C").count() >= 2);
     assert!(ui.find(&selected_reading).is_some());

@@ -29,7 +29,7 @@ For January 1, 1965 through June 5, 1998, Alnomac reads the [RCC ACIS ThreadEx](
 
 ## NWS: latest observation
 
-Only while viewing **Today**, Alnomac calls the [NWS API](https://www.weather.gov/documentation/services-web-api) at `GET /stations/{id}/observations/latest?require_qc=true` with `Accept: application/geo+json`. Try [Seattle's latest report](https://api.weather.gov/stations/KSEA/observations/latest?require_qc=true). The app shows the reading and local observation time beneath the two temperature ranges in the same card and marks reports older than two hours. This is neither a daily high/low nor a forecast and never enters the history.
+Only while viewing **Today**, Alnomac calls the [NWS API](https://www.weather.gov/documentation/services-web-api) at `GET /stations/{id}/observations/latest?require_qc=true` with `Accept: application/geo+json`. Try [Seattle's latest report](https://api.weather.gov/stations/KSEA/observations/latest?require_qc=true). The app shows the reading and local observation time beneath the temperature ranges in the same card and marks reports older than two hours. This reading never enters the daily history.
 
 ## RCC ACIS: recent daily observations
 
@@ -53,7 +53,9 @@ A value beyond the observed range has a hollow marker at the nearer endpoint. Ho
 
 **Compare to** switches the day card's departures, means, and standard-deviation markers between **1991–2020** (the default) and **1971–2000**. Recorded range endpoints are unchanged. If a baseline is unavailable, the app leaves its comparisons blank rather than using the other period.
 
-The two chart overlays show the mean high and low for those same periods and are independent of **Compare to**. Both are off by default. Hover over the legend for the number of contributing instances. Alnomac calculates these statistics from the available observation pairs, not from published climate normals. Forecasts do not enter the records or baselines.
+**Midpoint** is `(high + low) / 2` for the displayed pair. It is not a measured daily mean or a median of hourly readings. For a forecast it uses the displayed daytime high and forecast low; if either value is missing, there is no midpoint. The midpoint range and baseline use individual observed daily midpoints, not a combination of the separate high and low records.
+
+Each chart overlay shows the means for its period and only for the temperature series you’ve enabled. Both periods are off by default and independent of **Compare to**. Turn off **Daily readings** to show just those reference lines. Hover over the legend for the number of contributing observations. Alnomac calculates its baselines from observations, not published climate normals. Forecasts do not enter records or baselines.
 
 ## Refresh and verification
 

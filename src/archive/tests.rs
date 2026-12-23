@@ -1,4 +1,5 @@
 use super::*;
+use TemperatureKind::{High, Low, Midpoint};
 
 fn date(year: i32, month: u32, day: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(year, month, day).unwrap()
@@ -58,12 +59,13 @@ fn records_cover_the_archive_but_the_baseline_uses_only_its_observed_years() {
     ];
     let history = DayHistory::from_instances(&samples).unwrap();
     assert_eq!(history.instance_count, 4);
-    assert_eq!(history.records.highest_high.year(), 2025);
-    assert_eq!(history.records.lowest_low.year(), 1965);
+    assert_eq!(history.records.range(High).1.year(), 2025);
+    assert_eq!(history.records.range(Low).0.year(), 1965);
     let baseline = history.baseline_for(BaselinePeriod::Modern).unwrap();
     assert_eq!(baseline.instance_count, 2);
-    assert_eq!(baseline.high.average_c, 20.0);
-    assert_eq!(baseline.low.average_c, 12.0);
+    assert_eq!(baseline.temperature(High).average_c, 20.0);
+    assert_eq!(baseline.temperature(Low).average_c, 12.0);
+    assert_eq!(baseline.temperature(Midpoint).average_c, 16.0);
 }
 
 #[test]
@@ -87,10 +89,11 @@ fn temperature_deviations_use_the_same_baseline_instances_as_the_averages() {
     )
     .unwrap();
     assert_eq!(baseline.instance_count, 2);
-    assert_eq!(baseline.high.average_c, 20.0);
-    assert_eq!(baseline.high.std_dev_c, 2.0);
-    assert_eq!(baseline.low.average_c, 9.0);
-    assert_eq!(baseline.low.std_dev_c, 3.0);
+    for (kind, mean, spread) in [(High, 20.0, 2.0), (Low, 9.0, 3.0), (Midpoint, 14.5, 2.5)] {
+        let stats = baseline.temperature(kind);
+        assert_eq!(stats.average_c, mean);
+        assert_eq!(stats.std_dev_c, spread);
+    }
 }
 
 #[test]
@@ -104,8 +107,9 @@ fn a_single_baseline_instance_has_no_temperature_spread() {
         },
     };
     let baseline = Baseline::from_instances(&[instance], BASELINE_YEARS).unwrap();
-    assert_eq!(baseline.high.std_dev_c, 0.0);
-    assert_eq!(baseline.low.std_dev_c, 0.0);
+    for kind in TemperatureKind::ALL {
+        assert_eq!(baseline.temperature(kind).std_dev_c, 0.0);
+    }
 }
 
 #[test]
@@ -131,10 +135,14 @@ fn each_temperature_record_points_to_the_correct_extreme_and_year() {
     ])
     .unwrap();
     let records = history.records;
-    assert_eq!(records.highest_high.year(), 2025);
-    assert_eq!(records.lowest_high.year(), 1995);
-    assert_eq!(records.highest_low.year(), 2016);
-    assert_eq!(records.lowest_low.year(), 1965);
+    for (kind, coldest, warmest) in [
+        (High, 1995, 2025),
+        (Low, 1965, 2016),
+        (Midpoint, 1965, 2016),
+    ] {
+        let (low, high) = records.range(kind);
+        assert_eq!((low.year(), high.year()), (coldest, warmest));
+    }
 }
 
 #[test]
@@ -158,13 +166,9 @@ fn the_newest_instance_keeps_a_tied_record() {
         weather,
     };
     let records = Records::from_instances(newest, &[older]);
-    for record in [
-        records.highest_high,
-        records.lowest_high,
-        records.highest_low,
-        records.lowest_low,
-    ] {
-        assert_eq!(record.date, newest.date);
+    for kind in TemperatureKind::ALL {
+        let (low, high) = records.range(kind);
+        assert_eq!((low.date, high.date), (newest.date, newest.date));
     }
 }
 

@@ -24,9 +24,10 @@ pub(crate) struct Palette {
     pub green: Color32,
     /// A pale wash of the accent, behind badges and hovered or selected controls.
     pub mint: Color32,
-    /// Warm and cool accents for temperatures.
+    /// Distinct accents for the chart's three temperatures.
     pub hot: Color32,
     pub cold: Color32,
+    pub midpoint: Color32,
     /// The shadow under pop-ups.
     shadow: Color32,
     pub map: MapColors,
@@ -55,6 +56,7 @@ impl Palette {
         mint: Color32::from_rgb(230, 238, 225),
         hot: Color32::from_rgb(143, 64, 47),
         cold: Color32::from_rgb(48, 90, 117),
+        midpoint: Color32::from_rgb(103, 71, 128),
         shadow: Color32::from_black_alpha(25),
         map: MapColors {
             water: Color32::from_rgb(229, 239, 235),
@@ -77,6 +79,7 @@ impl Palette {
         mint: Color32::from_rgb(31, 54, 44),
         hot: Color32::from_rgb(240, 150, 122),
         cold: Color32::from_rgb(128, 187, 224),
+        midpoint: Color32::from_rgb(202, 169, 223),
         shadow: Color32::from_black_alpha(100),
         map: MapColors {
             water: Color32::from_rgb(12, 21, 17),
@@ -114,6 +117,7 @@ impl Palette {
             self.mint,
             self.hot,
             self.cold,
+            self.midpoint,
             self.shadow,
             map.water,
             map.land,

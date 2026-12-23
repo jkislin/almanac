@@ -9,12 +9,12 @@ mod tests;
 use self::axes::Axes;
 use self::entries::Entry;
 pub(in crate::dashboard) use self::entries::HistoryEntries;
-pub(crate) use self::overlays::Overlays;
 use self::overlays::ReferenceLines;
+pub(crate) use self::overlays::{ChartLayer, ChartOptions};
 use super::{HistoryView, LEAP_DAY_NOTE};
 use crate::{
     app::Action,
-    archive::{CalendarDay, Units},
+    archive::{CalendarDay, TemperatureKind, Units},
     layout,
     theme::{self, Palette},
     weather_data::{Availability, DailySource, Reading, StationWeather},
@@ -29,39 +29,33 @@ const BACK_BUTTON_BESIDE_TITLE_MIN_WIDTH: f32 = 130.0;
 /// Share the selected marker size with the legend so the diagonal outline stays legible.
 const FORECAST_DIAMOND_RADIUS: f32 = 5.5;
 
-/// One line on the chart. Dashes and square markers distinguish lows without color.
+/// One chart temperature, with a different line and marker style for each kind.
 struct Series {
+    kind: TemperatureKind,
     name: &'static str,
     color: Color32,
-    celsius: fn(Reading) -> Option<f64>,
-    dashed: bool,
 }
 
 impl Series {
-    /// The daily high and the daily low.
-    fn pair(colors: &Palette) -> [Self; 2] {
-        [
-            Self {
-                name: "Daily high",
-                color: colors.hot,
-                celsius: |reading| reading.high_c,
-                dashed: false,
-            },
-            Self {
-                name: "Daily low",
-                color: colors.cold,
-                celsius: |reading| reading.low_c,
-                dashed: true,
-            },
-        ]
+    fn new(kind: TemperatureKind, colors: &Palette) -> Self {
+        let (name, color) = match kind {
+            TemperatureKind::High => ("Daily high", colors.hot),
+            TemperatureKind::Low => ("Daily low", colors.cold),
+            TemperatureKind::Midpoint => ("Daily midpoint", colors.midpoint),
+        };
+        Self { kind, name, color }
     }
 
     fn draw_line(&self, painter: &Painter, points: Vec<Pos2>) {
         let stroke = Stroke::new(1.7_f32, self.color);
-        if self.dashed {
-            painter.extend(Shape::dashed_line(&points, stroke, 5.5, 3.5));
-        } else {
-            painter.add(Shape::line(points, stroke));
+        match self.kind {
+            TemperatureKind::High => {
+                painter.add(Shape::line(points, stroke));
+            }
+            TemperatureKind::Low => painter.extend(Shape::dashed_line(&points, stroke, 5.5, 3.5)),
+            TemperatureKind::Midpoint => {
+                painter.extend(Shape::dashed_line(&points, stroke, 13.0, 3.5))
+            }
         }
     }
 
@@ -91,23 +85,47 @@ impl Series {
             forecast_diamond(painter, at, radius, self.color, fill);
         } else if highlighted {
             let stroke = Stroke::new(1.5_f32, self.color);
-            if self.dashed {
-                painter.rect(
-                    Rect::from_center_size(at, vec2(9.0, 9.0)),
-                    1,
-                    fill,
-                    stroke,
-                    StrokeKind::Inside,
-                );
-            } else {
-                painter.circle(at, 4.6, fill, stroke);
+            match self.kind {
+                TemperatureKind::Low => {
+                    painter.rect(
+                        Rect::from_center_size(at, vec2(9.0, 9.0)),
+                        1,
+                        fill,
+                        stroke,
+                        StrokeKind::Inside,
+                    );
+                }
+                TemperatureKind::High => {
+                    painter.circle(at, 4.6, fill, stroke);
+                }
+                TemperatureKind::Midpoint => triangle_marker(painter, at, 5.5, fill, stroke),
             }
-        } else if self.dashed {
-            painter.rect_filled(Rect::from_center_size(at, vec2(4.0, 4.0)), 0, self.color);
         } else {
-            painter.circle_filled(at, 2.0, self.color);
+            match self.kind {
+                TemperatureKind::Low => {
+                    painter.rect_filled(Rect::from_center_size(at, vec2(4.0, 4.0)), 0, self.color);
+                }
+                TemperatureKind::High => {
+                    painter.circle_filled(at, 2.0, self.color);
+                }
+                TemperatureKind::Midpoint => {
+                    triangle_marker(painter, at, 3.0, self.color, Stroke::NONE)
+                }
+            }
         }
     }
+}
+
+fn triangle_marker(painter: &Painter, at: Pos2, radius: f32, fill: Color32, stroke: Stroke) {
+    painter.add(Shape::convex_polygon(
+        vec![
+            at + vec2(0.0, -radius),
+            at + vec2(radius, radius * 0.6),
+            at + vec2(-radius, radius * 0.6),
+        ],
+        fill,
+        stroke,
+    ));
 }
 
 pub(super) fn show(
@@ -115,12 +133,17 @@ pub(super) fn show(
     display: &HistoryEntries,
     history: HistoryView<'_>,
     units: Units,
-    overlays: Overlays,
+    options: ChartOptions,
     weather: &StationWeather<'_>,
 ) -> Option<Action> {
     let colors = theme::colors(ui);
-    let [high, low] = Series::pair(colors);
-    let lines = ReferenceLines::new(history, overlays);
+    let series: Vec<_> = TemperatureKind::ALL
+        .into_iter()
+        .filter(|&kind| options.enabled(ChartLayer::Temperature(kind)))
+        .map(|kind| Series::new(kind, colors))
+        .collect();
+    let show_daily = options.enabled(ChartLayer::DailyReadings);
+    let lines = ReferenceLines::new(history, options);
     let frame = theme::card(ui).inner_margin(Margin::symmetric(16, 12));
     layout::full_width_frame(ui, frame, |ui| {
         let back_to_top = title_row(ui);
@@ -144,24 +167,36 @@ pub(super) fn show(
             colors.muted,
         ));
         archive_credits(ui, display, weather);
-        let overlay_change = overlays::controls(ui, overlays)
-            .map(|(overlay, enabled)| Action::SetHistoryOverlay(overlay, enabled));
-        lines.notices(ui, overlays);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().interact_size.y = 20.0;
-            high.legend(ui);
-            ui.add_space(6.0);
-            low.legend(ui);
-            if forecast_count != 0 {
-                ui.add_space(6.0);
-                forecast_legend(ui, colors);
-            }
-            lines.legend(ui);
-        });
+        let chart_change = overlays::controls(ui, options)
+            .map(|(layer, enabled)| Action::SetChartLayer(layer, enabled));
+        let plot_pick = if series.is_empty() {
+            ui.label("No temperatures selected.");
+            None
+        } else {
+            lines.notices(ui, options);
+            let has_visible_forecast = show_daily
+                && display.entries().iter().any(|entry| {
+                    entry.reading.is_forecast()
+                        && series
+                            .iter()
+                            .any(|series| entry.reading.temperature(series.kind).is_some())
+                });
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = 20.0;
+                for series in &series {
+                    series.legend(ui);
+                }
+                if has_visible_forecast {
+                    forecast_legend(ui, colors);
+                }
+                lines.legend(ui);
+            });
+            plot_with_reading(ui, display, units, &series, &lines, show_daily)
+        };
 
-        plot_with_reading(ui, display, units, [&high, &low], &lines)
+        plot_pick
             .map(Action::OpenDate)
-            .or(overlay_change)
+            .or(chart_change)
             .or(back_to_top.then_some(Action::ScrollToTop))
     })
     .inner
@@ -244,36 +279,38 @@ fn plot_with_reading(
     ui: &mut Ui,
     display: &HistoryEntries,
     units: Units,
-    series: [&Series; 2],
+    series: &[Series],
     lines: &ReferenceLines,
+    show_daily: bool,
 ) -> Option<NaiveDate> {
     let colors = theme::colors(ui);
-    let inspected = show_plot(ui, display, units, series, lines);
+    let inspected = show_plot(ui, display, units, series, lines, show_daily);
+    if !show_daily {
+        return None;
+    }
     if let Some(entry) = inspected
         .preview
-        .or_else(|| display.in_year(display.date().year()))
+        .or_else(|| visible_entry(display, display.date().year(), series))
     {
         let reading = entry.reading;
-        let display_value = |value: Option<f64>| {
-            value.map_or_else(|| "—".to_owned(), |value| units.format_temperature(value))
-        };
-        ui.label(theme::text(
-            format!(
-                "{} year: {}{}  ·  High {}  ·  {} {}",
-                if entry.date == display.date() {
-                    "Selected"
-                } else {
-                    "Preview"
-                },
-                entry.date.year(),
-                if reading.marked() { "*" } else { "" },
-                display_value(reading.high_c),
-                reading.low_label(),
-                display_value(reading.low_c),
-            ),
-            theme::strong(11.5),
-            colors.ink,
-        ));
+        let mut description = format!(
+            "{} year: {}{}",
+            if entry.date == display.date() {
+                "Selected"
+            } else {
+                "Preview"
+            },
+            entry.date.year(),
+            if reading.marked() { "*" } else { "" },
+        );
+        for series in series {
+            let kind = series.kind;
+            let value = reading
+                .temperature(kind)
+                .map_or_else(|| "—".to_owned(), |value| units.format_temperature(value));
+            description.push_str(&format!("  ·  {} {value}", reading.temperature_label(kind)));
+        }
+        ui.label(theme::text(description, theme::strong(11.5), colors.ink));
         ui.label(theme::text(
             display.reading_detail(reading),
             theme::sans(11.5),
@@ -281,7 +318,7 @@ fn plot_with_reading(
         ));
     }
     ui.label(theme::text(
-        "Hover for both temperatures. Click a year to open its instance.",
+        "Hover for temperatures. Click a year to open its instance.",
         theme::sans(11.0),
         colors.muted,
     ));
@@ -322,15 +359,41 @@ struct PlotPick {
     open_date: Option<NaiveDate>,
 }
 
+fn visible_entry(display: &HistoryEntries, year: i32, series: &[Series]) -> Option<Entry> {
+    display.in_year(year).filter(|entry| {
+        series
+            .iter()
+            .any(|series| entry.reading.temperature(series.kind).is_some())
+    })
+}
+
 fn show_plot(
     ui: &mut Ui,
     display: &HistoryEntries,
     units: Units,
-    series: [&Series; 2],
+    series: &[Series],
     lines: &ReferenceLines,
+    show_daily: bool,
 ) -> PlotPick {
     let colors = theme::colors(ui);
     let selected_year = display.date().year();
+    let daily_values = display
+        .entries()
+        .iter()
+        .filter(|_| show_daily)
+        .flat_map(|entry| {
+            series
+                .iter()
+                .filter_map(|series| entry.reading.temperature(series.kind))
+        });
+    let mut degrees = daily_values.chain(lines.values(series));
+    let Some(first) = degrees.next() else {
+        ui.label("No temperatures to plot with these settings.");
+        return PlotPick::default();
+    };
+    let (low, high) = degrees.fold((first, first), |(low, high), value| {
+        (low.min(value), high.max(value))
+    });
     let width = ui.available_width();
     let height = (width * 0.32).clamp(170.0, 265.0);
     let (rect, _) = ui.allocate_exact_size(vec2(width, height + 50.0), Sense::hover());
@@ -338,27 +401,24 @@ fn show_plot(
         return PlotPick::default();
     }
     let area = Rect::from_min_max(rect.min + vec2(39.0, 24.0), rect.max - vec2(20.0, 26.0));
-    let degrees = display
-        .entries()
-        .iter()
-        .flat_map(|entry| [entry.reading.high_c, entry.reading.low_c])
-        .flatten();
-    let (low, high) = degrees.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), value| {
-        (low.min(value), high.max(value))
-    });
     let axes = Axes::new(
         area,
         display.years(),
         units.convert_temperature(low)..=units.convert_temperature(high),
     );
 
+    if !show_daily {
+        axes.draw(ui.painter(), units.degree_unit(), colors);
+        lines.paint(ui.painter(), area, &axes, units, series);
+        return PlotPick::default();
+    }
     let response = ui.interact(area, ui.id().with("temperature-plot"), Sense::CLICK);
     let hovered_year = response.hover_pos().map(|point| axes.year_at(point.x));
-    let preview = hovered_year.and_then(|year| display.in_year(year));
+    let preview = hovered_year.and_then(|year| visible_entry(display, year, series));
     let open_date = if response.clicked() {
         response
             .interact_pointer_pos()
-            .and_then(|point| display.in_year(axes.year_at(point.x)))
+            .and_then(|point| visible_entry(display, axes.year_at(point.x), series))
             .map(|entry| entry.date)
     } else {
         None
@@ -424,7 +484,7 @@ fn draw_series(
         .iter()
         .rev()
         .filter_map(|entry| {
-            let degrees = (series.celsius)(entry.reading)?;
+            let degrees = entry.reading.temperature(series.kind)?;
             let at = eframe::egui::pos2(
                 axes.year_x(entry.date.year()),
                 axes.temperature_y(units.convert_temperature(degrees)),

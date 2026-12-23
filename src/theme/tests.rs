@@ -32,8 +32,10 @@ fn text_is_legible_in_both_themes() {
             ("the accent on the pale accent", palette.green, palette.mint),
             ("warm on cards", palette.hot, palette.card),
             ("cool on cards", palette.cold, palette.card),
+            ("midpoint on cards", palette.midpoint, palette.card),
             ("warm on the chart", palette.hot, palette.paper),
             ("cool on the chart", palette.cold, palette.paper),
+            ("midpoint on the chart", palette.midpoint, palette.paper),
         ];
         for (what, text, background) in text_on_background {
             let ratio = contrast_ratio(text, background);

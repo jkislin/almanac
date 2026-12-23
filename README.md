@@ -49,8 +49,8 @@ The current app opens on **Home** and provides station weather and forecasts for
 
 1. Search for a city (Ctrl/⌘+K), pick a suggestion, or click a map pin.
 2. The city opens on its local **Today**. The latest station reading is separate from the daily high and low. Use the month, day, and year controls next to the date heading to open another date; **Today** takes you back.
-3. Use **Compare to** in the city header to set the day card's baseline. The default is **1991–2020**; **1971–2000** is also available.
-4. Scroll to **Temperature history** to compare the same calendar day across years. Hover over a year to preview its readings, including precipitation when reported, or click it to open that year's instance. The two optional baseline lines on the plot are independent of **Compare to**.
+3. Use **Compare to** in the city header to set the day card's baseline. The default is **1991–2020**; **1971–2000** is also available. **Midpoint** is halfway between the displayed high and low, not a median of hourly readings.
+4. Scroll to **Temperature history** to compare the same calendar day across years. Choose which temperatures to show, and turn off **Daily readings** to see just the enabled baseline lines. The chart's baseline switches are independent of **Compare to**. When daily readings are on, hover over a year for details or click it to open that year's instance.
 
 The archive starts in 1965; coverage varies by station and date. Saranac Lake uses the labeled **Area** record before June 6, 1998, and **Airport** observations from that date. **Automatic** prefers NOAA/NCEI reports, then preliminary RCC ACIS observations, then an available forecast for station dates. Forecasts never enter records or averages. See [weather data sources and verification](docs/weather-data.md) for details.
 

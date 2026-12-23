@@ -28,7 +28,7 @@ pub(crate) enum Action {
     OpenDate(NaiveDate),
     SetDailySource(DailySource),
     SetComparisonPeriod(BaselinePeriod),
-    SetHistoryOverlay(BaselinePeriod, bool),
+    SetChartLayer(dashboard::ChartLayer, bool),
     SetUnits(Units),
     SetTheme(Theme),
     ScrollToTop,
@@ -44,7 +44,7 @@ pub struct Alnomac {
     weather: WeatherData,
     units: Units,
     comparison_period: BaselinePeriod,
-    history_overlays: dashboard::Overlays,
+    chart_options: dashboard::ChartOptions,
     /// Set when the next frame should start with the page scrolled to the top.
     scroll_to_top: bool,
 }
@@ -65,7 +65,7 @@ impl Alnomac {
             weather,
             units: Units::default(),
             comparison_period: BaselinePeriod::default(),
-            history_overlays: dashboard::Overlays::default(),
+            chart_options: dashboard::ChartOptions::default(),
             scroll_to_top: false,
         }
     }
@@ -173,7 +173,7 @@ impl Alnomac {
                         .station_weather(&selection.place().station, selection.today()),
                     now,
                     comparison_period: self.comparison_period,
-                    overlays: self.history_overlays,
+                    chart_options: self.chart_options,
                 },
             ),
             None => welcome::show(ui, &mut self.search, &mut self.atlas, focus_search),
@@ -195,9 +195,7 @@ impl Alnomac {
             }
             Action::SetDailySource(source) => self.daily_source = source,
             Action::SetComparisonPeriod(period) => self.comparison_period = period,
-            Action::SetHistoryOverlay(overlay, enabled) => {
-                self.history_overlays.set(overlay, enabled)
-            }
+            Action::SetChartLayer(layer, enabled) => self.chart_options.set(layer, enabled),
             Action::SetUnits(units) => self.units = units,
             Action::SetTheme(theme) => theme::set_window_theme(ctx, theme),
             Action::ScrollToTop => self.scroll_to_top = true,

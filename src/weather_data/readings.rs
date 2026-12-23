@@ -5,7 +5,7 @@ use super::{
     StationFeeds, Status,
 };
 use crate::{
-    archive::{DailyArchive, Weather},
+    archive::{DailyArchive, TemperatureKind, Weather},
     catalog::Station,
 };
 use chrono::NaiveDate;
@@ -285,11 +285,19 @@ impl Reading {
         }
     }
 
-    pub(crate) fn low_label(self) -> &'static str {
-        match self.source {
-            DailySource::Forecast => "Overnight low",
-            DailySource::ArchivedForecast => "Morning low",
-            _ => "Low",
+    pub(crate) fn temperature(self, kind: TemperatureKind) -> Option<f64> {
+        match kind {
+            TemperatureKind::High => self.high_c,
+            TemperatureKind::Low => self.low_c,
+            TemperatureKind::Midpoint => Some(TemperatureKind::midpoint(self.high_c?, self.low_c?)),
+        }
+    }
+
+    pub(crate) fn temperature_label(self, kind: TemperatureKind) -> &'static str {
+        match (kind, self.source) {
+            (TemperatureKind::Low, DailySource::Forecast) => "Overnight low",
+            (TemperatureKind::Low, DailySource::ArchivedForecast) => "Morning low",
+            _ => kind.label(),
         }
     }
 

@@ -2,7 +2,7 @@
 
 use super::harness::UiTest;
 use crate::{catalog::PLACES, theme::Palette};
-use eframe::egui::{Key, Modifiers};
+use eframe::egui::{pos2, Key, Modifiers};
 
 #[test]
 fn home_has_the_requested_copy_and_only_the_search_and_map() {
@@ -44,6 +44,29 @@ fn home_suggests_and_maps_each_supported_city() {
 }
 
 #[test]
+fn home_cards_fit_their_content_and_the_map_stays_reachable_in_a_short_window() {
+    let ui = UiTest::new(1280.0, 540.0);
+    let search = ui
+        .background_at(ui.find("Is today's weather normal?").unwrap())
+        .rect;
+    let map = ui
+        .background_at(ui.find("Basemap: Natural Earth").unwrap())
+        .rect;
+    assert!(search.height() < 435.0, "search card: {search:?}");
+    assert!(
+        (search.bottom() - map.bottom()).abs() < 1.0,
+        "search: {search:?}, map: {map:?}"
+    );
+
+    for width in [1280.0, 440.0] {
+        let mut ui = UiTest::new(width, 360.0);
+        assert!(ui.find("Find a city…").is_some());
+        ui.scroll_at(pos2(width - 18.0, 175.0), -1500.0);
+        assert!(ui.find("Basemap: Natural Earth").is_some(), "at {width}px");
+    }
+}
+
+#[test]
 fn an_unsupported_city_cannot_be_opened_from_search() {
     let mut ui = UiTest::new(1280.0, 810.0);
     ui.search_for("Tokyo");
@@ -63,9 +86,11 @@ fn a_missing_feed_does_not_prevent_browsing_or_supply_invented_readings() {
         assert!(ui.find("August 16th, 2026").is_some());
         assert!(ui.find("Today vs average").is_some());
         assert!(ui.find("No observed range").is_some());
-        assert!(ui
-            .find("The latest station temperature is unavailable.")
-            .is_some());
+        let latest_message = "The latest station temperature is unavailable.";
+        if ui.find(latest_message).is_none() {
+            ui.scroll_at(pos2(width - 18.0, height / 2.0), -190.0);
+        }
+        assert!(ui.find(latest_message).is_some());
 
         ui.search_for("San Diego");
         ui.key(Key::Enter, Modifiers::NONE);

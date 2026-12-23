@@ -1,4 +1,4 @@
-//! The selected day's readings, their averages, and the archive ranges for highs and lows.
+//! The selected day's readings, baseline averages, and archive ranges.
 
 mod range_track;
 
@@ -6,7 +6,7 @@ use self::range_track::RangeScale;
 use super::HistoryView;
 use crate::{
     archive::{
-        Baseline, BaselinePeriod, DayHistory, Instance, TemperatureBaseline, Units, Weather,
+        Baseline, BaselinePeriod, DayHistory, Instance, TemperatureBaseline, TemperatureKind, Units,
     },
     layout,
     theme::{self, FOREST, ON_FOREST, ON_FOREST_MUTED},
@@ -144,8 +144,12 @@ fn reading_value(
     units: Units,
     marked: bool,
     large: bool,
+    kind: TemperatureKind,
 ) {
-    ui.label(theme::kicker(label.to_uppercase(), ON_FOREST_MUTED));
+    let heading = ui.label(theme::kicker(label.to_uppercase(), ON_FOREST_MUTED));
+    if kind == TemperatureKind::Midpoint {
+        heading.on_hover_text(TemperatureKind::MIDPOINT_HINT);
+    }
     let text = value.map_or_else(
         || "—".to_owned(),
         |value| {
@@ -169,46 +173,35 @@ fn temperature_rows(
     history_loading: bool,
 ) {
     let inline = ui.available_width() >= INLINE_RANGE_MIN_WIDTH;
-    let highs = TemperatureRange {
-        name: "High",
-        endpoints: history
-            .map(|history| (history.records.lowest_high, history.records.highest_high)),
-        celsius: |weather| weather.high_c,
-        history_loading,
-    };
-    let lows = TemperatureRange {
-        name: reading.low_label(),
-        endpoints: history.map(|history| (history.records.lowest_low, history.records.highest_low)),
-        celsius: |weather| weather.low_c,
-        history_loading,
-    };
-    highs.row(
-        ui,
-        units,
-        reading.high_c,
-        baseline.map(|baseline| baseline.high),
-        inline,
-        reading.marked(),
-    );
-    let separator_space = if inline { 10.0 } else { 6.0 };
-    ui.add_space(separator_space);
-    theme::rule(ui);
-    ui.add_space(separator_space);
-    lows.row(
-        ui,
-        units,
-        reading.low_c,
-        baseline.map(|baseline| baseline.low),
-        inline,
-        reading.marked(),
-    );
+    let separator_space = if inline { 6.0 } else { 4.0 };
+    for (index, kind) in TemperatureKind::ALL.into_iter().enumerate() {
+        if index != 0 {
+            ui.add_space(separator_space);
+            theme::rule(ui);
+            ui.add_space(separator_space);
+        }
+        TemperatureRange {
+            name: reading.temperature_label(kind),
+            endpoints: history.map(|history| history.records.range(kind)),
+            kind,
+            history_loading,
+        }
+        .row(
+            ui,
+            units,
+            reading.temperature(kind),
+            baseline.map(|baseline| baseline.temperature(kind)),
+            inline,
+            reading.marked(),
+        );
+    }
 }
 
-/// A high or low temperature range and the instances that set its endpoints.
+/// A temperature range and the instances that set its endpoints.
 struct TemperatureRange {
     name: &'static str,
     endpoints: Option<(Instance, Instance)>,
-    celsius: fn(Weather) -> f64,
+    kind: TemperatureKind,
     history_loading: bool,
 }
 
@@ -223,7 +216,8 @@ impl TemperatureRange {
         inline: bool,
         marked: bool,
     ) {
-        let reading = |ui: &mut Ui| reading_value(ui, self.name, current, units, marked, inline);
+        let reading =
+            |ui: &mut Ui| reading_value(ui, self.name, current, units, marked, inline, self.kind);
         let departure = |ui: &mut Ui| {
             if let (Some(baseline), Some(current)) = (baseline, current) {
                 departure_blurb(ui, current - baseline.average_c, units);
@@ -264,7 +258,6 @@ impl TemperatureRange {
         selected: Option<f64>,
         baseline: Option<TemperatureBaseline>,
     ) {
-        let celsius = self.celsius;
         let Some((minimum, maximum)) = self.endpoints else {
             // Reserve the track independently of the forecast. This isn't a temperature scale
             // until the historical endpoints are known.
@@ -284,8 +277,8 @@ impl TemperatureRange {
             ui.label(theme::text(label, theme::sans(10.5), ON_FOREST_MUTED));
             return;
         };
-        let lowest = celsius(minimum.weather);
-        let highest = celsius(maximum.weather);
+        let lowest = minimum.weather.temperature(self.kind);
+        let highest = maximum.weather.temperature(self.kind);
         let scale = RangeScale::new(lowest, highest);
         let deviations = deviation_values(baseline, lowest, highest);
         deviation_labels(ui, &scale, units, deviations);

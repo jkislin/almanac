@@ -29,20 +29,25 @@ fn the_two_baselines_use_their_own_inclusive_periods() {
         comparison_period: BaselinePeriod::Historical,
         historical_ready: true,
     };
-    let mut overlays = Overlays::default();
+    let mut overlays = ChartOptions::default();
     assert!(ReferenceLines::new(view, overlays)
         .0
         .iter()
         .all(Option::is_none));
-    overlays.set(BaselinePeriod::Modern, true);
-    overlays.set(BaselinePeriod::Historical, true);
+    overlays.set(ChartLayer::Baseline(BaselinePeriod::Modern), true);
+    overlays.set(ChartLayer::Baseline(BaselinePeriod::Historical), true);
     let [modern, older] = ReferenceLines::new(view, overlays).0.map(Option::unwrap);
     assert_eq!(modern.instance_count, 2);
-    assert_eq!(modern.high.average_c, 27.0);
-    assert_eq!(modern.low.average_c, 16.0);
+    assert_eq!(modern.temperature(TemperatureKind::High).average_c, 27.0);
+    assert_eq!(modern.temperature(TemperatureKind::Low).average_c, 16.0);
+    assert_eq!(
+        modern.temperature(TemperatureKind::Midpoint).average_c,
+        21.5
+    );
     assert_eq!(older.instance_count, 3);
-    assert_eq!(older.high.average_c, 14.0);
-    assert_eq!(older.low.average_c, 6.0);
+    assert_eq!(older.temperature(TemperatureKind::High).average_c, 14.0);
+    assert_eq!(older.temperature(TemperatureKind::Low).average_c, 6.0);
+    assert_eq!(older.temperature(TemperatureKind::Midpoint).average_c, 10.0);
 }
 
 #[test]
@@ -53,9 +58,9 @@ fn the_earlier_overlay_can_wait_for_area_history_without_hiding_the_modern_one()
         comparison_period: BaselinePeriod::Historical,
         historical_ready: false,
     };
-    let mut overlays = Overlays::default();
-    overlays.set(BaselinePeriod::Modern, true);
-    overlays.set(BaselinePeriod::Historical, true);
+    let mut overlays = ChartOptions::default();
+    overlays.set(ChartLayer::Baseline(BaselinePeriod::Modern), true);
+    overlays.set(ChartLayer::Baseline(BaselinePeriod::Historical), true);
     let [modern, older] = ReferenceLines::new(view, overlays).0;
     assert!(modern.is_some());
     assert!(older.is_none());

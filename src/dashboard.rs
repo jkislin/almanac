@@ -18,7 +18,7 @@ use crate::{
 use chrono::{DateTime, Utc};
 use eframe::egui::{FontSelection, Rect, TextWrapMode, Ui, WidgetInfo, WidgetText, WidgetType};
 use temperature_chart::HistoryEntries;
-pub(crate) use temperature_chart::Overlays;
+pub(crate) use temperature_chart::{ChartLayer, ChartOptions};
 
 /// From this width the page splits into a main column and a side column holding the map.
 const TWO_COLUMNS_MIN_WIDTH: f32 = 892.0;
@@ -73,7 +73,7 @@ pub(crate) fn show(
         }
         None
     } else {
-        temperature_chart::show(ui, &display, history, units, weather.overlays, station)
+        temperature_chart::show(ui, &display, history, units, weather.chart_options, station)
     };
 
     header_action
@@ -92,7 +92,7 @@ pub(crate) struct WeatherView<'a> {
     pub(crate) station: StationWeather<'a>,
     pub(crate) now: DateTime<Utc>,
     pub(crate) comparison_period: BaselinePeriod,
-    pub(crate) overlays: Overlays,
+    pub(crate) chart_options: ChartOptions,
 }
 
 #[derive(Clone, Copy)]
@@ -235,7 +235,7 @@ fn reading_and_map(
             if top_gap > 0.0 {
                 atlas_column.add_space(top_gap);
             }
-            let map = atlas.matching_city_card(atlas_column, place, frame.height());
+            let map = atlas.fitted_card(atlas_column, Some(place), frame.height());
             (map, action)
         })
     } else {

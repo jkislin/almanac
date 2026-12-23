@@ -49,16 +49,16 @@ impl Atlas {
         self.show_card(ui, selected, |_, _| map_height)
     }
 
-    /// Match the neighboring day card, counting the map's own border and footer.
-    pub(crate) fn matching_city_card(
+    /// Match the neighboring card, including the map's own heading and footer.
+    pub(crate) fn fitted_card(
         &mut self,
         ui: &mut Ui,
-        place: &Place,
+        selected: Option<&Place>,
         outer_height: f32,
     ) -> Option<&'static Place> {
-        self.show_card(ui, Some(place), |ui, vertical_margin| {
-            let footer = city_footer_height(ui, place) + ui.spacing().item_spacing.y;
-            (outer_height - (vertical_margin + footer)).max(0.0)
+        self.show_card(ui, selected, |ui, heading_and_margins| {
+            let footer = footer_height(ui, selected) + ui.spacing().item_spacing.y;
+            (outer_height - heading_and_margins - footer).max(0.0)
         })
     }
 
@@ -71,11 +71,13 @@ impl Atlas {
         // Inset the untitled city map so it clears the card's rounded corners.
         let frame = theme::card(ui).inner_margin(if selected.is_some() { 6 } else { 0 });
         layout::full_width_frame(ui, frame, |ui| {
+            let top = ui.cursor().top();
             if selected.is_none() {
                 let header = Frame::new().inner_margin(Margin::symmetric(15, 9));
                 layout::full_width_frame(ui, header, home_header);
             }
-            let map_height = height(ui, frame.total_margin().sum().y);
+            let heading_and_margins = ui.cursor().top() - top + frame.total_margin().sum().y;
+            let map_height = height(ui, heading_and_margins);
             let picked = self.view.show(ui, &self.world, map_height, selected);
             map_caption(ui, selected);
             picked
@@ -95,11 +97,11 @@ fn map_caption(ui: &mut Ui, selected: Option<&Place>) {
         .show(ui, |ui| card_caption(ui, selected));
 }
 
-fn city_footer_height(ui: &mut Ui, place: &Place) -> f32 {
+fn footer_height(ui: &mut Ui, selected: Option<&Place>) -> f32 {
     // Measure the actual labels at the final column width without allocating visible space.
-    let mut measure = ui.new_child(UiBuilder::new().id_salt("measure-city-footer").invisible());
+    let mut measure = ui.new_child(UiBuilder::new().id_salt("measure-map-footer").invisible());
     measure.set_width(ui.available_width());
-    map_caption(&mut measure, Some(place));
+    map_caption(&mut measure, selected);
     measure.min_rect().height()
 }
 

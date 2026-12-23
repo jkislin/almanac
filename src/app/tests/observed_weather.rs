@@ -173,7 +173,7 @@ fn shows_the_live_station_temperature_separately_from_cited_daily_history() {
             _ => false,
         })
         .count();
-    assert_eq!(tracks, 2);
+    assert_eq!(tracks, 3);
     assert!(ui.find("1991–2020 baseline").is_some());
     assert!(
         ui.find("The NWS forecast is unavailable.").is_some()
@@ -260,7 +260,7 @@ fn today_upcoming_and_recent_days_show_the_right_kind_of_temperature() {
     };
     ui.hover(forecast_high(&ui));
     assert!(ui
-        .find("Selected year: 2026*  ·  High 77°F  ·  Overnight low 59°F")
+        .find("Selected year: 2026*  ·  High 77°F  ·  Overnight low 59°F  ·  Midpoint 68°F")
         .is_some());
     assert!(ui.find("Latest observation").is_some());
     assert!(ui
@@ -271,7 +271,7 @@ fn today_upcoming_and_recent_days_show_the_right_kind_of_temperature() {
     let current = forecast_high(&ui);
     ui.hover(current);
     assert!(ui
-        .find("Preview year: 2026*  ·  High 77°F  ·  Overnight low 59°F")
+        .find("Preview year: 2026*  ·  High 77°F  ·  Overnight low 59°F  ·  Midpoint 68°F")
         .is_some());
     ui.click_at(current);
     assert_eq!(ui.selected().date(), today);
@@ -282,6 +282,9 @@ fn today_upcoming_and_recent_days_show_the_right_kind_of_temperature() {
     assert!(ui.find("75°F*").is_some());
     assert!(ui.find("OVERNIGHT LOW").is_some());
     assert!(ui.find("—").is_some());
+    assert!(ui
+        .find("Selected year: 2026*  ·  High 75°F  ·  Overnight low —  ·  Midpoint —")
+        .is_some());
     assert!(ui.find("Latest observation").is_none());
 
     ui.choose_day(15);
@@ -312,7 +315,7 @@ fn a_past_gap_can_show_an_archived_forecast_without_creating_an_archive_instance
         .find("* Archived forecast (GFS MOS via Iowa State IEM)")
         .is_some());
     assert!(ui
-        .find("Selected year: 2026*  ·  High 70°F  ·  Morning low 54°F")
+        .find("Selected year: 2026*  ·  High 70°F  ·  Morning low 54°F  ·  Midpoint 62°F")
         .is_some());
     assert!(ui.find("Archived forecast (GFS MOS)").is_some());
     assert!(ui
@@ -346,7 +349,7 @@ fn automatic_prefers_noaa_but_the_source_picker_can_show_the_acis_report() {
         .find("August 16 · 3 archive instances · 1 forecast")
         .is_some());
     assert!(ui
-        .find("Selected year: 2025  ·  High 74°F  ·  Low 59°F")
+        .find("Selected year: 2025  ·  High 74°F  ·  Low 59°F  ·  Midpoint 66°F")
         .is_some());
     ui.choose_year(2016);
     assert_eq!(ui.app.daily_source, DailySource::Automatic);
