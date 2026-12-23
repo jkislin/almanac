@@ -1,7 +1,7 @@
 //! The city and date the user is looking at, whether or not weather data are available.
 
 use crate::{
-    archive::{CalendarDay, DateSpan, Resolution, FIRST_DATE},
+    archive::{CalendarDay, DateSpan, FIRST_DATE, Resolution},
     catalog::Place,
     weather_data::FORECAST_DAYS,
 };

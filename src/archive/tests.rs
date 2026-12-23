@@ -1,6 +1,6 @@
 use super::*;
-use chrono::Datelike;
 use TemperatureKind::{High, Low, Midpoint};
+use chrono::Datelike;
 
 fn date(year: i32, month: u32, day: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(year, month, day).unwrap()
@@ -9,11 +9,7 @@ fn date(year: i32, month: u32, day: u32) -> NaiveDate {
 fn instance(date: NaiveDate, high_c: f64, low_c: f64) -> Instance {
     Instance {
         year: date.year(),
-        weather: Weather {
-            high_c,
-            low_c,
-            precip_mm: None,
-        },
+        weather: Weather { high_c, low_c },
     }
 }
 
@@ -97,11 +93,7 @@ fn records_cover_the_archive_but_the_baseline_uses_only_its_observed_years() {
 fn temperature_deviations_use_the_same_baseline_instances_as_the_averages() {
     let instance = |year, high_c, low_c| Instance {
         year,
-        weather: Weather {
-            high_c,
-            low_c,
-            precip_mm: Some(0.0),
-        },
+        weather: Weather { high_c, low_c },
     };
     let baseline = Baseline::from_instances(
         &[
@@ -128,7 +120,6 @@ fn a_single_baseline_instance_has_no_temperature_spread() {
         weather: Weather {
             high_c: 25.0,
             low_c: 15.0,
-            precip_mm: Some(0.0),
         },
     };
     let baseline = Baseline::from_instances(&[instance], BaselinePeriod::Modern.years()).unwrap();
@@ -213,7 +204,6 @@ fn the_newest_instance_keeps_a_tied_record() {
     let weather = Weather {
         high_c: 20.0,
         low_c: 10.0,
-        precip_mm: Some(0.0),
     };
     let newest = Instance {
         year: 2026,

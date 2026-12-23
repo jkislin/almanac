@@ -1,11 +1,11 @@
 //! Daily source priority and display values, independent of the UI.
 
 use super::{
-    acis::AreaArchive, archived_forecast, ArchivedForecast, AreaReport, Observation, OlderStatus,
-    PointForecast, StationFeeds, Status,
+    ArchivedForecast, AreaReport, Observation, OlderStatus, PointForecast, StationFeeds, Status,
+    acis::AreaArchive, archived_forecast,
 };
 use crate::{
-    archive::{DailyArchive, TemperatureKind, Weather, FIRST_DATE},
+    archive::{DailyArchive, FIRST_DATE, TemperatureKind, Weather},
     catalog::Station,
 };
 use chrono::NaiveDate;
@@ -216,13 +216,13 @@ impl<'a> StationWeather<'a> {
                 return self.area().value()?.get(&date).map(DailyReading::Area);
             }
             DailySource::Forecast => {
-                return self.forecast(date).value().map(DailyReading::Forecast)
+                return self.forecast(date).value().map(DailyReading::Forecast);
             }
             DailySource::ArchivedForecast => {
                 return self
                     .archived_forecast(date)
                     .value()
-                    .map(DailyReading::ArchivedForecast)
+                    .map(DailyReading::ArchivedForecast);
             }
             _ => return None,
         };
@@ -271,8 +271,10 @@ impl DailyReading<'_> {
             Self::Observed { weather, source } => Reading::observed(weather, source),
             Self::Area(report) => Reading::observed(report.weather, DailySource::ThreadEx),
             Self::Forecast(forecast) => Reading {
-                high_c: forecast.day.high_c,
-                low_c: forecast.day.overnight_low_c,
+                high_c: forecast.high.map(|temperature| temperature.celsius),
+                low_c: forecast
+                    .overnight_low
+                    .map(|temperature| temperature.celsius),
                 source: DailySource::Forecast,
             },
             Self::ArchivedForecast(day) => Reading {

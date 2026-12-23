@@ -1,7 +1,7 @@
 //! Chart scales, tick spacing and gridlines. No weather or input handling.
 
 use crate::theme::{self, Palette};
-use eframe::egui::{lerp, pos2, vec2, Align2, Painter, Rect, Stroke};
+use eframe::egui::{Align2, Painter, Rect, Stroke, lerp, pos2, vec2};
 use std::ops::RangeInclusive;
 
 /// Maps calendar years and temperatures (in display units) to plot coordinates.

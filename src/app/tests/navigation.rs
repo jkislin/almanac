@@ -3,7 +3,7 @@
 use super::harness::UiTest;
 use crate::archive::Units;
 use chrono::NaiveDate;
-use eframe::egui::{lerp, pos2, Key, Modifiers};
+use eframe::egui::{Key, Modifiers, lerp, pos2};
 
 fn date(year: i32, month: u32, day: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(year, month, day).unwrap()
@@ -95,9 +95,10 @@ fn the_page_header_shows_the_city_beside_its_region_and_an_ordinal_date() {
     ui.choose_year(2016);
     let date = ui.selected().date();
     assert!(ui.find("August 16th, 2016").is_some());
-    assert!(ui
-        .find(&format!("{} instance", date.format("%A")))
-        .is_none());
+    assert!(
+        ui.find(&format!("{} instance", date.format("%A")))
+            .is_none()
+    );
 }
 
 #[test]
@@ -130,9 +131,10 @@ fn the_date_selector_preserves_february_29_and_skips_non_leap_years() {
     // Years without a February 29 get no marker, so clicking where 2017 would be does nothing.
     ui.scroll_to_history();
     let count = ui.history().instance_count;
-    assert!(ui
-        .find(&format!("February 29 · {count} archive instances"))
-        .is_some());
+    assert!(
+        ui.find(&format!("February 29 · {count} archive instances"))
+            .is_some()
+    );
     let first_label = ui.find("1968").unwrap();
     let last_label = ui.find("2024").unwrap();
     let year_2017_x = lerp(

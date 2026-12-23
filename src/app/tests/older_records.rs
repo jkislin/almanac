@@ -2,7 +2,7 @@
 
 use super::harness::UiTest;
 use crate::{
-    archive::{BaselinePeriod, DailyArchive, Weather, FIRST_DATE, OLDER_FIRST_DATE},
+    archive::{BaselinePeriod, DailyArchive, FIRST_DATE, OLDER_FIRST_DATE, Weather},
     catalog,
     weather_data::OlderStatus,
 };
@@ -113,7 +113,6 @@ fn one_download_supplies_both_older_baselines_and_only_extends_the_selected_city
             Weather {
                 high_c: 10.0,
                 low_c: 0.0,
-                precip_mm: None,
             },
         )]),
     );

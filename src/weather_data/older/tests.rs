@@ -44,7 +44,7 @@ fn the_older_result_is_kept_separately_for_the_requested_station() {
     );
 
     let archive = noaa::parse_range(
-        b"STATION,DATE,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES,PRCP,PRCP_ATTRIBUTES\nUSW00024233,1931-01-01,10,,5,,,\nUSW00024233,1961-01-01,20,,10,,,\n".as_slice(),
+        b"STATION,DATE,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES\nUSW00024233,1931-01-01,10,,5,\nUSW00024233,1961-01-01,20,,10,\n".as_slice(),
         seattle,
         OLDER_FIRST_DATE..=FIRST_DATE.pred_opt().unwrap(),
     ).unwrap();
@@ -75,10 +75,12 @@ fn the_older_result_is_kept_separately_for_the_requested_station() {
         weather.station_weather(miami, today).first_date(),
         FIRST_DATE
     );
-    assert!(weather
-        .station_weather(miami, today)
-        .observation(OLDER_FIRST_DATE)
-        .is_none());
+    assert!(
+        weather
+            .station_weather(miami, today)
+            .observation(OLDER_FIRST_DATE)
+            .is_none()
+    );
 }
 
 #[test]

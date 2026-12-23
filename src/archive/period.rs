@@ -1,6 +1,6 @@
 //! Summarize daily observations and apply the selected period's coverage rule.
 
-use super::{DateSpan, Resolution, Weather, OLDER_FIRST_DATE};
+use super::{DateSpan, OLDER_FIRST_DATE, Resolution, Weather};
 use chrono::NaiveDate;
 
 const MIN_COVERAGE_PERCENT: usize = 70;
@@ -25,7 +25,6 @@ impl PeriodAverage {
         let total_days = span.len();
         let finished = span.end < today;
         let (mut high, mut low, mut count) = (0.0, 0.0, 0);
-        let mut precip = Some(0.0);
         for day in span
             .days()
             .skip_while(|&date| date < OLDER_FIRST_DATE)
@@ -34,9 +33,6 @@ impl PeriodAverage {
         {
             high += day.high_c;
             low += day.low_c;
-            precip = precip
-                .zip(day.precip_mm)
-                .map(|(total, amount)| total + amount);
             count += 1;
         }
 
@@ -44,8 +40,6 @@ impl PeriodAverage {
             weather: (count != 0).then(|| Weather {
                 high_c: high / count as f64,
                 low_c: low / count as f64,
-                // Don't present a partial sum as the total precipitation for a period.
-                precip_mm: precip.filter(|_| count == total_days),
             }),
             observed_days: count,
             total_days,

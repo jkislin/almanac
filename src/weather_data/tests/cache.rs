@@ -165,7 +165,6 @@ fn a_recent_chart_gap_waits_for_observations_and_is_skipped_when_filled() {
     let observation = Weather {
         high_c: 25.0,
         low_c: 15.0,
-        precip_mm: None,
     };
     let mut feeds = StationFeeds {
         archive: ready(DailyArchive::from([(selected, observation)])),

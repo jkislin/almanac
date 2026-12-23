@@ -1,6 +1,6 @@
 //! The bundled world map: land, lakes and country borders from Natural Earth.
 
-use super::projection::{project, Transform};
+use super::projection::{Transform, project};
 use crate::theme::MapColors;
 use eframe::egui::{self, Color32, Painter, Pos2, Rect, Stroke};
 use std::ops::Range;

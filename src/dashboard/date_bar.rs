@@ -1,14 +1,14 @@
 //! Date and period controls for the city header.
 
 use crate::{
-    archive::{max_days_in_month, CalendarDay, CalendarWeek, DateSpan, Resolution, Season},
+    archive::{CalendarDay, CalendarWeek, DateSpan, Resolution, Season, max_days_in_month},
     icons::Icon,
     selection::Selection,
     theme,
     weather_data::CoveredPeriods,
 };
 use chrono::{Datelike, NaiveDate};
-use eframe::egui::{vec2, Button, ComboBox, Grid, Ui};
+use eframe::egui::{Button, ComboBox, Grid, Ui, vec2};
 
 #[cfg(test)]
 mod tests;

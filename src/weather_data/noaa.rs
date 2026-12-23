@@ -1,6 +1,6 @@
 //! NOAA NCEI Access Data Service: completed daily station reports in metric units.
 
-use super::{bounded_body, FetchResult};
+use super::{FetchResult, bounded_body, usable_celsius};
 use crate::{
     archive::{DailyArchive, Weather},
     catalog::Station,
@@ -35,7 +35,7 @@ pub(super) fn fetch_range(
             ("stations", station.ghcn_id),
             ("startDate", &start),
             ("endDate", &end),
-            ("dataTypes", "TMAX,TMIN,PRCP"),
+            ("dataTypes", "TMAX,TMIN"),
             ("units", "metric"),
             ("includeAttributes", "true"),
             ("format", "csv"),
@@ -53,14 +53,10 @@ struct DailyRow {
     high: Option<f64>,
     #[serde(rename = "TMIN")]
     low: Option<f64>,
-    #[serde(rename = "PRCP")]
-    precipitation: Option<f64>,
     #[serde(rename = "TMAX_ATTRIBUTES")]
     high_flags: String,
     #[serde(rename = "TMIN_ATTRIBUTES")]
     low_flags: String,
-    #[serde(rename = "PRCP_ATTRIBUTES")]
-    precipitation_flags: String,
 }
 
 #[cfg(test)]
@@ -104,28 +100,13 @@ pub(super) fn parse_range(
             continue;
         }
 
-        // This chart requires a pair of observed temperatures. Missing or flagged precipitation
-        // does not invalidate an otherwise good temperature pair.
-        let high =
-            quality_checked(row.high, &row.high_flags).filter(|c| (-100.0..=70.0).contains(c));
-        let low = quality_checked(row.low, &row.low_flags).filter(|c| (-100.0..=70.0).contains(c));
+        let high = quality_checked(row.high, &row.high_flags);
+        let low = quality_checked(row.low, &row.low_flags);
         let (Some(high_c), Some(low_c)) = (high, low) else {
             continue;
         };
         if low_c <= high_c {
-            let precip_mm =
-                quality_checked(row.precipitation, &row.precipitation_flags).filter(|&mm| {
-                    mm >= 0.0
-                        && !matches!(row.precipitation_flags.split(',').next(), Some("I" | "P"))
-                });
-            days.insert(
-                date,
-                Weather {
-                    high_c,
-                    low_c,
-                    precip_mm,
-                },
-            );
+            days.insert(date, Weather { high_c, low_c });
         }
     }
     Ok(days)
@@ -140,5 +121,5 @@ fn quality_checked(value: Option<f64>, flags: &str) -> Option<f64> {
     {
         return None;
     }
-    value.filter(|value| value.is_finite() && *value != -9999.0)
+    value.and_then(usable_celsius)
 }

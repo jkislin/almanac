@@ -13,7 +13,7 @@ use crate::{
     weather_data::Reading,
 };
 use eframe::egui::{
-    lerp, pos2, vec2, Align, Color32, Frame, Layout, Margin, Painter, Pos2, Rect, Sense, Stroke, Ui,
+    Align, Color32, Frame, Layout, Margin, Painter, Pos2, Rect, Sense, Stroke, Ui, lerp, pos2, vec2,
 };
 use std::cmp::Ordering;
 

@@ -8,8 +8,8 @@ mod units;
 mod tests;
 
 pub(crate) use calendar::{
-    max_days_in_month, CalendarDay, CalendarWeek, DateSpan, Resolution, Season, FIRST_DATE,
-    OLDER_FIRST_DATE,
+    CalendarDay, CalendarWeek, DateSpan, FIRST_DATE, OLDER_FIRST_DATE, Resolution, Season,
+    max_days_in_month,
 };
 pub(crate) use period::PeriodAverage;
 pub(crate) use units::Units;
@@ -99,13 +99,11 @@ impl TemperatureKind {
     }
 }
 
-/// One day's weather, in metric units.
+/// A daily high/low pair or their period averages, in Celsius.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Weather {
     pub(crate) high_c: f64,
     pub(crate) low_c: f64,
-    /// Missing precipitation is not a measurement of zero.
-    pub(crate) precip_mm: Option<f64>,
 }
 
 impl Weather {

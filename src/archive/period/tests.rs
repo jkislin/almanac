@@ -11,7 +11,6 @@ fn weather(date: NaiveDate) -> Weather {
     Weather {
         high_c,
         low_c: high_c - 10.0,
-        precip_mm: Some(1.0),
     }
 }
 
@@ -28,7 +27,6 @@ fn an_in_progress_week_uses_only_completed_local_days() {
     assert_eq!(values.high_c, 12.0);
     assert_eq!(values.low_c, 2.0);
     assert_eq!(values.temperature(TemperatureKind::Midpoint), 7.0);
-    assert_eq!(values.precip_mm, None);
 
     let first_day = PeriodAverage::from_days(week, january(1), |_| panic!("today is not complete"));
     assert!(first_day.weather(Resolution::Week).is_none());
@@ -48,9 +46,6 @@ fn finished_weeks_require_at_least_seventy_percent_coverage() {
         assert_eq!(average.minimum_days(), 5);
         assert_eq!(average.observed_days, count as usize);
         assert_eq!(average.weather(Resolution::Week).is_some(), count >= 5);
-        if let Some(values) = average.weather(Resolution::Week) {
-            assert_eq!(values.precip_mm, (count == 7).then_some(7.0));
-        }
     }
     let last = CalendarWeek::all().last().unwrap();
     for (year, minimum) in [(2026, 6), (2024, 7)] {

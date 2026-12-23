@@ -16,7 +16,7 @@ mod tests;
 
 pub(crate) use acis::AreaReport;
 pub(crate) use archived_forecast::ArchivedForecast;
-pub(crate) use forecast::{forecast_url, PointForecast, FORECAST_DAYS};
+pub(crate) use forecast::{FORECAST_DAYS, PointForecast, forecast_url};
 pub(crate) use nws::observation_url;
 pub(crate) use older::OlderStatus;
 pub(crate) use periods::{CoveredPeriods, ObservationSite, ObservedPeriod};
@@ -49,6 +49,15 @@ const USER_AGENT: &str = concat!(
 );
 
 type FetchResult<T> = Result<T, Box<dyn std::error::Error>>;
+
+/// Reject missing sentinels, nonfinite values, and implausible temperatures at the feed boundary.
+fn usable_celsius(value: f64) -> Option<f64> {
+    (-100.0..=70.0).contains(&value).then_some(value)
+}
+
+fn fahrenheit_to_celsius(value: f64) -> f64 {
+    (value - 32.0) / 1.8
+}
 
 /// Shared response limit; each feed still defines its URL, query, and parser.
 fn bounded_body(
@@ -409,16 +418,31 @@ impl WeatherData {
     }
 
     #[cfg(test)]
-    pub(crate) fn load_fixture(
+    pub(crate) fn load_archive_fixture(
         &mut self,
         station: &Station,
         csv: &str,
-        json: &str,
         through: NaiveDate,
     ) {
         let feeds = self.stations.entry(station.ghcn_id).or_default();
         feeds.archive.value = Some(noaa::parse(csv.as_bytes(), station, through).unwrap());
-        feeds.current.value = Some(nws::parse(json.as_bytes()).unwrap());
+    }
+
+    #[cfg(test)]
+    pub(crate) fn load_observation_fixture(
+        &mut self,
+        station: &Station,
+        reported_at: DateTime<Utc>,
+        temperature_c: f64,
+    ) {
+        self.stations
+            .entry(station.ghcn_id)
+            .or_default()
+            .current
+            .value = Some(Observation {
+            reported_at,
+            temperature_c,
+        });
     }
 
     #[cfg(test)]

@@ -5,7 +5,7 @@ use crate::{
     archive::{BaselinePeriod, TemperatureKind, Units},
     theme::Palette,
 };
-use eframe::egui::{lerp, pos2, vec2, Mesh, Shape};
+use eframe::egui::{Mesh, Shape, lerp, pos2, vec2};
 
 #[test]
 fn the_location_map_shows_coordinates_in_the_footer_instead_of_a_title() {
@@ -332,19 +332,21 @@ fn chart_controls_can_isolate_temperatures_show_only_averages_or_hide_everything
     ui.click("Midpoints");
     assert_eq!(baseline_colors(&ui), [Palette::LIGHT.hot].into());
     assert!(ui.find("Daily low").is_none());
-    assert!(ui
-        .circles(2.0)
-        .iter()
-        .any(|marker| marker.fill == Palette::LIGHT.hot));
+    assert!(
+        ui.circles(2.0)
+            .iter()
+            .any(|marker| marker.fill == Palette::LIGHT.hot)
+    );
 
     ui.click("Lows");
     ui.click("Highs");
     assert_eq!(baseline_colors(&ui), [Palette::LIGHT.cold].into());
     assert!(ui.find("Daily high").is_none());
-    assert!(!ui
-        .circles(2.0)
-        .iter()
-        .any(|marker| marker.fill == Palette::LIGHT.hot));
+    assert!(
+        !ui.circles(2.0)
+            .iter()
+            .any(|marker| marker.fill == Palette::LIGHT.hot)
+    );
 
     ui.click("Midpoints");
     ui.click("Daily readings");
@@ -352,9 +354,10 @@ fn chart_controls_can_isolate_temperatures_show_only_averages_or_hide_everything
         baseline_colors(&ui),
         [Palette::LIGHT.cold, Palette::LIGHT.midpoint].into()
     );
-    assert!(ui
-        .find("Hover for temperatures. Click a year to open its instance.")
-        .is_none());
+    assert!(
+        ui.find("Hover for temperatures. Click a year to open its instance.")
+            .is_none()
+    );
     assert!(
         !ui.output.shapes.iter().any(|clipped| match &clipped.shape {
             Shape::Rect(shape) => shape.fill == Palette::LIGHT.cold,
@@ -383,9 +386,10 @@ fn temperature_history_plots_the_selected_day_in_both_units_and_opens_a_year() {
     let today = ui.selected().today();
 
     ui.scroll_to_history();
-    assert!(ui
-        .find(&format!("August 16 · {count} archive instances"))
-        .is_some());
+    assert!(
+        ui.find(&format!("August 16 · {count} archive instances"))
+            .is_some()
+    );
     assert!(ui.find("YEAR BY YEAR").is_none());
     assert!(ui.find("Daily high").is_some());
     assert!(ui.find("Daily low").is_some());

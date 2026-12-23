@@ -1,7 +1,7 @@
 //! The temperature scale shared by a range track and its markers.
 
 use crate::archive::TemperatureBaseline;
-use eframe::egui::{lerp, pos2, Color32, Mesh, Painter, Rect, Shape};
+use eframe::egui::{Color32, Mesh, Painter, Rect, Shape, lerp, pos2};
 
 #[cfg(test)]
 mod tests;

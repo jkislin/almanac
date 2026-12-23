@@ -20,8 +20,8 @@ use crate::{
 };
 use chrono::{DateTime, Utc};
 use eframe::egui::{
-    vec2, Align, FontSelection, Layout, Rect, Separator, TextWrapMode, Ui, WidgetInfo, WidgetText,
-    WidgetType,
+    Align, FontSelection, Layout, Rect, Separator, TextWrapMode, Ui, WidgetInfo, WidgetText,
+    WidgetType, vec2,
 };
 use temperature_chart::HistoryEntries;
 pub(crate) use temperature_chart::{ChartLayer, ChartOptions};

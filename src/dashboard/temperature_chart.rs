@@ -21,7 +21,7 @@ use crate::{
 };
 use chrono::NaiveDate;
 use eframe::egui::{
-    vec2, Color32, CursorIcon, Margin, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui,
+    Color32, CursorIcon, Margin, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, vec2,
 };
 
 /// From this width the back button fits beside the title.

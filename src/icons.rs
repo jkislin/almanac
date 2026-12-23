@@ -1,6 +1,6 @@
 //! Small line icons drawn with egui's painter so no image files are needed.
 
-use eframe::egui::{self, vec2, Color32, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2};
+use eframe::egui::{self, Color32, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2, vec2};
 
 /// The line icons used by the app's controls and panels.
 #[derive(Clone, Copy)]

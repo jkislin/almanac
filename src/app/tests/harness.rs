@@ -8,10 +8,11 @@ use crate::{
 };
 use chrono::{DateTime, Datelike, TimeZone, Utc};
 use eframe::egui::{
+    Color32, Context, Event, FullOutput, Key, Modifiers, PointerButton, Pos2, RawInput, Rect,
+    Shape, Theme, Vec2,
     accesskit::Role,
     epaint::{CircleShape, ColorMode, RectShape, TextShape},
-    pos2, vec2, Color32, Context, Event, FullOutput, Key, Modifiers, PointerButton, Pos2, RawInput,
-    Rect, Shape, Theme, Vec2,
+    pos2, vec2,
 };
 use std::collections::HashSet;
 

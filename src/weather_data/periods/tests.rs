@@ -6,28 +6,30 @@ fn date(year: i32, month: u32, day: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(year, month, day).unwrap()
 }
 
-const CURRENT: &str = r#"{"properties":{"timestamp":"2026-01-07T19:00:00Z","temperature":{"unitCode":"wmoUnit:degC","value":70.0}}}"#;
-
 #[test]
 fn an_observed_week_prefers_noaa_uses_preliminary_gaps_and_ignores_all_forecasts() {
     let place = catalog::search("Seattle")[0];
     let today = date(2026, 1, 8);
     let mut weather = WeatherData::offline();
-    weather.load_fixture(
+    weather.load_archive_fixture(
         &place.station,
-        "STATION,DATE,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES,PRCP,PRCP_ATTRIBUTES\n\
-         USW00024233,2026-01-01,10,,0,,,\n\
-         USW00024233,2026-01-02,10,,0,,,\n\
-         USW00024233,2026-01-03,10,,0,,,\n\
-         USW00024233,2026-01-04,10,,0,,,\n",
-        CURRENT,
+        "STATION,DATE,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES\n\
+         USW00024233,2026-01-01,10,,0,\n\
+         USW00024233,2026-01-02,10,,0,\n\
+         USW00024233,2026-01-03,10,,0,\n\
+         USW00024233,2026-01-04,10,,0,\n",
         today,
+    );
+    weather.load_observation_fixture(
+        &place.station,
+        Utc.with_ymd_and_hms(2026, 1, 8, 19, 0, 0).unwrap(),
+        70.0,
     );
     weather.load_recent_fixture(
         place,
         r#"{"meta":{"sids":["USW00024233 6"]},"data":[
-          ["2026-01-04",["104"," "],["86"," "],["M","M"]],
-          ["2026-01-05",["68"," "],["50"," "],["0"," "]]]}"#,
+          ["2026-01-04",["104"," "],["86"," "]],
+          ["2026-01-05",["68"," "],["50"," "]]]}"#,
         r#"{"properties":{"updateTime":"2026-01-06T12:00:00Z",
             "maxTemperature":{"uom":"wmoUnit:degC","values":[{"validTime":"2026-01-06T16:00:00Z/PT12H","value":60}]},
             "minTemperature":{"uom":"wmoUnit:degC","values":[{"validTime":"2026-01-07T03:00:00Z/PT12H","value":50}]}}}"#,
@@ -61,7 +63,6 @@ fn an_observed_week_prefers_noaa_uses_preliminary_gaps_and_ignores_all_forecasts
     assert!(period.sources.noaa && period.sources.acis && !period.sources.area);
     let average = period.average.weather(Resolution::Week).unwrap();
     assert_eq!((average.high_c, average.low_c), (12.0, 2.0));
-    assert_eq!(average.precip_mm, None);
 }
 
 #[test]
@@ -69,19 +70,18 @@ fn saranac_lake_can_keep_both_sites_visible_in_a_week_crossing_the_handoff() {
     let place = catalog::search("Saranac Lake")[0];
     let mut weather = WeatherData::offline();
     let today = date(2026, 1, 8);
-    weather.load_fixture(
+    weather.load_archive_fixture(
         &place.station,
-        "STATION,DATE,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES,PRCP,PRCP_ATTRIBUTES\n\
-         USW00094740,1998-06-06,24,,14,,,\n\
-         USW00094740,1998-06-07,24,,14,,0,\n",
-        CURRENT,
+        "STATION,DATE,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES\n\
+         USW00094740,1998-06-06,24,,14,\n\
+         USW00094740,1998-06-07,24,,14,\n",
         today,
     );
     weather.load_area_fixture(
         &place.station,
         r#"{"meta":{"sids":["SLKthr 9"]},"data":[
-        ["1998-06-04",["68"," ","USC00306957"],["50"," ","USC00306957"],["0"," ","USC00306957"]],
-        ["1998-06-05",["68"," ","USC00306957"],["50"," ","USC00306957"],["0"," ","USC00306957"]]
+        ["1998-06-04",["68"," ","USC00306957"],["50"," ","USC00306957"]],
+        ["1998-06-05",["68"," ","USC00306957"],["50"," ","USC00306957"]]
     ]}"#,
     );
     let station = weather.station_weather(&place.station, today);
@@ -94,9 +94,5 @@ fn saranac_lake_can_keep_both_sites_visible_in_a_week_crossing_the_handoff() {
     assert_eq!(
         period.average.weather(Resolution::Week).unwrap().high_c,
         22.0
-    );
-    assert_eq!(
-        period.average.weather(Resolution::Week).unwrap().precip_mm,
-        None
     );
 }

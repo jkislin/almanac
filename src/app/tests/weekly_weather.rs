@@ -6,8 +6,8 @@ use crate::{
     catalog,
     theme::Palette,
 };
-use chrono::{NaiveDate, TimeZone, Utc};
-use eframe::egui::{vec2, Modifiers};
+use chrono::{NaiveDate, TimeDelta, TimeZone, Utc};
+use eframe::egui::{Modifiers, vec2};
 use std::fmt::Write;
 
 fn date(year: i32, month: u32, day: u32) -> NaiveDate {
@@ -20,9 +20,7 @@ fn seattle_weeks(width: f32, height: f32) -> UiTest {
     let place = catalog::search("Seattle")[0];
     let today = place.local_day(ui.now);
     let week = CalendarWeek::from(today);
-    let mut daily = String::from(
-        "STATION,DATE,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES,PRCP,PRCP_ATTRIBUTES\n",
-    );
+    let mut daily = String::from("STATION,DATE,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES\n");
     for (year, count, high, low) in [
         (1975, 7, 10, 0),
         (2009, 5, 18, 8),
@@ -31,12 +29,15 @@ fn seattle_weeks(width: f32, height: f32) -> UiTest {
         (2026, 2, 30, 20),
     ] {
         for day in week.in_year(year).unwrap().days().take(count) {
-            writeln!(daily, "{},{day},{high},,{low},,1,", place.station.ghcn_id).unwrap();
+            writeln!(daily, "{},{day},{high},,{low},", place.station.ghcn_id).unwrap();
         }
     }
-    ui.app.weather.load_fixture(&place.station, &daily,
-        r#"{"properties":{"timestamp":"2026-03-28T18:00:00Z","temperature":{"unitCode":"wmoUnit:degC","value":70.0}}}"#,
-        today.pred_opt().unwrap());
+    ui.app
+        .weather
+        .load_archive_fixture(&place.station, &daily, today.pred_opt().unwrap());
+    ui.app
+        .weather
+        .load_observation_fixture(&place.station, ui.now - TimeDelta::hours(1), 70.0);
     ui.app.weather.load_recent_fixture(place,
         r#"{"meta":{"sids":["USW00024233 6"]},"data":[]}"#,
         r#"{"properties":{"updateTime":"2026-03-28T14:00:00Z","maxTemperature":{"uom":"wmoUnit:degC","values":[{"validTime":"2026-03-28T15:00:00Z/PT12H","value":55}]},"minTemperature":{"uom":"wmoUnit:degC","values":[{"validTime":"2026-03-29T02:00:00Z/PT12H","value":40}]}}}"#,
@@ -89,13 +90,15 @@ fn the_week_view_uses_finished_years_and_opens_the_same_week_from_its_chart() {
     ui.choose_year(2009);
     assert_eq!(ui.selected().date(), date(2009, 3, 26));
     assert!(ui.find("Mar 26–Apr 1, 2009").is_some());
-    assert!(ui
-        .text_positions("Mar 26–Apr 1 · 5/7 days observed")
-        .next()
-        .is_some());
-    assert!(ui
-        .find("Selected year: 2009  ·  Avg. high 18°C  ·  Avg. midpoint 13°C  ·  Avg. low 8°C")
-        .is_some());
+    assert!(
+        ui.text_positions("Mar 26–Apr 1 · 5/7 days observed")
+            .next()
+            .is_some()
+    );
+    assert!(
+        ui.find("Selected year: 2009  ·  Avg. high 18°C  ·  Avg. midpoint 13°C  ·  Avg. low 8°C")
+            .is_some()
+    );
     assert!(ui.find("Avg. 18°C").is_some());
     ui.click("1961–1990");
     assert!(ui.find("Avg. 10°C").is_some());
@@ -133,9 +136,10 @@ fn week_selection_supports_the_full_archive_and_never_offers_future_weeks() {
         ui.choose_year(2025);
         assert!(ui.find("Mar 26–Apr 1, 2025").is_some());
         ui.scroll_at(eframe::egui::pos2(width - 17.0, height / 2.0), -240.0);
-        assert!(ui
-            .find("Not enough observations to average this week (at least 5 days needed).")
-            .is_some());
+        assert!(
+            ui.find("Not enough observations to average this week (at least 5 days needed).")
+                .is_some()
+        );
     }
 }
 
@@ -165,21 +169,20 @@ fn the_current_week_joins_history_when_it_ends_and_not_before() {
     ui.click("Week");
     let place = ui.selected().place();
     let span = ui.selected().period();
-    let mut daily = String::from(
-        "STATION,DATE,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES,PRCP,PRCP_ATTRIBUTES\n",
-    );
+    let mut daily = String::from("STATION,DATE,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES\n");
     for day in span.days().take(5) {
-        writeln!(daily, "{},{day},30,,20,,,", place.station.ghcn_id).unwrap();
+        writeln!(daily, "{},{day},30,,20,", place.station.ghcn_id).unwrap();
     }
-    ui.app.weather.load_fixture(&place.station, &daily,
-        r#"{"properties":{"timestamp":"2026-03-28T18:00:00Z","temperature":{"unitCode":"wmoUnit:degC","value":70.0}}}"#,
-        span.end);
+    ui.app
+        .weather
+        .load_archive_fixture(&place.station, &daily, span.end);
     ui.now = Utc.with_ymd_and_hms(2026, 4, 1, 19, 0, 0).unwrap();
     ui.frame(vec![], Modifiers::NONE);
     assert!(ui.find("Week to date · 5/7 days observed").is_some());
-    assert!(ui
-        .find("No finished weeks with enough observations for Week 13.")
-        .is_some());
+    assert!(
+        ui.find("No finished weeks with enough observations for Week 13.")
+            .is_some()
+    );
 
     ui.now = Utc.with_ymd_and_hms(2026, 4, 2, 19, 0, 0).unwrap();
     ui.frame(vec![], Modifiers::NONE);

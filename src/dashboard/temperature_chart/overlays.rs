@@ -3,11 +3,11 @@
 use super::{Axes, Series};
 use crate::{
     archive::{Baseline, BaselinePeriod, Resolution, TemperatureKind, Units},
-    dashboard::{older_archive_note, HistoryView},
+    dashboard::{HistoryView, older_archive_note},
     theme,
     weather_data::OlderStatus,
 };
-use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Sense, Shape, Stroke, Ui};
+use eframe::egui::{Color32, Painter, Pos2, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
 
 fn paint_line(period: BaselinePeriod, painter: &Painter, line: &[Pos2], color: Color32) {
     let (length, gap) = match period {

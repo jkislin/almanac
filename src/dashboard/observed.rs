@@ -43,19 +43,20 @@ pub(super) fn forecast_source(
     station: &Station,
     forecast: &PointForecast,
 ) {
-    let updated = format!(
-        "Updated {}",
+    let updated = |issued_at| {
         place
-            .local_time(forecast.issued_at)
+            .local_time(issued_at)
             .format("%b %-d, %-I:%M %p %Z")
-    );
-    let time = if let Some(earlier) = forecast.earlier_issue {
-        format!(
-            "{updated}. One temperature is from the earlier {} forecast.",
-            place.local_time(earlier).format("%b %-d, %-I:%M %p %Z")
-        )
-    } else {
-        updated
+            .to_string()
+    };
+    let time = match (forecast.high, forecast.overnight_low) {
+        (Some(high), Some(low)) if high.issued_at != low.issued_at => format!(
+            "Daytime high updated {}. Overnight low updated {}.",
+            updated(high.issued_at),
+            updated(low.issued_at),
+        ),
+        (Some(value), _) | (_, Some(value)) => format!("Updated {}", updated(value.issued_at)),
+        (None, None) => return,
     };
     forecast_credit(
         ui,

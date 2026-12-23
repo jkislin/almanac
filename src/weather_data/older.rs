@@ -1,6 +1,6 @@
 //! Opt-in, station-specific archive requests for 1931–1960.
 
-use super::{acis, noaa, FetchResult, Station, StationWeather, WeatherData};
+use super::{FetchResult, Station, StationWeather, WeatherData, acis, noaa};
 use crate::archive::{DailyArchive, FIRST_DATE, OLDER_FIRST_DATE};
 use chrono::{Datelike, NaiveDate};
 use std::{ops::RangeInclusive, sync::mpsc::TryRecvError};

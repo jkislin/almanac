@@ -1,4 +1,4 @@
-use super::{forecast_legend, Axes, HistoryEntries, FORECAST_DIAMOND_RADIUS};
+use super::{Axes, FORECAST_DIAMOND_RADIUS, HistoryEntries, forecast_legend};
 use crate::{
     catalog,
     selection::Selection,
@@ -6,7 +6,7 @@ use crate::{
     weather_data::{DailySource, WeatherData},
 };
 use chrono::{NaiveDate, TimeZone, Utc};
-use eframe::egui::{pos2, vec2, CentralPanel, Context, Rect, Shape};
+use eframe::egui::{CentralPanel, Context, Rect, Shape, pos2, vec2};
 
 #[test]
 fn picking_a_year_inverts_the_horizontal_scale() {
@@ -50,10 +50,12 @@ fn the_forecast_legend_draws_a_diamond_with_room_for_its_outline() {
         vec2(radius, 0.0),
         vec2(0.0, radius),
     ] {
-        assert!(marker
-            .points
-            .iter()
-            .any(|point| point.distance(center + offset) < 0.01));
+        assert!(
+            marker
+                .points
+                .iter()
+                .any(|point| point.distance(center + offset) < 0.01)
+        );
     }
     assert_eq!(marker.fill, Palette::LIGHT.card);
 }
@@ -66,14 +68,14 @@ fn a_forecast_inside_the_baseline_is_an_entry_but_not_an_observation() {
     let today = selection.today();
     let station = &place.station;
     let mut weather = WeatherData::offline();
-    weather.load_fixture(
+    weather.load_archive_fixture(
         station,
-        "STATION,DATE,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES,PRCP,PRCP_ATTRIBUTES\n\
-         USW00024233,2016-08-16,22,,14,,,\n\
-         USW00024233,2018-08-16,20,,10,,,\n",
-        r#"{"properties":{"timestamp":"2026-08-16T19:00:00Z","temperature":{"unitCode":"wmoUnit:degC","value":26.0}}}"#,
+        "STATION,DATE,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES\n\
+         USW00024233,2016-08-16,22,,14,\n\
+         USW00024233,2018-08-16,20,,10,\n",
         today.pred_opt().unwrap(),
     );
+    weather.load_observation_fixture(station, now - chrono::TimeDelta::hours(1), 26.0);
     weather.load_archived_forecast_fixture(
         place,
         NaiveDate::from_ymd_opt(2017, 8, 16).unwrap(),

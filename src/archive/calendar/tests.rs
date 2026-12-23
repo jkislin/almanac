@@ -25,9 +25,10 @@ fn numbered_weeks_cover_each_year_without_gaps_or_overlap() {
         assert_eq!(days.len(), year_days);
         assert_eq!(days.first(), Some(&date(year, 1, 1)));
         assert_eq!(days.last(), Some(&date(year, 12, 31)));
-        assert!(days
-            .windows(2)
-            .all(|pair| pair[0].succ_opt() == Some(pair[1])));
+        assert!(
+            days.windows(2)
+                .all(|pair| pair[0].succ_opt() == Some(pair[1]))
+        );
     }
 }
 
@@ -88,7 +89,9 @@ fn meteorological_winter_has_one_year_label_on_both_sides_of_new_year() {
             },
         ]
     );
-    assert!(seasons
-        .windows(2)
-        .all(|pair| pair[0].end.succ_opt() == Some(pair[1].start)));
+    assert!(
+        seasons
+            .windows(2)
+            .all(|pair| pair[0].end.succ_opt() == Some(pair[1].start))
+    );
 }

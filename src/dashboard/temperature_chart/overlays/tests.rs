@@ -4,11 +4,7 @@ use crate::archive::{Instance, TemperatureHistory, Weather};
 fn instance(year: i32, high_c: f64, low_c: f64) -> Instance {
     Instance {
         year,
-        weather: Weather {
-            high_c,
-            low_c,
-            precip_mm: None,
-        },
+        weather: Weather { high_c, low_c },
     }
 }
 
@@ -33,10 +29,12 @@ fn all_four_overlays_use_their_own_baselines() {
         station_archive_ready: true,
     };
     let mut overlays = ChartOptions::default();
-    assert!(ReferenceLines::new(view, overlays)
-        .0
-        .iter()
-        .all(Option::is_none));
+    assert!(
+        ReferenceLines::new(view, overlays)
+            .0
+            .iter()
+            .all(Option::is_none)
+    );
     for period in BaselinePeriod::ALL {
         overlays.set(ChartLayer::Baseline(period), true);
     }

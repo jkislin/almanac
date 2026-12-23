@@ -1,7 +1,7 @@
 //! History display data, separate from the observed readings used for archive statistics.
 
 use crate::{
-    archive::{DateSpan, Instance, Resolution, TemperatureHistory, OLDER_FIRST_DATE},
+    archive::{DateSpan, Instance, OLDER_FIRST_DATE, Resolution, TemperatureHistory},
     dashboard::date_bar::{date_span_label, period_label},
     selection::Selection,
     weather_data::{DailySource, ObservationSite, ObservedPeriod, Reading, StationWeather},

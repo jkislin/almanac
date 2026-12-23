@@ -1,4 +1,4 @@
-use super::{install, Palette, FOREST, ON_FOREST, ON_FOREST_MUTED};
+use super::{FOREST, ON_FOREST, ON_FOREST_MUTED, Palette, install};
 use eframe::egui::{Color32, Context, Theme};
 
 /// The WCAG contrast ratio of two colors: 1 for identical colors, 21 for black on white.

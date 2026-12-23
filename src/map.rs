@@ -8,7 +8,7 @@ mod world;
 mod tests;
 
 use crate::{
-    catalog::{Place, PLACES},
+    catalog::{PLACES, Place},
     layout, theme,
 };
 use eframe::egui::{Frame, Margin, Ui, UiBuilder};

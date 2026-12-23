@@ -4,11 +4,11 @@ mod palette;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use palette::{colors, MapColors, Palette, FOREST, ON_FOREST, ON_FOREST_MUTED};
+pub(crate) use palette::{FOREST, MapColors, ON_FOREST, ON_FOREST_MUTED, Palette, colors};
 
 use eframe::egui::{
-    self, vec2, Button, Color32, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin,
-    Response, RichText, Stroke, SystemTheme, Theme, Ui, ViewportCommand,
+    self, Button, Color32, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, Response,
+    RichText, Stroke, SystemTheme, Theme, Ui, ViewportCommand, vec2,
 };
 use std::sync::Arc;
 

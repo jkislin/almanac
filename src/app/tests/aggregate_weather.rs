@@ -2,8 +2,8 @@
 
 use super::harness::UiTest;
 use crate::{archive::Resolution, catalog, theme::Palette};
-use chrono::{NaiveDate, TimeZone, Utc};
-use eframe::egui::{vec2, Modifiers};
+use chrono::{NaiveDate, TimeDelta, TimeZone, Utc};
+use eframe::egui::{Modifiers, vec2};
 use std::fmt::Write;
 
 fn date(year: i32, month: u32, day: u32) -> NaiveDate {
@@ -17,9 +17,7 @@ fn seattle_with_winters(width: f32, december_day: u32) -> UiTest {
         .unwrap();
     let place = catalog::search("Seattle")[0];
     let today = place.local_day(ui.now);
-    let mut daily = String::from(
-        "STATION,DATE,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES,PRCP,PRCP_ATTRIBUTES\n",
-    );
+    let mut daily = String::from("STATION,DATE,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES\n");
     // Three qualifying winters, one sparse winter, and December of this winter only.
     for (year, days, temperatures) in [
         (1975, 90, (10, 0)),
@@ -31,19 +29,22 @@ fn seattle_with_winters(width: f32, december_day: u32) -> UiTest {
         let span = Resolution::Season.span(date(year, 1, 1));
         for day in span.days().take(days) {
             let (high, low) = temperatures;
-            writeln!(daily, "{},{day},{high},,{low},,1,", place.station.ghcn_id).unwrap();
+            writeln!(daily, "{},{day},{high},,{low},", place.station.ghcn_id).unwrap();
         }
     }
     // The latest qualifying season is Fall 2026, not the in-progress winter.
     for day in Resolution::Season.span(date(2026, 9, 1)).days() {
-        writeln!(daily, "{},{day},19,,9,,1,", place.station.ghcn_id).unwrap();
+        writeln!(daily, "{},{day},19,,9,", place.station.ghcn_id).unwrap();
     }
     for day in Resolution::Season.span(date(1975, 3, 1)).days() {
-        writeln!(daily, "{},{day},12,,2,,1,", place.station.ghcn_id).unwrap();
+        writeln!(daily, "{},{day},12,,2,", place.station.ghcn_id).unwrap();
     }
-    ui.app.weather.load_fixture(&place.station, &daily,
-        r#"{"properties":{"timestamp":"2026-12-23T18:00:00Z","temperature":{"unitCode":"wmoUnit:degC","value":70.0}}}"#,
-        date(2026, 12, 22));
+    ui.app
+        .weather
+        .load_archive_fixture(&place.station, &daily, date(2026, 12, 22));
+    ui.app
+        .weather
+        .load_observation_fixture(&place.station, ui.now - TimeDelta::hours(1), 70.0);
     ui.app.weather.load_recent_fixture(place,
         r#"{"meta":{"sids":["USW00024233 6"]},"data":[]}"#,
         r#"{"properties":{"updateTime":"2026-12-23T14:00:00Z","maxTemperature":{"uom":"wmoUnit:degC","values":[{"validTime":"2026-12-23T16:00:00Z/PT12H","value":55}]},"minTemperature":{"uom":"wmoUnit:degC","values":[{"validTime":"2026-12-24T03:00:00Z/PT12H","value":40}]}}}"#,
@@ -141,9 +142,10 @@ fn winter_uses_its_ending_year_for_navigation_records_and_baselines() {
     let card = ui.background_at(ui.find("Season vs average").unwrap()).rect;
     assert!(card.contains(ui.find("Avg. 18°C").unwrap())); // Winter 1991 includes Dec 1990 and belongs to the modern baseline.
     assert!(card.contains(ui.find("24°C (2024)").unwrap()));
-    assert!(ui
-        .find("Selected year: 2024  ·  Avg. high 24°C  ·  Avg. midpoint 19°C  ·  Avg. low 14°C")
-        .is_some());
+    assert!(
+        ui.find("Selected year: 2024  ·  Avg. high 24°C  ·  Avg. midpoint 19°C  ·  Avg. low 14°C")
+            .is_some()
+    );
     ui.click("1961–1990");
     assert!(ui.find("Avg. 10°C").is_some());
     ui.click("1991–2020 averages");

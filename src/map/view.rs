@@ -1,17 +1,17 @@
 //! The pan-and-zoom map widget: the world, city pins, a compass and zoom buttons.
 
 use super::{
-    projection::{project, Transform},
+    projection::{Transform, project},
     world::WorldMap,
 };
 use crate::{
-    catalog::{Place, PLACES},
+    catalog::{PLACES, Place},
     icons::Icon,
-    theme::{self, Palette, FOREST, ON_FOREST},
+    theme::{self, FOREST, ON_FOREST, Palette},
 };
 use eframe::egui::{
-    self, pos2, vec2, Align2, CursorIcon, Id, Painter, Pos2, Rect, Response, Sense, Stroke,
-    StrokeKind, Ui, WidgetInfo, WidgetType,
+    self, Align2, CursorIcon, Id, Painter, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui,
+    WidgetInfo, WidgetType, pos2, vec2,
 };
 
 /// How much of the world, in world units, fits the map at zoom 1.
