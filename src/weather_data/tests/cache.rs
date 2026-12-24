@@ -12,11 +12,32 @@ fn ready<T>(value: T) -> Feed<T> {
 }
 
 #[test]
+fn collecting_an_expired_response_immediately_starts_a_new_request() {
+    let agent = ureq::Agent::new_with_defaults();
+    let (notify, finished) = mpsc::channel();
+    let wake = move || notify.send(()).unwrap();
+    let mut feed = Feed::default();
+    feed.request(now(), &agent, &wake, |_| Ok(1));
+    finished.recv_timeout(Duration::from_secs(5)).unwrap();
+
+    let reopened = now() + TimeDelta::hours(2);
+    feed.refresh(reopened, OBSERVATION_REFRESH, &agent, &wake, |_| Ok(2));
+    assert_eq!(feed.value, Some(1));
+    finished.recv_timeout(Duration::from_secs(5)).unwrap();
+    feed.collect(OBSERVATION_REFRESH, |_, _| {});
+    assert_eq!(feed.value, Some(2));
+    assert_eq!(feed.next_request, Some(reopened + OBSERVATION_REFRESH));
+}
+
+#[test]
 fn a_failed_refresh_keeps_the_previous_value_and_a_success_clears_the_error() {
     let (sender, receiver) = mpsc::channel();
     sender.send(None).unwrap();
     let mut feed = ready(42);
-    feed.pending = Some(receiver);
+    feed.pending = Some(PendingRequest {
+        requested_at: now(),
+        receiver,
+    });
     feed.refresh(
         now(),
         OBSERVATION_REFRESH,
@@ -38,9 +59,12 @@ fn a_failed_refresh_keeps_the_previous_value_and_a_success_clears_the_error() {
 
     let (sender, receiver) = mpsc::channel();
     sender.send(Some(1)).unwrap();
-    feed.pending = Some(receiver);
     let retry = now() + RETRY_DELAY;
-    feed.collect(retry, OBSERVATION_REFRESH, |updated, previous| {
+    feed.pending = Some(PendingRequest {
+        requested_at: retry,
+        receiver,
+    });
+    feed.collect(OBSERVATION_REFRESH, |updated, previous| {
         *updated += previous
     });
     assert!(matches!(
@@ -62,13 +86,16 @@ fn an_in_flight_archived_forecast_keeps_its_date_when_the_user_browses_away() {
         target: Some((
             first,
             Feed {
-                pending: Some(receiver),
+                pending: Some(PendingRequest {
+                    requested_at: now(),
+                    receiver,
+                }),
                 ..Feed::default()
             },
         )),
         ..ArchivedForecasts::default()
     };
-    forecasts.collect(now());
+    forecasts.collect();
     assert!(matches!(forecasts.status(first), Some(Status::Loading)));
     forecasts.request(
         second,
@@ -95,7 +122,7 @@ fn an_in_flight_archived_forecast_keeps_its_date_when_the_user_browses_away() {
             source_url: String::new(),
         })))
         .unwrap();
-    forecasts.collect(now());
+    forecasts.collect();
     assert_eq!(forecasts.status(first).unwrap().value().unwrap().run, run);
     assert!(forecasts.target.is_none() && forecasts.status(second).is_none());
 }
@@ -113,7 +140,10 @@ fn a_lookup_failure_can_retry_but_a_successfully_checked_gap_is_cached() {
             target: Some((
                 first,
                 Feed {
-                    pending: Some(receiver),
+                    pending: Some(PendingRequest {
+                        requested_at: now(),
+                        receiver,
+                    }),
                     ..Feed::default()
                 },
             )),
@@ -121,7 +151,7 @@ fn a_lookup_failure_can_retry_but_a_successfully_checked_gap_is_cached() {
         },
         ..StationFeeds::default()
     };
-    feeds.archived_forecasts.collect(now());
+    feeds.archived_forecasts.collect();
     assert!(matches!(
         feeds.archived_forecasts.status(first),
         Some(Status::Unavailable)
@@ -149,7 +179,7 @@ fn a_lookup_failure_can_retry_but_a_successfully_checked_gap_is_cached() {
         .archived_forecasts
         .request(first, retry, &agent, &wake, |_| Ok(None));
     finished.recv_timeout(Duration::from_secs(5)).unwrap();
-    feeds.archived_forecasts.collect(retry);
+    feeds.archived_forecasts.collect();
     assert!(matches!(feeds.archived_forecasts.cached(first), Some(None)));
     assert_eq!(
         archived_forecast_target(&feeds, seattle(), first, today),
