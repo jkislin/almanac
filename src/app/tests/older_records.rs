@@ -123,6 +123,7 @@ fn one_download_supplies_both_older_baselines_and_only_extends_the_selected_city
     ui.click("1931–1960 averages");
     assert!(ui.find("1931–1960 average").is_some());
     assert!(ui.find("1931–2020 baseline").is_some());
+    ui.click("Highs");
     let point = ui
         .circles(2.0)
         .into_iter()

@@ -80,6 +80,8 @@ fn the_week_view_uses_finished_years_and_opens_the_same_week_from_its_chart() {
     assert!(ui.find("55°C*").is_none());
     assert!(ui.find("Latest observation").is_none());
     assert!(ui.find("Daily temperatures source").is_none());
+    ui.click("Highs");
+    ui.click("Lows");
     let markers: Vec<_> = ui
         .circles(2.0)
         .into_iter()
@@ -102,7 +104,6 @@ fn the_week_view_uses_finished_years_and_opens_the_same_week_from_its_chart() {
     assert!(ui.find("Avg. 18°C").is_some());
     ui.click("1961–1990");
     assert!(ui.find("Avg. 10°C").is_some());
-    ui.click("1991–2020 averages");
     assert!(ui.find("1991–2020 average").is_some());
     let first = ui
         .circles(2.0)

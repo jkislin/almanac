@@ -9,6 +9,24 @@ fn instance(year: i32, high_c: f64, low_c: f64) -> Instance {
 }
 
 #[test]
+fn midpoint_readings_and_the_modern_baseline_are_enabled_by_default() {
+    let options = ChartOptions::default();
+    for kind in TemperatureKind::ALL {
+        assert_eq!(
+            options.enabled(ChartLayer::Temperature(kind)),
+            kind == TemperatureKind::Midpoint
+        );
+    }
+    for period in BaselinePeriod::ALL {
+        assert_eq!(
+            options.enabled(ChartLayer::Baseline(period)),
+            period == BaselinePeriod::Modern
+        );
+    }
+    assert!(options.enabled(ChartLayer::PeriodReadings));
+}
+
+#[test]
 fn all_four_overlays_use_their_own_baselines() {
     let history = TemperatureHistory::from_instances(&[
         instance(2021, 50.0, 40.0),
@@ -29,12 +47,6 @@ fn all_four_overlays_use_their_own_baselines() {
         station_archive_ready: true,
     };
     let mut overlays = ChartOptions::default();
-    assert!(
-        ReferenceLines::new(view, overlays)
-            .0
-            .iter()
-            .all(Option::is_none)
-    );
     for period in BaselinePeriod::ALL {
         overlays.set(ChartLayer::Baseline(period), true);
     }
@@ -67,7 +79,6 @@ fn the_custom_overlay_waits_for_an_older_archive_check_without_hiding_the_modern
         station_archive_ready: true,
     };
     let mut overlays = ChartOptions::default();
-    overlays.set(ChartLayer::Baseline(BaselinePeriod::Modern), true);
     overlays.set(ChartLayer::Baseline(BaselinePeriod::Custom), true);
     for status in [
         OlderStatus::NotRequested,

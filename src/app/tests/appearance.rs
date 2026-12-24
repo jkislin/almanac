@@ -76,7 +76,7 @@ fn each_theme_paints_only_its_own_colors() {
                 own.card,
                 own.ink,
                 own.green,
-                own.hot,
+                own.midpoint,
                 own.map.land,
             ] {
                 assert!(

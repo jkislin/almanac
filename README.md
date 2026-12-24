@@ -47,7 +47,7 @@ The current app opens on **Home** and provides station weather and forecasts for
 
 1. Search for a city (Ctrl/⌘+K) or click a map pin. Choose **Day**, **Week**, **Month**, or **Season**, then pick a date or period.
 2. Set the card’s baseline under **Compare to** (default: **1991–2020**). Selecting **1931–1960** or **1931–2020** on the card or chart loads any available older records for that city.
-3. In **Temperature history**, turn readings and baseline lines on or off independently of the card. Hover over a year to preview temperatures or click it to open its record.
+3. **Temperature history** starts with midpoint readings and their **1991–2020 average**. Hover to preview a year or click it to open its record. Chart controls are independent of the card.
 
 ## Weather sources
 

@@ -212,6 +212,7 @@ fn the_history_plot_uses_the_full_width_without_a_compare_years_table() {
     for width in [1280.0, 1000.0, 800.0, 440.0] {
         let mut ui = UiTest::tall_with_history(width);
         ui.click("Seattle");
+        ui.click("Highs");
         let title = ui.find("Temperature history").unwrap();
         assert!(ui.find("Compare years for Aug 16").is_none());
         let history_card = ui.background_at(title).rect;
@@ -281,10 +282,6 @@ fn the_day_comparison_shows_independent_temperature_departures() {
 fn the_modern_and_wmo_overlays_can_be_toggled_independently() {
     let mut ui = UiTest::with_history(1280.0, 1200.0);
     ui.click("Seattle");
-    assert!(ui.find("1991–2020 average").is_none());
-    assert!(ui.find("1961–1990 average").is_none());
-
-    ui.click("1991–2020 averages");
     assert!(ui.find("1991–2020 average").is_some());
     assert!(ui.find("1961–1990 average").is_none());
 
@@ -305,7 +302,6 @@ fn the_modern_and_wmo_overlays_can_be_toggled_independently() {
 fn chart_controls_can_isolate_temperatures_show_only_averages_or_hide_everything() {
     let mut ui = UiTest::tall_with_history(1280.0);
     ui.click("Seattle");
-    ui.click("1991–2020 averages");
     let baseline_colors = |ui: &UiTest| {
         ui.output
             .shapes
@@ -328,7 +324,15 @@ fn chart_controls_can_isolate_temperatures_show_only_averages_or_hide_everything
             .collect::<std::collections::HashSet<_>>()
     };
 
-    ui.click("Lows");
+    assert_eq!(baseline_colors(&ui), [Palette::LIGHT.midpoint].into());
+    assert!(ui.find("1991–2020 average").is_some());
+    assert!(ui.find("Daily midpoint").is_some());
+    assert!(ui.find("Daily high").is_none());
+    assert!(ui.find("Daily low").is_none());
+    let readings_hint = "Hover for temperatures. Click a year to open its instance.";
+    assert!(ui.find(readings_hint).is_some());
+
+    ui.click("Highs");
     ui.click("Midpoints");
     assert_eq!(baseline_colors(&ui), [Palette::LIGHT.hot].into());
     assert!(ui.find("Daily low").is_none());
@@ -354,10 +358,7 @@ fn chart_controls_can_isolate_temperatures_show_only_averages_or_hide_everything
         baseline_colors(&ui),
         [Palette::LIGHT.cold, Palette::LIGHT.midpoint].into()
     );
-    assert!(
-        ui.find("Hover for temperatures. Click a year to open its instance.")
-            .is_none()
-    );
+    assert!(ui.find(readings_hint).is_none());
     assert!(
         !ui.output.shapes.iter().any(|clipped| match &clipped.shape {
             Shape::Rect(shape) => shape.fill == Palette::LIGHT.cold,
@@ -386,6 +387,8 @@ fn temperature_history_plots_the_selected_day_in_both_units_and_opens_a_year() {
     let today = ui.selected().today();
 
     ui.scroll_to_history();
+    ui.click("Highs");
+    ui.click("Lows");
     assert!(
         ui.find(&format!("August 16 · {count} archive instances"))
             .is_some()

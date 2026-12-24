@@ -41,9 +41,9 @@ pub(crate) struct ChartOptions {
 impl Default for ChartOptions {
     fn default() -> Self {
         Self {
-            temperatures: [true; TemperatureKind::ALL.len()],
+            temperatures: TemperatureKind::ALL.map(|kind| kind == TemperatureKind::Midpoint),
             period_readings: true,
-            baselines: [false; BaselinePeriod::ALL.len()],
+            baselines: BaselinePeriod::ALL.map(|period| period == BaselinePeriod::Modern),
         }
     }
 }

@@ -55,7 +55,7 @@ A value beyond the observed range has a hollow marker at the nearer endpoint. Ho
 
 **Midpoint** is `(high + low) / 2` for the displayed pair. It is not a measured daily mean or a median of hourly readings. For a forecast it uses the displayed daytime high and forecast low; if either value is missing, there is no midpoint. The midpoint range and baseline use individual observed daily midpoints, not a combination of the separate high and low records.
 
-Each chart overlay shows the means for its period and only for the temperature series you’ve enabled. Overlays are off by default and independent of **Compare to**. Turn off the readings toggle to show just those reference lines. Hover over the legend for the number of contributing observations. Forecasts do not enter records or baselines.
+Each chart overlay shows the means for its period and only for the temperature series you’ve enabled. The chart starts with midpoint readings and their **1991–2020 average**. Turn off the readings toggle to show only the enabled baseline lines. Chart options are independent of **Compare to**. Hover over the legend for the number of contributing observations. Forecasts do not enter records or baselines.
 
 ## Weekly, monthly, and seasonal comparisons
 

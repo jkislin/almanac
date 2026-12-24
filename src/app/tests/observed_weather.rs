@@ -40,6 +40,11 @@ fn open_seattle_at_width(width: f32) -> UiTest {
     ui
 }
 
+fn show_all_daily_temperatures(ui: &mut UiTest) {
+    ui.click("Highs");
+    ui.click("Lows");
+}
+
 fn range_bars(ui: &UiTest, heading: &str) -> Vec<eframe::egui::Mesh> {
     let card = ui.background_at(ui.find(heading).unwrap()).rect;
     let bars: Vec<_> = ui
@@ -79,7 +84,6 @@ fn the_comparison_period_updates_the_day_ranges_without_changing_chart_lines() {
     ui.click("Seattle");
     ui.choose_year(2025);
     ui.click("°C");
-    ui.click("1991–2020 averages");
 
     let day_contains = |ui: &UiTest, labels: &[&str]| {
         let day = ui
@@ -128,6 +132,7 @@ fn the_comparison_period_updates_the_day_ranges_without_changing_chart_lines() {
 #[test]
 fn the_plot_hover_previews_temperatures() {
     let mut ui = open_seattle();
+    show_all_daily_temperatures(&mut ui);
     let oldest_high = ui
         .circles(2.0)
         .into_iter()
@@ -249,6 +254,7 @@ fn switching_cities_does_not_show_the_previous_stations_measurements() {
 #[test]
 fn today_upcoming_and_recent_days_show_the_right_kind_of_temperature() {
     let mut ui = open_seattle();
+    show_all_daily_temperatures(&mut ui);
     let seattle = ui.selected().place();
     let today = ui.selected().today();
     ui.app
@@ -332,6 +338,7 @@ fn today_upcoming_and_recent_days_show_the_right_kind_of_temperature() {
 #[test]
 fn a_past_gap_can_show_an_archived_forecast_without_creating_an_archive_instance() {
     let mut ui = open_seattle();
+    show_all_daily_temperatures(&mut ui);
     let seattle = ui.selected().place();
     let date = NaiveDate::from_ymd_opt(2026, 8, 14).unwrap();
     let run = Utc.with_ymd_and_hms(2026, 8, 13, 12, 0, 0).unwrap();
@@ -362,6 +369,7 @@ fn a_past_gap_can_show_an_archived_forecast_without_creating_an_archive_instance
 #[test]
 fn automatic_prefers_noaa_but_the_source_picker_can_show_the_acis_report() {
     let mut ui = open_seattle();
+    show_all_daily_temperatures(&mut ui);
     let seattle = ui.selected().place();
     let today = ui.selected().today();
     let today_after_overlap = NaiveDate::from_ymd_opt(2025, 8, 17).unwrap();
