@@ -43,19 +43,20 @@ pub(super) fn forecast_source(
     station: &Station,
     forecast: &PointForecast,
 ) {
-    let updated = format!(
-        "Updated {}",
+    let updated = |issued_at| {
         place
-            .local_time(forecast.issued_at)
+            .local_time(issued_at)
             .format("%b %-d, %-I:%M %p %Z")
-    );
-    let time = if let Some(earlier) = forecast.earlier_issue {
-        format!(
-            "{updated}. One temperature is from the earlier {} forecast.",
-            place.local_time(earlier).format("%b %-d, %-I:%M %p %Z")
-        )
-    } else {
-        updated
+            .to_string()
+    };
+    let time = match (forecast.high, forecast.overnight_low) {
+        (Some(high), Some(low)) if high.issued_at != low.issued_at => format!(
+            "Daytime high updated {}. Overnight low updated {}.",
+            updated(high.issued_at),
+            updated(low.issued_at),
+        ),
+        (Some(value), _) | (_, Some(value)) => format!("Updated {}", updated(value.issued_at)),
+        (None, None) => return,
     };
     forecast_credit(
         ui,
@@ -87,16 +88,17 @@ pub(super) fn archived_forecast_source(
 }
 
 fn forecast_credit(ui: &mut Ui, title: &str, url: &str, station: &str, time: &str) {
+    let colors = theme::colors(ui);
     ui.horizontal_wrapped(|ui| {
         ui.hyperlink_to(
-            theme::text(title, theme::strong(11.5), theme::ON_FOREST),
+            theme::text(title, theme::strong(11.5), colors.ink),
             url,
         )
         .on_hover_text(time);
         ui.label(theme::text(
             format!("· {station}"),
             theme::sans(11.5),
-            theme::ON_FOREST_MUTED,
+            colors.muted,
         ));
     });
 }
@@ -186,7 +188,7 @@ pub(super) fn current(
     });
 }
 
-pub(super) fn daily_notice(ui: &mut Ui, heading: &str, message: &str) {
+pub(super) fn history_notice(ui: &mut Ui, heading: &str, message: &str) {
     let colors = theme::colors(ui);
     let frame = theme::card(ui).inner_margin(Margin::symmetric(16, 12));
     layout::full_width_frame(ui, frame, |ui| {

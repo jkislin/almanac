@@ -1,6 +1,6 @@
 //! Converting between longitude/latitude, flat "world" coordinates and points on screen.
 
-use eframe::egui::{pos2, Pos2, Rect};
+use eframe::egui::{Pos2, Rect, pos2};
 
 /// Longitude and latitude to flat world coordinates: equirectangular, with latitude scaled a
 /// little to suit a wide map. Pins and the Natural Earth geometry share this projection.

@@ -1,11 +1,11 @@
 //! Daily source priority and display values, independent of the UI.
 
 use super::{
-    acis::AreaArchive, archived_forecast, ArchivedForecast, AreaReport, Observation, PointForecast,
-    StationFeeds, Status,
+    ArchivedForecast, AreaReport, Observation, OlderStatus, PointForecast, StationFeeds, Status,
+    acis::AreaArchive, archived_forecast,
 };
 use crate::{
-    archive::{DailyArchive, TemperatureKind, Weather},
+    archive::{DailyArchive, FIRST_DATE, TemperatureKind, Weather},
     catalog::Station,
 };
 use chrono::NaiveDate;
@@ -50,12 +50,8 @@ impl DailySource {
     }
 }
 
-const BEFORE_ARCHIVED_FORECAST: [DailySource; 4] = [
-    DailySource::Noaa,
-    DailySource::Acis,
-    DailySource::ThreadEx,
-    DailySource::Forecast,
-];
+const OBSERVATION_SOURCES: [DailySource; 3] =
+    [DailySource::Noaa, DailySource::Acis, DailySource::ThreadEx];
 
 /// A read-only view over one station's feeds, shared by the daily card and its history.
 pub(crate) struct StationWeather<'a> {
@@ -63,6 +59,7 @@ pub(crate) struct StationWeather<'a> {
     pub(super) today: NaiveDate,
     pub(super) feeds: Option<&'a StationFeeds>,
     pub(super) online: bool,
+    pub(super) older_pending: Option<OlderStatus>,
 }
 
 impl<'a> StationWeather<'a> {
@@ -76,7 +73,7 @@ impl<'a> StationWeather<'a> {
             .map_or(self.initial_status(), |feeds| feeds.recent.status())
     }
 
-    fn area(&self) -> Status<'a, AreaArchive> {
+    pub(super) fn area(&self) -> Status<'a, AreaArchive> {
         if self.station.threadex.is_none() {
             return Status::Unavailable;
         }
@@ -107,7 +104,9 @@ impl<'a> StationWeather<'a> {
     }
 
     pub(crate) fn has_history(&self) -> bool {
-        self.has_station_history() || self.area().value().is_some()
+        self.has_station_history()
+            || self.area().value().is_some()
+            || self.older_status() == OlderStatus::Loaded
     }
 
     pub(crate) fn has_station_history(&self) -> bool {
@@ -126,12 +125,22 @@ impl<'a> StationWeather<'a> {
         } else {
             Status::Unavailable
         };
-        availability(self.archive())
-            .max(availability(self.recent()))
-            .max(self.area_availability())
+        self.history_availability()
             .max(availability(self.forecast(date)))
             .max(availability(self.archived_forecast(date)))
             .max(availability(current))
+    }
+
+    pub(crate) fn history_availability(&self) -> Availability {
+        availability(self.archive())
+            .max(availability(self.recent()))
+            .max(self.area_availability())
+    }
+
+    pub(crate) fn observation(&self, date: NaiveDate) -> Option<(Weather, DailySource)> {
+        OBSERVATION_SOURCES
+            .into_iter()
+            .find_map(|source| Some((self.reading(date, source)?.observation()?, source)))
     }
 
     pub(crate) fn current(&self) -> Status<'a, Observation> {
@@ -173,9 +182,8 @@ impl<'a> StationWeather<'a> {
             && !self
                 .feeds
                 .is_some_and(|feeds| feeds.archived_forecasts.cached(date).is_some())
-            && BEFORE_ARCHIVED_FORECAST
-                .into_iter()
-                .all(|source| self.reading(date, source).is_none())
+            && self.observation(date).is_none()
+            && self.forecast(date).value().is_none()
     }
 
     fn initial_status<T>(&self) -> Status<'a, T> {
@@ -189,6 +197,18 @@ impl<'a> StationWeather<'a> {
     fn reading(&self, date: NaiveDate, source: DailySource) -> Option<DailyReading<'a>> {
         let completed = date < self.today;
         let area = self.uses_area(date);
+        if date < FIRST_DATE {
+            return match source {
+                DailySource::Noaa if completed && !area => Some(DailyReading::Observed {
+                    weather: *self.older_station()?.get(&date)?,
+                    source,
+                }),
+                DailySource::ThreadEx if completed && area => {
+                    self.older_area()?.get(&date).map(DailyReading::Area)
+                }
+                _ => None,
+            };
+        }
         let reports = match source {
             DailySource::Noaa if completed && !area => self.archive(),
             DailySource::Acis if completed && !area => self.recent(),
@@ -196,13 +216,13 @@ impl<'a> StationWeather<'a> {
                 return self.area().value()?.get(&date).map(DailyReading::Area);
             }
             DailySource::Forecast => {
-                return self.forecast(date).value().map(DailyReading::Forecast)
+                return self.forecast(date).value().map(DailyReading::Forecast);
             }
             DailySource::ArchivedForecast => {
                 return self
                     .archived_forecast(date)
                     .value()
-                    .map(DailyReading::ArchivedForecast)
+                    .map(DailyReading::ArchivedForecast);
             }
             _ => return None,
         };
@@ -214,9 +234,9 @@ impl<'a> StationWeather<'a> {
         &self,
         date: NaiveDate,
     ) -> impl Iterator<Item = (DailySource, DailyReading<'a>)> + Clone + '_ {
-        BEFORE_ARCHIVED_FORECAST
+        OBSERVATION_SOURCES
             .into_iter()
-            .chain([DailySource::ArchivedForecast])
+            .chain([DailySource::Forecast, DailySource::ArchivedForecast])
             .filter_map(move |source| Some((source, self.reading(date, source)?)))
     }
 
@@ -251,28 +271,27 @@ impl DailyReading<'_> {
             Self::Observed { weather, source } => Reading::observed(weather, source),
             Self::Area(report) => Reading::observed(report.weather, DailySource::ThreadEx),
             Self::Forecast(forecast) => Reading {
-                high_c: forecast.day.high_c,
-                low_c: forecast.day.overnight_low_c,
+                high_c: forecast.high.map(|temperature| temperature.celsius),
+                low_c: forecast
+                    .overnight_low
+                    .map(|temperature| temperature.celsius),
                 source: DailySource::Forecast,
-                precip_mm: None,
             },
             Self::ArchivedForecast(day) => Reading {
                 high_c: day.high_c,
                 low_c: day.morning_low_c,
                 source: DailySource::ArchivedForecast,
-                precip_mm: None,
             },
         }
     }
 }
 
-/// Values shown in the UI. A forecast may have only one temperature and has no precipitation.
+/// Temperatures shown in the UI. A forecast may have only one temperature.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Reading {
     pub(crate) high_c: Option<f64>,
     pub(crate) low_c: Option<f64>,
     pub(crate) source: DailySource,
-    pub(crate) precip_mm: Option<f64>,
 }
 
 impl Reading {
@@ -281,8 +300,12 @@ impl Reading {
             high_c: Some(weather.high_c),
             low_c: Some(weather.low_c),
             source,
-            precip_mm: weather.precip_mm,
         }
+    }
+
+    // An aggregate's real sources are retained separately; it is neither a daily report nor a forecast.
+    pub(crate) fn from_period(weather: Weather) -> Self {
+        Self::observed(weather, DailySource::Automatic)
     }
 
     pub(crate) fn temperature(self, kind: TemperatureKind) -> Option<f64> {

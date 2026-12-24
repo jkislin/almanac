@@ -1,8 +1,8 @@
 //! Home, the supported city list, and behavior when weather data are unavailable.
 
-use super::harness::UiTest;
+use super::{fixtures::aug_16_card_title, harness::UiTest};
 use crate::{catalog::PLACES, theme::Palette};
-use eframe::egui::{pos2, Key, Modifiers};
+use eframe::egui::{Key, Modifiers, pos2};
 
 #[test]
 fn home_has_the_requested_copy_and_only_the_search_and_map() {
@@ -10,7 +10,12 @@ fn home_has_the_requested_copy_and_only_the_search_and_map() {
         let ui = UiTest::new(width, height);
         assert!(ui.app.selection.is_none());
         assert!(ui.find("Is today's weather normal?").is_some());
-        assert!(ui.find("See what today was like in previous years and how far today differs from the average").is_some());
+        assert!(
+            ui.find(
+                "See what the weather was like in previous years and how different it is today."
+            )
+            .is_some()
+        );
         assert!(ui.find("Find a city…").is_some());
         for label in [
             "INSIDE ALNOMAC",
@@ -84,7 +89,7 @@ fn a_missing_feed_does_not_prevent_browsing_or_supply_invented_readings() {
         ui.click("Seattle");
         assert!(ui.find("Unavailable").is_some());
         assert!(ui.find("August 16th, 2026").is_some());
-        assert!(ui.find("Today vs average").is_some());
+        assert!(ui.find(&aug_16_card_title(2026)).is_some());
         assert!(ui.find("No observed range").is_some());
         let latest_message = "The latest station temperature is unavailable.";
         if ui.find(latest_message).is_none() {

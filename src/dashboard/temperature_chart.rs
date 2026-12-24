@@ -14,14 +14,14 @@ pub(crate) use self::overlays::{ChartLayer, ChartOptions};
 use super::{HistoryView, LEAP_DAY_NOTE};
 use crate::{
     app::Action,
-    archive::{CalendarDay, TemperatureKind, Units},
+    archive::{Resolution, TemperatureKind, Units},
     layout,
     theme::{self, Palette},
-    weather_data::{Availability, DailySource, Reading, StationWeather},
+    weather_data::{Availability, DailySource, StationWeather},
 };
-use chrono::{Datelike, NaiveDate};
+use chrono::NaiveDate;
 use eframe::egui::{
-    vec2, Color32, CursorIcon, Margin, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui,
+    Color32, CursorIcon, Margin, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, vec2,
 };
 
 /// From this width the back button fits beside the title.
@@ -32,18 +32,17 @@ const FORECAST_DIAMOND_RADIUS: f32 = 5.5;
 /// One chart temperature, with a different line and marker style for each kind.
 struct Series {
     kind: TemperatureKind,
-    name: &'static str,
     color: Color32,
 }
 
 impl Series {
     fn new(kind: TemperatureKind, colors: &Palette) -> Self {
-        let (name, color) = match kind {
-            TemperatureKind::High => ("Daily high", colors.hot),
-            TemperatureKind::Low => ("Daily low", colors.cold),
-            TemperatureKind::Midpoint => ("Daily midpoint", colors.midpoint),
+        let color = match kind {
+            TemperatureKind::High => colors.hot,
+            TemperatureKind::Low => colors.cold,
+            TemperatureKind::Midpoint => colors.midpoint,
         };
-        Self { kind, name, color }
+        Self { kind, color }
     }
 
     fn draw_line(&self, painter: &Painter, points: Vec<Pos2>) {
@@ -59,12 +58,16 @@ impl Series {
         }
     }
 
-    fn legend(&self, ui: &mut Ui) {
+    fn legend(&self, ui: &mut Ui, resolution: Resolution) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 5.0;
             let (rect, _) = ui.allocate_exact_size(vec2(21.0, 12.0), Sense::hover());
             self.draw_line(ui.painter(), vec![rect.left_center(), rect.right_center()]);
-            ui.label(theme::text(self.name, theme::strong(11.5), self.color));
+            let name = match resolution {
+                Resolution::Day => format!("Daily {}", self.kind.label().to_lowercase()),
+                _ => format!("Average {}", self.kind.label().to_lowercase()),
+            };
+            ui.label(theme::text(name, theme::strong(11.5), self.color));
         });
     }
 
@@ -72,11 +75,11 @@ impl Series {
         &self,
         painter: &Painter,
         at: Pos2,
-        reading: Reading,
+        forecast: bool,
         highlighted: bool,
         fill: Color32,
     ) {
-        if reading.is_forecast() {
+        if forecast {
             let radius = if highlighted {
                 FORECAST_DIAMOND_RADIUS
             } else {
@@ -142,11 +145,12 @@ pub(super) fn show(
         .filter(|&kind| options.enabled(ChartLayer::Temperature(kind)))
         .map(|kind| Series::new(kind, colors))
         .collect();
-    let show_daily = options.enabled(ChartLayer::DailyReadings);
+    let resolution = display.resolution();
+    let show_readings = options.enabled(ChartLayer::PeriodReadings);
     let lines = ReferenceLines::new(history, options);
     let frame = theme::card(ui).inner_margin(Margin::symmetric(16, 12));
     layout::full_width_frame(ui, frame, |ui| {
-        let back_to_top = title_row(ui);
+        let back_to_top = title_row(ui, resolution);
         let archive_count = history.archive.map_or(0, |archive| archive.instance_count);
         let forecast_count = display
             .entries()
@@ -158,23 +162,28 @@ pub(super) fn show(
             1 => " · 1 forecast".to_owned(),
             count => format!(" · {count} forecasts"),
         };
+        let count_label = match resolution {
+            Resolution::Day => format!("{archive_count} archive instances{forecast_note}"),
+            _ => {
+                let unit = resolution.period_name();
+                let plural = if archive_count == 1 { "" } else { "s" };
+                format!("{archive_count} finished {unit}{plural}")
+            }
+        };
         ui.label(theme::text(
-            format!(
-                "{} · {archive_count} archive instances{forecast_note}",
-                display.date().format("%B %-d"),
-            ),
+            format!("{} · {count_label}", display.period_label()),
             theme::sans(12.0),
             colors.muted,
         ));
         archive_credits(ui, display, weather);
-        let chart_change = overlays::controls(ui, options)
+        let chart_change = overlays::controls(ui, options, resolution)
             .map(|(layer, enabled)| Action::SetChartLayer(layer, enabled));
         let plot_pick = if series.is_empty() {
             ui.label("No temperatures selected.");
             None
         } else {
-            lines.notices(ui, options);
-            let has_visible_forecast = show_daily
+            lines.notices(ui, options, resolution, history.older_status);
+            let has_visible_forecast = show_readings
                 && display.entries().iter().any(|entry| {
                     entry.reading.is_forecast()
                         && series
@@ -184,14 +193,14 @@ pub(super) fn show(
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().interact_size.y = 20.0;
                 for series in &series {
-                    series.legend(ui);
+                    series.legend(ui, resolution);
                 }
                 if has_visible_forecast {
                     forecast_legend(ui, colors);
                 }
-                lines.legend(ui);
+                lines.legend(ui, resolution);
             });
-            plot_with_reading(ui, display, units, &series, &lines, show_daily)
+            plot_with_reading(ui, display, units, &series, &lines, show_readings)
         };
 
         plot_pick
@@ -208,7 +217,7 @@ fn archive_credits(ui: &mut Ui, display: &HistoryEntries, weather: &StationWeath
         display
             .entries()
             .iter()
-            .any(|entry| entry.reading.source == source)
+            .any(|entry| entry.includes_source(source))
     };
     if includes(DailySource::Noaa) {
         super::observed::archive_source(ui, station);
@@ -281,38 +290,39 @@ fn plot_with_reading(
     units: Units,
     series: &[Series],
     lines: &ReferenceLines,
-    show_daily: bool,
+    show_readings: bool,
 ) -> Option<NaiveDate> {
     let colors = theme::colors(ui);
-    let inspected = show_plot(ui, display, units, series, lines, show_daily);
-    if !show_daily {
+    let inspected = show_plot(ui, display, units, series, lines, show_readings);
+    if !show_readings {
         return None;
     }
     if let Some(entry) = inspected
         .preview
-        .or_else(|| visible_entry(display, display.date().year(), series))
+        .or_else(|| visible_entry(display, display.selected_year(), series))
     {
         let reading = entry.reading;
         let mut description = format!(
             "{} year: {}{}",
-            if entry.date == display.date() {
+            if entry.year() == display.selected_year() {
                 "Selected"
             } else {
                 "Preview"
             },
-            entry.date.year(),
-            if reading.marked() { "*" } else { "" },
+            entry.year(),
+            if entry.marked() { "*" } else { "" },
         );
         for series in series {
             let kind = series.kind;
             let value = reading
                 .temperature(kind)
                 .map_or_else(|| "—".to_owned(), |value| units.format_temperature(value));
-            description.push_str(&format!("  ·  {} {value}", reading.temperature_label(kind)));
+            let label = display.resolution().temperature_label(reading, kind);
+            description.push_str(&format!("  ·  {label} {value}"));
         }
         ui.label(theme::text(description, theme::strong(11.5), colors.ink));
         ui.label(theme::text(
-            display.reading_detail(reading),
+            display.reading_detail(entry),
             theme::sans(11.5),
             colors.muted,
         ));
@@ -322,25 +332,25 @@ fn plot_with_reading(
         theme::sans(11.0),
         colors.muted,
     ));
-    if CalendarDay::from(display.date()).is_leap_day() {
+    if display.is_leap_day() {
         ui.label(theme::text(LEAP_DAY_NOTE, theme::sans(11.0), colors.muted));
     }
     inspected.open_date
 }
 
 /// The heading and the "Back to top" button; returns whether the button was clicked.
-fn title_row(ui: &mut Ui) -> bool {
+fn title_row(ui: &mut Ui, resolution: Resolution) -> bool {
     let ink = theme::colors(ui).ink;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().interact_size.y = 22.0;
         ui.label(theme::text(
-            "Temperature history",
+            resolution.history_title(),
             theme::display(27.0),
             ink,
         ));
         let back = |ui: &mut Ui| {
             theme::chip(ui, "Back to top ↑", false)
-                .on_hover_text("Return to the date controls and the day's details")
+                .on_hover_text("Return to the date controls and comparison card")
                 .clicked()
         };
         if ui.available_width() >= BACK_BUTTON_BESIDE_TITLE_MIN_WIDTH {
@@ -373,14 +383,14 @@ fn show_plot(
     units: Units,
     series: &[Series],
     lines: &ReferenceLines,
-    show_daily: bool,
+    show_readings: bool,
 ) -> PlotPick {
     let colors = theme::colors(ui);
-    let selected_year = display.date().year();
+    let selected_year = display.selected_year();
     let daily_values = display
         .entries()
         .iter()
-        .filter(|_| show_daily)
+        .filter(|_| show_readings)
         .flat_map(|entry| {
             series
                 .iter()
@@ -407,7 +417,7 @@ fn show_plot(
         units.convert_temperature(low)..=units.convert_temperature(high),
     );
 
-    if !show_daily {
+    if !show_readings {
         axes.draw(ui.painter(), units.degree_unit(), colors);
         lines.paint(ui.painter(), area, &axes, units, series);
         return PlotPick::default();
@@ -419,7 +429,7 @@ fn show_plot(
         response
             .interact_pointer_pos()
             .and_then(|point| visible_entry(display, axes.year_at(point.x), series))
-            .map(|entry| entry.date)
+            .map(Entry::date)
     } else {
         None
     };
@@ -453,16 +463,10 @@ fn show_plot(
     }
     lines.paint(painter, area, &axes, units, series);
 
-    if let Some(entry) = preview {
-        let response = response.on_hover_cursor(CursorIcon::PointingHand);
-        if let Some(mm) = entry.reading.precip_mm {
-            response.on_hover_text(format!("Precipitation: {}", units.format_precipitation(mm)));
-        }
+    if preview.is_some() {
+        response.on_hover_cursor(CursorIcon::PointingHand);
     } else if let Some(year) = hovered_year {
-        response.on_hover_text(format!(
-            "No {} instance in {year}",
-            display.date().format("%B %-d")
-        ));
+        response.on_hover_text(format!("No {} instance in {year}", display.period_label()));
     }
     PlotPick { preview, open_date }
 }
@@ -486,30 +490,27 @@ fn draw_series(
         .filter_map(|entry| {
             let degrees = entry.reading.temperature(series.kind)?;
             let at = eframe::egui::pos2(
-                axes.year_x(entry.date.year()),
+                axes.year_x(entry.year()),
                 axes.temperature_y(units.convert_temperature(degrees)),
             );
             Some((entry, at))
         })
         .collect();
-    // Do not connect the older area record to the airport as if they were one station.
-    let handoff =
-        points.partition_point(|(entry, _)| entry.reading.source == DailySource::ThreadEx);
-    let (area, station) = points.split_at(handoff);
-    for segment in [area, station] {
-        let observed: Vec<_> = segment
-            .iter()
-            .filter(|(entry, _)| !entry.reading.is_forecast())
-            .map(|(_, at)| *at)
-            .collect();
+    // Don't connect distinct sites across the Saranac Lake handoff. A week can straddle it.
+    let observed: Vec<_> = points
+        .iter()
+        .filter(|(entry, _)| !entry.reading.is_forecast())
+        .collect();
+    for segment in observed.chunk_by(|(left, _), (right, _)| left.site() == right.site()) {
+        let observed: Vec<_> = segment.iter().map(|(_, at)| *at).collect();
         if observed.len() > 1 {
             series.draw_line(painter, observed);
         }
     }
     for (entry, at) in points {
-        series.marker(painter, at, entry.reading, false, marker_fill);
-        if highlighted.contains(&Some(entry.date.year())) {
-            series.marker(painter, at, entry.reading, true, marker_fill);
+        series.marker(painter, at, entry.reading.is_forecast(), false, marker_fill);
+        if highlighted.contains(&Some(entry.year())) {
+            series.marker(painter, at, entry.reading.is_forecast(), true, marker_fill);
         }
     }
 }

@@ -69,7 +69,7 @@ pub(crate) static PLACES: &[Place] = &[
             name: "Chicago O’Hare International Airport",
             ghcn_id: "USW00094846",
             nws_id: "KORD",
-            forecast_grid: "LOT/65,76",
+            forecast_grid: "LOT/66,77",
             threadex: None,
         },
     },

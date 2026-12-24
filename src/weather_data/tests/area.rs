@@ -5,12 +5,12 @@ fn saranac() -> &'static Station {
 }
 
 const AREA: &str = r#"{"meta":{"sids":["SLKthr 9"]},"data":[
-    ["1964-12-31",["80"," ","USC00306459"],["60"," ","USC00306459"],["0.10"," ","USC00306459"]],
-    ["1965-01-01",["32"," ","USC00306459"],["14"," ","USC00306459"],["T"," ","USC00306459"]],
-    ["1965-01-02",["32","M","USC00306459"],["14"," ","USC00303102"],["0.00"," ","USC00306459"]],
-    ["1965-01-03",["M","M",""],["M","M",""],["M","M",""]],
-    ["1998-06-05",["68"," ","USC00306957"],["50"," ","306957"],["1.00","A","306957"]],
-    ["1998-06-06",["86"," ","USW00094740"],["59"," ","USW00094740"],["0.20"," ","USW00094740"]]
+    ["1960-12-31",["80"," ","USC00306459"],["60"," ","USC00306459"]],
+    ["1961-01-01",["32"," ","USC00306459"],["14"," ","USC00306459"]],
+    ["1961-01-02",["32","M","USC00306459"],["14"," ","USC00303102"]],
+    ["1961-01-03",["M","M",""],["M","M",""]],
+    ["1998-06-05",["68"," ","USC00306957"],["50"," ","306957"]],
+    ["1998-06-06",["86"," ","USW00094740"],["59"," ","USW00094740"]]
 ]}"#;
 
 #[test]
@@ -23,7 +23,6 @@ fn the_area_parser_keeps_usable_pairs_and_sites_only_before_the_airport_era() {
         Weather {
             high_c: 0.0,
             low_c: -10.0,
-            precip_mm: Some(0.0)
         }
     );
     assert_eq!(
@@ -32,7 +31,6 @@ fn the_area_parser_keeps_usable_pairs_and_sites_only_before_the_airport_era() {
     );
     let last = &data[&series.station_start.pred_opt().unwrap()];
     assert_eq!(last.temperature_sites().collect::<Vec<_>>(), ["Ray Brook"]);
-    assert_eq!(last.weather.precip_mm, None);
     assert_eq!(data.len(), 2);
     assert!(
         acis::parse_area(AREA.replace("SLKthr 9", "USW00094740 6").as_bytes(), series).is_err()
@@ -44,10 +42,10 @@ fn airport_reports_take_over_on_the_cutover_and_do_not_fill_area_gaps() {
     let station = saranac();
     let cutover = station.archive_start();
     let days = noaa::parse(
-        "STATION,DATE,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES,PRCP,PRCP_ATTRIBUTES\n\
-         USW00094740,1965-01-02,26,,15,,,\n\
-         USW00094740,1998-06-05,25,,15,,,\n\
-         USW00094740,1998-06-06,24,,14,,,\n"
+        "STATION,DATE,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES\n\
+         USW00094740,1965-01-02,26,,15,\n\
+         USW00094740,1998-06-05,25,,15,\n\
+         USW00094740,1998-06-06,24,,14,\n"
             .as_bytes(),
         station,
         date(2026, 15),
@@ -75,12 +73,13 @@ fn airport_reports_take_over_on_the_cutover_and_do_not_fill_area_gaps() {
         let reading = view.choose(date, DailySource::Automatic).unwrap();
         assert_eq!(reading.observation().unwrap().high_c, high);
     }
-    assert!(view
-        .choose(
+    assert!(
+        view.choose(
             crate::archive::FIRST_DATE.succ_opt().unwrap(),
             DailySource::Automatic
         )
-        .is_none());
+        .is_none()
+    );
 }
 
 #[test]

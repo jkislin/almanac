@@ -1,11 +1,11 @@
 //! What the dashboard shows for a day, its records and its history.
 
-use super::harness::UiTest;
+use super::{fixtures::aug_16_card_title, harness::UiTest};
 use crate::{
-    archive::{TemperatureKind, Units},
+    archive::{BaselinePeriod, TemperatureKind, Units},
     theme::Palette,
 };
-use eframe::egui::{lerp, pos2, vec2, Mesh, Shape};
+use eframe::egui::{Mesh, Shape, lerp, pos2, vec2};
 
 #[test]
 fn the_location_map_shows_coordinates_in_the_footer_instead_of_a_title() {
@@ -34,7 +34,7 @@ fn the_compact_day_card_and_map_keep_the_history_close() {
         ui.click("Seattle");
         ui.choose_year(2016);
         let reading = ui
-            .background_at(ui.find("This day vs average").unwrap())
+            .background_at(ui.find(&aug_16_card_title(2016)).unwrap())
             .rect;
         let map = ui
             .background_at(ui.find("47.61° N  ·  122.33° W").unwrap())
@@ -75,6 +75,25 @@ fn the_compact_day_card_and_map_keep_the_history_close() {
 }
 
 #[test]
+fn a_long_comparison_title_keeps_the_baseline_note_inside_the_card() {
+    for width in [1280.0, 440.0] {
+        let mut ui = UiTest::tall_with_history(width);
+        ui.click("Seattle");
+        let title = ui.find(&aug_16_card_title(2026)).unwrap();
+        let baseline = ui.find("1991–2020 baseline").unwrap();
+        assert!(ui.background_at(title).rect.contains(baseline));
+        if width == 440.0 {
+            assert!(baseline.y > title.y);
+        } else {
+            assert!(
+                baseline.x > title.x && (baseline.y - title.y).abs() < 8.0,
+                "title {title:?}, baseline {baseline:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn the_day_comparison_shows_all_three_ranges_and_their_record_years() {
     for (width, units) in [(1280.0, Units::Imperial), (440.0, Units::Metric)] {
         let mut ui = UiTest::tall_with_history(width);
@@ -83,7 +102,7 @@ fn the_day_comparison_shows_all_three_ranges_and_their_record_years() {
         ui.click(units.degree_unit());
 
         let panel = ui
-            .background_at(ui.find("This day vs average").unwrap())
+            .background_at(ui.find(&aug_16_card_title(2016)).unwrap())
             .rect;
         assert!(ui.find("HIGHS ACROSS THE ARCHIVE").is_none());
         assert!(ui.find("LOWS ACROSS THE ARCHIVE").is_none());
@@ -97,8 +116,8 @@ fn the_day_comparison_shows_all_three_ranges_and_their_record_years() {
         for kind in TemperatureKind::ALL {
             let heading = ui.find(&kind.label().to_uppercase()).unwrap();
             let (low, high) = records.range(kind);
-            let left = endpoint(low.weather.temperature(kind), low.year());
-            let right = endpoint(high.weather.temperature(kind), high.year());
+            let left = endpoint(low.weather.temperature(kind), low.year);
+            let right = endpoint(high.weather.temperature(kind), high.year);
             assert!(panel.contains(left) && panel.contains(right));
             assert!(left.x < right.x);
             assert!(heading.y < left.y && heading.y < right.y);
@@ -114,7 +133,9 @@ fn the_day_comparison_shows_all_three_ranges_and_their_record_years() {
 fn the_archive_ranges_share_a_palette_but_position_the_green_band_at_their_own_notches() {
     let mut ui = UiTest::tall_with_history(440.0);
     ui.click("Seattle");
-    let panel = ui.background_at(ui.find("Today vs average").unwrap()).rect;
+    let panel = ui
+        .background_at(ui.find(&aug_16_card_title(2026)).unwrap())
+        .rect;
     for key in ["±1 SD", "Avg.", "Selected"] {
         assert!(!ui.text_positions(key).any(|at| panel.contains(at)));
     }
@@ -150,7 +171,7 @@ fn the_archive_ranges_share_a_palette_but_position_the_green_band_at_their_own_n
     }
 
     let history = ui.history();
-    let baseline = history.baseline.unwrap();
+    let baseline = history.baseline_for(BaselinePeriod::Modern).unwrap();
     let records = &history.records;
     for (kind, track) in TemperatureKind::ALL.into_iter().zip(tracks) {
         let stats = baseline.temperature(kind);
@@ -212,6 +233,7 @@ fn the_history_plot_uses_the_full_width_without_a_compare_years_table() {
     for width in [1280.0, 1000.0, 800.0, 440.0] {
         let mut ui = UiTest::tall_with_history(width);
         ui.click("Seattle");
+        ui.click("Highs");
         let title = ui.find("Temperature history").unwrap();
         assert!(ui.find("Compare years for Aug 16").is_none());
         let history_card = ui.background_at(title).rect;
@@ -248,14 +270,14 @@ fn the_page_can_scroll_to_the_end_of_the_history_plot() {
 fn the_day_comparison_shows_independent_temperature_departures() {
     let mut ui = UiTest::with_history(1280.0, 810.0);
     ui.click("Seattle");
-    assert!(ui.find("Today vs average").is_some());
+    assert!(ui.find(&aug_16_card_title(2026)).is_some());
     ui.choose_year(2016);
-    assert!(ui.find("This day vs average").is_some());
+    assert!(ui.find("August 16th, 2016").is_some());
 
     for (button, units) in [("°F", Units::Imperial), ("°C", Units::Metric)] {
         ui.click(button);
         let weather = ui.archive()[&ui.selected().date()];
-        let average = ui.history().baseline.unwrap();
+        let average = ui.history().baseline_for(BaselinePeriod::Modern).unwrap();
         let blurb = |celsius_difference: f64| {
             let degrees = units.round_temperature_difference(celsius_difference);
             if degrees == 0 {
@@ -278,34 +300,29 @@ fn the_day_comparison_shows_independent_temperature_departures() {
 }
 
 #[test]
-fn the_two_baselines_can_be_toggled_independently() {
+fn the_modern_and_wmo_overlays_can_be_toggled_independently() {
     let mut ui = UiTest::with_history(1280.0, 1200.0);
     ui.click("Seattle");
-    assert!(ui.find("1991–2020 average").is_none());
-    assert!(ui.find("1971–2000 average").is_none());
-
-    ui.click("1991–2020 averages");
     assert!(ui.find("1991–2020 average").is_some());
-    assert!(ui.find("1971–2000 average").is_none());
+    assert!(ui.find("1961–1990 average").is_none());
 
-    ui.click("1971–2000 averages");
+    ui.click("1961–1990 averages");
     assert!(ui.find("1991–2020 average").is_some());
-    assert!(ui.find("1971–2000 average").is_some());
+    assert!(ui.find("1961–1990 average").is_some());
 
     ui.click("1991–2020 averages");
     assert!(ui.find("1991–2020 average").is_none());
-    assert!(ui.find("1971–2000 average").is_some());
+    assert!(ui.find("1961–1990 average").is_some());
     assert!(ui.find("1991–2020 baseline").is_some()); // The comparison card did not change reference.
 
-    ui.click("1971–2000 averages");
-    assert!(ui.find("1971–2000 average").is_none());
+    ui.click("1961–1990 averages");
+    assert!(ui.find("1961–1990 average").is_none());
 }
 
 #[test]
 fn chart_controls_can_isolate_temperatures_show_only_averages_or_hide_everything() {
     let mut ui = UiTest::tall_with_history(1280.0);
     ui.click("Seattle");
-    ui.click("1991–2020 averages");
     let baseline_colors = |ui: &UiTest| {
         ui.output
             .shapes
@@ -328,23 +345,33 @@ fn chart_controls_can_isolate_temperatures_show_only_averages_or_hide_everything
             .collect::<std::collections::HashSet<_>>()
     };
 
-    ui.click("Lows");
+    assert_eq!(baseline_colors(&ui), [Palette::LIGHT.midpoint].into());
+    assert!(ui.find("1991–2020 average").is_some());
+    assert!(ui.find("Daily midpoint").is_some());
+    assert!(ui.find("Daily high").is_none());
+    assert!(ui.find("Daily low").is_none());
+    let readings_hint = "Hover for temperatures. Click a year to open its instance.";
+    assert!(ui.find(readings_hint).is_some());
+
+    ui.click("Highs");
     ui.click("Midpoints");
     assert_eq!(baseline_colors(&ui), [Palette::LIGHT.hot].into());
     assert!(ui.find("Daily low").is_none());
-    assert!(ui
-        .circles(2.0)
-        .iter()
-        .any(|marker| marker.fill == Palette::LIGHT.hot));
+    assert!(
+        ui.circles(2.0)
+            .iter()
+            .any(|marker| marker.fill == Palette::LIGHT.hot)
+    );
 
     ui.click("Lows");
     ui.click("Highs");
     assert_eq!(baseline_colors(&ui), [Palette::LIGHT.cold].into());
     assert!(ui.find("Daily high").is_none());
-    assert!(!ui
-        .circles(2.0)
-        .iter()
-        .any(|marker| marker.fill == Palette::LIGHT.hot));
+    assert!(
+        !ui.circles(2.0)
+            .iter()
+            .any(|marker| marker.fill == Palette::LIGHT.hot)
+    );
 
     ui.click("Midpoints");
     ui.click("Daily readings");
@@ -352,9 +379,7 @@ fn chart_controls_can_isolate_temperatures_show_only_averages_or_hide_everything
         baseline_colors(&ui),
         [Palette::LIGHT.cold, Palette::LIGHT.midpoint].into()
     );
-    assert!(ui
-        .find("Hover for temperatures. Click a year to open its instance.")
-        .is_none());
+    assert!(ui.find(readings_hint).is_none());
     assert!(
         !ui.output.shapes.iter().any(|clipped| match &clipped.shape {
             Shape::Rect(shape) => shape.fill == Palette::LIGHT.cold,
@@ -383,9 +408,12 @@ fn temperature_history_plots_the_selected_day_in_both_units_and_opens_a_year() {
     let today = ui.selected().today();
 
     ui.scroll_to_history();
-    assert!(ui
-        .find(&format!("August 16 · {count} archive instances"))
-        .is_some());
+    ui.click("Highs");
+    ui.click("Lows");
+    assert!(
+        ui.find(&format!("August 16 · {count} archive instances"))
+            .is_some()
+    );
     assert!(ui.find("YEAR BY YEAR").is_none());
     assert!(ui.find("Daily high").is_some());
     assert!(ui.find("Daily low").is_some());
@@ -405,25 +433,25 @@ fn temperature_history_plots_the_selected_day_in_both_units_and_opens_a_year() {
         + vec2(1.0, 0.0);
     ui.hover(first_marker);
     let preview = format!(
-        "Preview year: {}  ·  High {}  ·  Low {}  ·  Midpoint {}",
-        first.year(),
+        "Preview year: {}  ·  High {}  ·  Midpoint {}  ·  Low {}",
+        first.year,
         Units::Imperial.format_temperature(first.weather.high_c),
-        Units::Imperial.format_temperature(first.weather.low_c),
         Units::Imperial.format_temperature(first.weather.temperature(TemperatureKind::Midpoint)),
+        Units::Imperial.format_temperature(first.weather.low_c),
     );
     assert!(ui.find(&preview).is_some());
     assert_eq!(ui.selected().date(), today);
 
     ui.click_at(first_marker);
-    assert_eq!(ui.selected().date(), first.date);
+    assert_eq!(ui.selected().period().year(), first.year);
 
     ui.click("°C");
     let selected_reading = format!(
-        "Selected year: {}  ·  High {}  ·  Low {}  ·  Midpoint {}",
-        first.year(),
+        "Selected year: {}  ·  High {}  ·  Midpoint {}  ·  Low {}",
+        first.year,
         Units::Metric.format_temperature(first.weather.high_c),
-        Units::Metric.format_temperature(first.weather.low_c),
         Units::Metric.format_temperature(first.weather.temperature(TemperatureKind::Midpoint)),
+        Units::Metric.format_temperature(first.weather.low_c),
     );
     assert!(ui.text_positions("°C").count() >= 2);
     assert!(ui.find(&selected_reading).is_some());

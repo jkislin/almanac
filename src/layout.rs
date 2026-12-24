@@ -1,6 +1,6 @@
 //! Layout helpers shared by every screen.
 
-use eframe::egui::{pos2, Align, Frame, InnerResponse, Layout, Rect, Ui, UiBuilder};
+use eframe::egui::{Align, Frame, InnerResponse, Layout, Rect, Ui, UiBuilder, pos2};
 
 const MAX_CONTENT_WIDTH: f32 = 1216.0;
 

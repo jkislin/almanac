@@ -2,13 +2,13 @@
 
 use crate::{
     app::Action,
-    catalog::{Place, PLACES},
+    catalog::{PLACES, Place},
     layout,
     map::Atlas,
     search::PlaceSearch,
     theme::{self, FOREST, ON_FOREST, ON_FOREST_MUTED},
 };
-use eframe::egui::{vec2, Frame, InnerResponse, Margin, Ui};
+use eframe::egui::{Frame, InnerResponse, Margin, Ui, vec2};
 
 /// From this width the intro card and the map sit side by side; narrower, they stack.
 const SIDE_BY_SIDE_MIN_WIDTH: f32 = 890.0;

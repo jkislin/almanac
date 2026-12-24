@@ -1,4 +1,4 @@
-//! The selected day's readings, baseline averages, and archive ranges.
+//! The selected period's temperatures, baseline averages, and archive ranges.
 
 mod range_track;
 
@@ -6,14 +6,14 @@ use self::range_track::RangeScale;
 use super::HistoryView;
 use crate::{
     archive::{
-        Baseline, BaselinePeriod, DayHistory, Instance, TemperatureBaseline, TemperatureKind, Units,
+        Baseline, BaselinePeriod, Instance, Resolution, TemperatureBaseline, TemperatureKind, Units,
     },
     layout,
     theme::{self, FOREST, ON_FOREST, ON_FOREST_MUTED},
     weather_data::Reading,
 };
 use eframe::egui::{
-    lerp, pos2, vec2, Align, Color32, Frame, Layout, Margin, Painter, Pos2, Rect, Sense, Stroke, Ui,
+    Align, Color32, Frame, Layout, Margin, Painter, Pos2, Rect, Sense, Stroke, Ui, lerp, pos2, vec2,
 };
 use std::cmp::Ordering;
 
@@ -21,8 +21,9 @@ use std::cmp::Ordering;
 const COMPACT_BELOW_WIDTH: f32 = 425.0;
 /// Leave enough space for the endpoint labels before putting the range between the readouts.
 const INLINE_RANGE_MIN_WIDTH: f32 = 510.0;
-/// Width needed for the baseline note.
-const BASELINE_NOTE_MIN_WIDTH: f32 = 124.0;
+/// Fits the longer labels and starred values without moving the ranges when the source changes.
+const READING_COLUMN_WIDTH: f32 = 112.0;
+const DEPARTURE_COLUMN_WIDTH: f32 = 104.0;
 
 const WARMER: Color32 = Color32::from_rgb(249, 209, 159);
 const COOLER: Color32 = Color32::from_rgb(186, 222, 242);
@@ -32,7 +33,8 @@ const GOLD: Color32 = Color32::from_rgb(246, 199, 127);
 pub(super) struct View<'a> {
     pub(super) history: HistoryView<'a>,
     pub(super) units: Units,
-    pub(super) is_today: bool,
+    pub(super) resolution: Resolution,
+    pub(super) title: &'a str,
     pub(super) history_loading: bool,
 }
 
@@ -40,17 +42,17 @@ pub(super) fn show(
     ui: &mut Ui,
     view: View<'_>,
     reading: Reading,
+    marked: bool,
     footer: impl FnOnce(&mut Ui),
 ) -> Rect {
-    let View {
-        history,
-        units,
-        is_today,
-        history_loading,
-    } = view;
-    let baseline = history.comparison();
+    let baseline = view.history.comparison();
     let compact = ui.available_width() < COMPACT_BELOW_WIDTH;
     let side_padding = if compact { 14 } else { 19 };
+    let title_size = match (view.resolution, compact) {
+        (Resolution::Week, true) => 18.0, // A week can name two months on each side.
+        (_, true) => 21.0,
+        (_, false) => 24.0,
+    };
     let frame = Frame::new()
         .fill(FOREST)
         .corner_radius(12)
@@ -58,16 +60,15 @@ pub(super) fn show(
     let response = layout::full_width_frame(ui, frame, |ui| {
         ui.spacing_mut().interact_size.y = 17.0;
         ui.spacing_mut().item_spacing.y = 3.0;
-        header(ui, baseline, history.comparison_period, compact, is_today);
-        ui.add_space(8.0);
-        temperature_rows(
+        header(
             ui,
-            history.archive,
             baseline,
-            &reading,
-            units,
-            history_loading,
+            view.history.comparison_period,
+            title_size,
+            view.title,
         );
+        ui.add_space(8.0);
+        temperature_rows(ui, view, baseline, reading, marked);
         footer(ui);
     })
     .response;
@@ -78,47 +79,35 @@ fn header(
     ui: &mut Ui,
     baseline: Option<Baseline>,
     period: BaselinePeriod,
-    compact: bool,
-    is_today: bool,
+    title_size: f32,
+    title: &str,
 ) {
+    let (note, hint) = match baseline {
+        Some(baseline) => (
+            format!("{} baseline", period.label()),
+            format!(
+                "Average of {} observed instances in {}",
+                baseline.instance_count,
+                period.label()
+            ),
+        ),
+        None => (
+            "Baseline unavailable".to_owned(),
+            format!(
+                "The {} comparison baseline is unavailable for this period.",
+                period.label()
+            ),
+        ),
+    };
+    let note = ui
+        .painter()
+        .layout_no_wrap(note, theme::sans(11.0), ON_FOREST_MUTED);
     ui.horizontal_wrapped(|ui| {
-        let title = if is_today {
-            "Today vs average"
-        } else {
-            "This day vs average"
-        };
-        ui.label(theme::text(
-            title,
-            theme::display(if compact { 25.0 } else { 30.0 }),
-            ON_FOREST,
-        ));
-        if let Some(baseline) = baseline.filter(|_| ui.available_width() >= BASELINE_NOTE_MIN_WIDTH)
-        {
-            layout::right_to_left(ui, |ui| {
-                ui.label(theme::text(
-                    format!("{} baseline", period.label()),
-                    theme::sans(11.0),
-                    ON_FOREST_MUTED,
-                ))
-                .on_hover_text(format!(
-                    "Average of {} observed instances in {}",
-                    baseline.instance_count,
-                    period.label()
-                ));
-            });
-        } else if baseline.is_none() && ui.available_width() >= BASELINE_NOTE_MIN_WIDTH {
-            layout::right_to_left(ui, |ui| {
-                ui.label(theme::text(
-                    "Baseline unavailable",
-                    theme::sans(11.0),
-                    ON_FOREST_MUTED,
-                ))
-                .on_hover_text(format!(
-                    "The {} comparison baseline is unavailable for this calendar day.",
-                    period.label()
-                ));
-            });
+        ui.label(theme::text(title, theme::display(title_size), ON_FOREST));
+        if ui.available_size_before_wrap().x < note.size().x {
+            ui.end_row();
         }
+        layout::right_to_left(ui, |ui| ui.label(note).on_hover_text(hint));
     });
 }
 
@@ -166,11 +155,10 @@ fn reading_value(
 
 fn temperature_rows(
     ui: &mut Ui,
-    history: Option<&DayHistory>,
+    view: View<'_>,
     baseline: Option<Baseline>,
-    reading: &Reading,
-    units: Units,
-    history_loading: bool,
+    reading: Reading,
+    marked: bool,
 ) {
     let inline = ui.available_width() >= INLINE_RANGE_MIN_WIDTH;
     let separator_space = if inline { 6.0 } else { 4.0 };
@@ -181,18 +169,21 @@ fn temperature_rows(
             ui.add_space(separator_space);
         }
         TemperatureRange {
-            name: reading.temperature_label(kind),
-            endpoints: history.map(|history| history.records.range(kind)),
+            name: view.resolution.temperature_label(reading, kind),
+            endpoints: view
+                .history
+                .archive
+                .map(|history| history.records.range(kind)),
             kind,
-            history_loading,
+            history_loading: view.history_loading,
         }
         .row(
             ui,
-            units,
+            view.units,
             reading.temperature(kind),
             baseline.map(|baseline| baseline.temperature(kind)),
             inline,
-            reading.marked(),
+            marked,
         );
     }
 }
@@ -227,8 +218,8 @@ impl TemperatureRange {
         if inline {
             const COLUMN_GAP: f32 = 14.0;
             let content = ui.available_width() - 2.0 * COLUMN_GAP;
-            let reading_width = (if marked { 110.0 } else { 82.0 }) / content;
-            let departure_width = 98.0 / content;
+            let reading_width = READING_COLUMN_WIDTH / content;
+            let departure_width = DEPARTURE_COLUMN_WIDTH / content;
             let track_width = 1.0 - reading_width - departure_width;
             layout::columns(
                 ui,
@@ -343,10 +334,7 @@ impl TemperatureRange {
         });
         range_labels(
             ui,
-            [
-                label(lowest, minimum.year()),
-                label(highest, maximum.year()),
-            ],
+            [label(lowest, minimum.year), label(highest, maximum.year)],
             average_label,
         );
     }

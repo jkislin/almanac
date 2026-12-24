@@ -2,7 +2,7 @@
 
 //! Desktop entry point and native window settings.
 
-use alnomac::{Alnomac, APP_NAME};
+use alnomac::{APP_NAME, Alnomac};
 use eframe::egui::ViewportBuilder;
 
 fn main() -> eframe::Result<()> {

@@ -1,6 +1,6 @@
 //! A genuine forecast issued before the selected date, from Iowa State's archive of NWS MOS.
 
-use super::{bounded_body, FetchResult, SMALL_JSON_LIMIT};
+use super::{FetchResult, SMALL_JSON_LIMIT, bounded_body, fahrenheit_to_celsius, usable_celsius};
 use crate::catalog::Station;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Timelike, Utc};
 use chrono_tz::Tz;
@@ -87,11 +87,7 @@ pub(super) fn parse(
         if valid <= run || valid.with_timezone(&zone).date_naive() != date {
             continue;
         }
-        let Some(celsius) = row
-            .n_x
-            .map(|f| (f - 32.0) / 1.8)
-            .filter(|c| (-100.0..=70.0).contains(c))
-        else {
+        let Some(celsius) = row.n_x.map(fahrenheit_to_celsius).and_then(usable_celsius) else {
             continue;
         };
         // MAV N/X uses 12Z for the overnight minimum and 00Z for the daytime maximum

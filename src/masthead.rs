@@ -2,6 +2,7 @@
 //! light/dark switch.
 
 use crate::{
+    APP_NAME,
     app::Action,
     archive::Units,
     icons::Icon,
@@ -9,10 +10,9 @@ use crate::{
     search::PlaceSearch,
     theme,
     weather_data::Availability,
-    APP_NAME,
 };
 use eframe::egui::{
-    vec2, Button, Context, Frame, Margin, Theme, TopBottomPanel, Ui, WidgetInfo, WidgetType,
+    Button, Context, Frame, Margin, Theme, TopBottomPanel, Ui, WidgetInfo, WidgetType, vec2,
 };
 
 /// Below this window width the search field moves to its own row under the brand.
@@ -41,16 +41,17 @@ pub(crate) fn show(
     } else {
         HEIGHT
     };
-    let style = ctx.style();
+    let frame = {
+        let style = ctx.style();
+        Frame::new()
+            .fill(style.visuals.window_fill)
+            .stroke(style.visuals.window_stroke)
+            .inner_margin(Margin::symmetric(PAGE_SIDE_MARGIN, 8))
+    };
     TopBottomPanel::top("masthead")
         .exact_height(height)
         .show_separator_line(false)
-        .frame(
-            Frame::new()
-                .fill(style.visuals.window_fill)
-                .stroke(style.visuals.window_stroke)
-                .inner_margin(Margin::symmetric(PAGE_SIDE_MARGIN, 8)),
-        )
+        .frame(frame)
         .show(ctx, |ui| {
             layout::centered_page(ui, |ui| {
                 let action = main_row(ui, city, search, search_below, focus_search);

@@ -1,6 +1,6 @@
 use super::*;
 use crate::theme::Palette;
-use eframe::egui::{pos2, CentralPanel, Context, Shape};
+use eframe::egui::{CentralPanel, Context, Shape, pos2};
 
 #[test]
 fn the_map_draws_borders_crossing_the_clip_without_submitting_offscreen_paths() {

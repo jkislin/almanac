@@ -1,6 +1,6 @@
 //! The NWS point forecast, kept separate from observed daily data.
 
-use super::{bounded_body, FetchResult};
+use super::{FetchResult, bounded_body, fahrenheit_to_celsius, usable_celsius};
 use crate::catalog::Station;
 use chrono::{DateTime, NaiveDate, TimeDelta, TimeZone, Timelike, Utc};
 use chrono_tz::Tz;
@@ -16,18 +16,17 @@ pub(crate) fn forecast_url(station: &Station) -> String {
     )
 }
 
-#[derive(Clone, Copy, Default)]
-pub(crate) struct ForecastDay {
-    pub(crate) high_c: Option<f64>,
-    pub(crate) overnight_low_c: Option<f64>,
+#[derive(Clone, Copy)]
+pub(crate) struct ForecastTemperature {
+    pub(crate) celsius: f64,
+    /// Retained with the value even if the other temperature is updated later.
+    pub(crate) issued_at: DateTime<Utc>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct PointForecast {
-    pub(crate) day: ForecastDay,
-    pub(crate) issued_at: DateTime<Utc>,
-    /// The other value can come from an earlier forecast if its period dropped out.
-    pub(crate) earlier_issue: Option<DateTime<Utc>>,
+    pub(crate) high: Option<ForecastTemperature>,
+    pub(crate) overnight_low: Option<ForecastTemperature>,
 }
 
 pub(crate) struct Forecast {
@@ -40,28 +39,15 @@ impl Forecast {
     }
 
     /// Keep a forecast we already displayed if its date drops out of the next NWS response.
-    /// Limit retention to one forecast window behind Today, not a second local archive.
+    /// Limit retention to one forecast window on either side of Today, not a second local archive.
     pub(super) fn retain_recent(&mut self, previous: &Self, today: NaiveDate) {
         for (&date, &reading) in &previous.days {
-            if date <= today && today - date <= FORECAST_DAYS {
+            if today - date <= FORECAST_DAYS && date - today <= FORECAST_DAYS {
                 self.days
                     .entry(date)
                     .and_modify(|updated| {
-                        let mut retained = false;
-                        if updated.day.high_c.is_none() && reading.day.high_c.is_some() {
-                            updated.day.high_c = reading.day.high_c;
-                            retained = true;
-                        }
-                        if updated.day.overnight_low_c.is_none()
-                            && reading.day.overnight_low_c.is_some()
-                        {
-                            updated.day.overnight_low_c = reading.day.overnight_low_c;
-                            retained = true;
-                        }
-                        if retained {
-                            updated.earlier_issue =
-                                Some(reading.earlier_issue.unwrap_or(reading.issued_at));
-                        }
+                        updated.high = updated.high.or(reading.high);
+                        updated.overnight_low = updated.overnight_low.or(reading.overnight_low);
                     })
                     .or_insert(reading);
             }
@@ -105,42 +91,32 @@ struct TemperatureValue {
 pub(super) fn parse(reader: impl std::io::Read, zone: Tz) -> FetchResult<Forecast> {
     let Response { properties } = serde_json::from_reader(reader)?;
     let issued_at = DateTime::parse_from_rfc3339(&properties.update_time)?.with_timezone(&Utc);
-    let mut days = BTreeMap::<NaiveDate, ForecastDay>::new();
-    add_layer(&mut days, properties.max_temperature, true, zone)?;
-    add_layer(&mut days, properties.min_temperature, false, zone)?;
-    let days = days
-        .into_iter()
-        .map(|(date, day)| {
-            (
-                date,
-                PointForecast {
-                    day,
-                    issued_at,
-                    earlier_issue: None,
-                },
-            )
-        })
-        .collect();
+    let mut days = BTreeMap::new();
+    add_layer(&mut days, properties.max_temperature, true, zone, issued_at)?;
+    add_layer(
+        &mut days,
+        properties.min_temperature,
+        false,
+        zone,
+        issued_at,
+    )?;
     Ok(Forecast { days })
 }
 
 fn add_layer(
-    days: &mut BTreeMap<NaiveDate, ForecastDay>,
+    days: &mut BTreeMap<NaiveDate, PointForecast>,
     layer: TemperatureLayer,
     high: bool,
     zone: Tz,
+    issued_at: DateTime<Utc>,
 ) -> FetchResult<()> {
-    let celsius = match layer.uom.as_str() {
+    let celsius: fn(f64) -> f64 = match layer.uom.as_str() {
         "wmoUnit:degC" => |value: f64| value,
-        "wmoUnit:degF" => |value: f64| (value - 32.0) / 1.8,
+        "wmoUnit:degF" => fahrenheit_to_celsius,
         _ => return Err(format!("unexpected NWS temperature unit: {}", layer.uom).into()),
     };
     for period in layer.values {
-        let Some(value) = period
-            .value
-            .map(celsius)
-            .filter(|value| (-100.0..=70.0).contains(value))
-        else {
+        let Some(value) = period.value.map(celsius).and_then(usable_celsius) else {
             continue;
         };
         let (start, duration) = period
@@ -154,7 +130,9 @@ fn add_layer(
         // belongs to the previous night; it is not the low for the coming evening.
         // A provider can merge consecutive equal values (e.g. PT24H). Give each forecast
         // day/night window it covers the same value, rather than losing all but the first date.
-        let end = start + TimeDelta::hours(hours.min(24 * 8));
+        let end = start
+            .checked_add_signed(TimeDelta::hours(hours.min(24 * 8)))
+            .ok_or("invalid forecast end time")?;
         let start_local = start.with_timezone(&zone);
         let first = if !high && start_local.hour() < 12 {
             start_local
@@ -179,14 +157,15 @@ fn add_layer(
             let contains_reference = reference.is_some_and(|time| start <= time && time < end);
             if contains_reference || date == first {
                 let day = days.entry(date).or_default();
-                if high {
-                    day.high_c = Some(day.high_c.map_or(value, |previous| previous.max(value)));
+                let (slot, extreme): (_, fn(f64, f64) -> f64) = if high {
+                    (&mut day.high, f64::max)
                 } else {
-                    day.overnight_low_c = Some(
-                        day.overnight_low_c
-                            .map_or(value, |previous| previous.min(value)),
-                    );
-                }
+                    (&mut day.overnight_low, f64::min)
+                };
+                *slot = Some(ForecastTemperature {
+                    celsius: slot.map_or(value, |previous| extreme(value, previous.celsius)),
+                    issued_at,
+                });
             }
             date = next;
         }

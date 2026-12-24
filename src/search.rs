@@ -6,9 +6,10 @@ use crate::{
     theme,
 };
 use eframe::egui::{
-    popup::{popup_above_or_below_widget, PopupCloseBehavior},
-    vec2, AboveOrBelow, Align, Button, Context, Id, Key, Layout, Margin, Modifiers, Rect, Response,
+    AboveOrBelow, Align, Button, Context, Id, Key, Layout, Margin, Modifiers, Rect, Response,
     ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, Vec2, WidgetInfo, WidgetType,
+    popup::{PopupCloseBehavior, popup_above_or_below_widget},
+    vec2,
 };
 
 /// Space at the sides of the text field for the magnifier and clear buttons.

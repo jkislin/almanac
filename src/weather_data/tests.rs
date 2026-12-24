@@ -15,31 +15,35 @@ fn seattle() -> &'static Station {
 
 #[test]
 fn parses_metric_daily_summaries_without_inventing_missing_measurements() {
-    let csv = r#""STATION","DATE","PRCP","PRCP_ATTRIBUTES","TMAX","TMAX_ATTRIBUTES","TMIN","TMIN_ATTRIBUTES"
-"USW00024233","2025-08-15","19.3",",,W,2400","20.0",",,W","16.1",",,W"
-"USW00024233","2025-08-16","","","23.3",",,W","15.0",",,W"
-"USW00024233","2025-08-17","0.0","T,,W,2400","23.3",",,W","15.6",",,W"
-"USW00024233","2025-08-18","0.0",",,W,2400","22.0",",X,W","16.0",",,W"
-"USW00024233","2025-08-19","0.0","P,,W,2400","23.3",",,W","15.6",",,W"
-"USW00024233","2025-08-20","0.0",",,W,2400","22.0",",,W","",""
-"USW00024233","2025-08-21","0.0",",,W,2400","22.0",",,W","16.0",",,W"
+    let csv = r#""STATION","DATE","TMAX","TMAX_ATTRIBUTES","TMIN","TMIN_ATTRIBUTES"
+"USW00024233","2025-08-15","20.0",",,W","16.1",",,W"
+"USW00024233","2025-08-16","23.3",",,W","15.0",",,W"
+"USW00024233","2025-08-17","22.0",",X,W","16.0",",,W"
+"USW00024233","2025-08-18","22.0",",,W","",""
+"USW00024233","2025-08-19","22.0",",,W","-9999",""
+"USW00024233","2025-08-20","15.0",",,W","20.0",",,W"
+"USW00024233","2025-08-21","22.0",",,W","16.0",",,W"
 "#;
     let days = noaa::parse(csv.as_bytes(), seattle(), date(2025, 20)).unwrap();
-    assert_eq!(days.len(), 4);
     assert_eq!(
-        days[&date(2025, 15)],
-        Weather {
-            high_c: 20.0,
-            low_c: 16.1,
-            precip_mm: Some(19.3)
-        }
+        days,
+        DailyArchive::from([
+            (
+                date(2025, 15),
+                Weather {
+                    high_c: 20.0,
+                    low_c: 16.1
+                }
+            ),
+            (
+                date(2025, 16),
+                Weather {
+                    high_c: 23.3,
+                    low_c: 15.0
+                }
+            ),
+        ])
     );
-    assert_eq!(days[&date(2025, 16)].precip_mm, None);
-    assert_eq!(days[&date(2025, 17)].precip_mm, Some(0.0));
-    assert_eq!(days[&date(2025, 19)].precip_mm, None);
-    for day in [18, 20, 21] {
-        assert!(!days.contains_key(&date(2025, day)));
-    }
     let another_station = &catalog::search("Miami")[0].station;
     assert!(noaa::parse(csv.as_bytes(), another_station, date(2025, 20)).is_err());
 }
@@ -51,10 +55,10 @@ fn rejects_an_http_success_body_that_is_not_the_daily_csv() {
 }
 
 #[test]
-fn the_noaa_archive_starts_in_1965() {
-    let csv = "STATION,DATE,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES,PRCP,PRCP_ATTRIBUTES\n\
-        USW00024233,1964-12-31,10,,5,,,\n\
-        USW00024233,1965-01-01,10,,5,,,\n";
+fn the_regular_noaa_archive_starts_in_1961() {
+    let csv = "STATION,DATE,TMAX,TMAX_ATTRIBUTES,TMIN,TMIN_ATTRIBUTES\n\
+        USW00024233,1960-12-31,10,,5,\n\
+        USW00024233,1961-01-01,10,,5,\n";
     let days = noaa::parse(csv.as_bytes(), seattle(), date(2025, 16)).unwrap();
     assert_eq!(
         days.keys().copied().collect::<Vec<_>>(),
@@ -63,47 +67,60 @@ fn the_noaa_archive_starts_in_1965() {
 }
 
 #[test]
-fn only_a_timestamped_nws_temperature_in_celsius_counts_as_an_observation() {
-    let json = r#"{"properties":{"timestamp":"2026-08-16T18:35:00-07:00","temperature":{"unitCode":"wmoUnit:degC","value":16.1}}}"#;
-    let observation = nws::parse(json.as_bytes()).unwrap();
+fn an_nws_observation_requires_the_right_station_timestamp_and_units() {
+    let json = r#"{"properties":{"stationId":"KSEA","station":"https://api.weather.gov/stations/KSEA","timestamp":"2026-08-16T18:35:00-07:00","temperature":{"unitCode":"wmoUnit:degC","value":16.1}}}"#;
+    let received_at = Utc.with_ymd_and_hms(2026, 8, 17, 2, 0, 0).unwrap();
+    let parse = |text: &str| nws::parse(text.as_bytes(), seattle().nws_id, received_at);
+    let observation = parse(json).unwrap();
     assert_eq!(
         observation.reported_at,
         Utc.with_ymd_and_hms(2026, 8, 17, 1, 35, 0).unwrap()
     );
     assert_eq!(observation.temperature_c, 16.1);
+    let url_only = json.replace(r#""stationId":"KSEA","#, "");
+    assert!(parse(&url_only).is_ok());
     for malformed in [
         json.replace("16.1", "null"),
         json.replace("degC", "degF"),
         json.replace("18:35:00-07:00", "bad"),
+        json.replace("18:35:00-07:00", "19:01:00-07:00"),
+        json.replace("KSEA", "KMIA"),
+        json.replace("stations/KSEA", "stations/KMIA"),
+        url_only.replace(r#""station":"https://api.weather.gov/stations/KSEA","#, ""),
     ] {
-        assert!(nws::parse(malformed.as_bytes()).is_err());
+        assert!(parse(&malformed).is_err());
     }
 }
 
 #[test]
 fn recent_station_data_keep_the_exact_site_skip_missing_and_yield_to_noaa() {
     let response = r#"{"meta":{"sids":["USW00024233 6","KSEA 5"]},"data":[
-        ["2026-08-13",["80"," "],["60"," "],["0.10"," "]],
-        ["2026-08-14",["80"," "],["60"," "],["T"," "]],
-        ["2026-08-15",["78"," "],["62"," "],["2.17","A"]],
-        ["2026-08-16",["M","M"],["63"," "],["0.00"," "]],
-        ["2026-08-17",["84"," "],["63"," "],["0.00"," "]]]}"#;
+        ["2026-08-13",["80"," "],["60"," "]],
+        ["2026-08-14",["77"," "],["59"," "]],
+        ["2026-08-15",["78"," "],["62"," "]],
+        ["2026-08-16",["M","M"],["63"," "]],
+        ["2026-08-17",["84"," "],["63"," "]]]}"#;
     let acis = acis::parse(response.as_bytes(), seattle(), date(2026, 17)).unwrap();
     assert_eq!(acis.len(), 3);
-    assert_eq!(acis[&date(2026, 13)].precip_mm, Some(2.54));
-    assert_eq!(acis[&date(2026, 14)].precip_mm, Some(0.0));
-    assert_eq!(acis[&date(2026, 15)].precip_mm, None);
-    assert!(acis::parse(
-        response.replace("USW00024233", "USW00094728").as_bytes(),
-        seattle(),
-        date(2026, 17)
-    )
-    .is_err());
+    assert_eq!(
+        acis[&date(2026, 14)],
+        Weather {
+            high_c: 25.0,
+            low_c: 15.0
+        }
+    );
+    assert!(
+        acis::parse(
+            response.replace("USW00024233", "USW00094728").as_bytes(),
+            seattle(),
+            date(2026, 17)
+        )
+        .is_err()
+    );
 
     let official = Weather {
         high_c: 20.0,
         low_c: 10.0,
-        precip_mm: None,
     };
     let feeds = StationFeeds {
         archive: Feed {
@@ -121,6 +138,7 @@ fn recent_station_data_keep_the_exact_site_skip_missing_and_yield_to_noaa() {
         today: date(2026, 17),
         feeds: Some(&feeds),
         online: false,
+        older_pending: None,
     };
     let reading = |day| {
         station
@@ -149,20 +167,21 @@ fn the_point_forecast_pairs_the_day_with_its_following_night() {
             {"validTime":"2026-08-17T02:00:00Z/PT14H","value":15},
             {"validTime":"2026-08-18T02:00:00Z/PT14H","value":13}]}}}"#;
     let forecast = forecast::parse(response.as_bytes(), chrono_tz::America::Los_Angeles).unwrap();
-    let day = forecast.reading(date(2026, 16)).unwrap().day;
-    assert_eq!(day.high_c, Some(25.0));
-    assert_eq!(day.overnight_low_c, Some(15.0));
+    let day = forecast.reading(date(2026, 16)).unwrap();
+    assert_eq!(day.high.unwrap().celsius, 25.0);
+    assert_eq!(day.overnight_low.unwrap().celsius, 15.0);
     assert_eq!(
         forecast
             .reading(date(2026, 15))
             .unwrap()
-            .day
-            .overnight_low_c,
-        Some(4.0)
+            .overnight_low
+            .unwrap()
+            .celsius,
+        4.0
     );
-    let next = forecast.reading(date(2026, 17)).unwrap().day;
-    assert_eq!(next.high_c, None);
-    assert_eq!(next.overnight_low_c, Some(13.0));
+    let next = forecast.reading(date(2026, 17)).unwrap();
+    assert!(next.high.is_none());
+    assert_eq!(next.overnight_low.unwrap().celsius, 13.0);
 }
 
 #[test]
@@ -203,12 +222,12 @@ fn a_forecast_that_rolls_off_the_feed_keeps_its_original_run_time() {
     let old = forecast::parse(response.as_bytes(), zone).unwrap();
     let mut next = forecast::parse(updated.as_bytes(), zone).unwrap();
     next.retain_recent(&old, date(2026, 17));
-    let retained = next.reading(date(2026, 16)).unwrap();
+    let retained = next.reading(date(2026, 16)).unwrap().high.unwrap();
     assert_eq!(
         retained.issued_at,
-        old.reading(date(2026, 16)).unwrap().issued_at
+        old.reading(date(2026, 16)).unwrap().high.unwrap().issued_at
     );
-    assert_eq!(retained.day.high_c, Some(25.0));
+    assert_eq!(retained.celsius, 25.0);
 }
 
 #[test]
@@ -225,13 +244,27 @@ fn the_evening_grid_update_keeps_the_high_and_does_not_use_the_morning_low() {
     let earlier = forecast::parse(earlier.as_bytes(), zone).unwrap();
     let today = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
     let original = earlier.reading(today).unwrap();
-    assert_eq!(original.day.overnight_low_c, Some(4.444444444444445));
+    assert_eq!(original.overnight_low.unwrap().celsius, 4.444444444444445);
     let mut updated = forecast::parse(updated.as_bytes(), zone).unwrap();
     updated.retain_recent(&earlier, today);
     let combined = updated.reading(today).unwrap();
-    assert_eq!(combined.day.high_c, original.day.high_c);
-    assert_eq!(combined.day.overnight_low_c, Some(5.0));
-    assert_eq!(combined.earlier_issue, Some(original.issued_at));
+    let high = combined.high.unwrap();
+    let low = combined.overnight_low.unwrap();
+    assert_eq!(high.celsius, original.high.unwrap().celsius);
+    assert_eq!(high.issued_at, original.high.unwrap().issued_at);
+    assert_eq!(low.celsius, 5.0);
+    assert!(low.issued_at > high.issued_at);
+
+    // The next grid update replaces the high and drops the low. Keep the low's issue time,
+    // not the older high's time which was the previous update's retained value.
+    let newest = r#"{"properties":{"updateTime":"2026-12-23T02:00:00Z",
+        "maxTemperature":{"uom":"wmoUnit:degC","values":[{"validTime":"2026-12-22T13:00:00Z/PT12H","value":8.0}]},
+        "minTemperature":{"uom":"wmoUnit:degC","values":[]}}}"#;
+    let mut newest = forecast::parse(newest.as_bytes(), zone).unwrap();
+    newest.retain_recent(&updated, today);
+    let combined = newest.reading(today).unwrap();
+    assert_eq!(combined.high.unwrap().celsius, 8.0);
+    assert_eq!(combined.overnight_low.unwrap().issued_at, low.issued_at);
 }
 
 /// Opt in with `cargo test --locked live_endpoints -- --ignored`.

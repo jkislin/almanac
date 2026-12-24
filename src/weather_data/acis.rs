@@ -1,8 +1,8 @@
 //! RCC ACIS daily observations: exact-station recent reports and the historical ThreadEx series.
 
-use super::{bounded_body, FetchResult, SMALL_JSON_LIMIT};
+use super::{FetchResult, SMALL_JSON_LIMIT, bounded_body, fahrenheit_to_celsius, usable_celsius};
 use crate::{
-    archive::{DailyArchive, Weather, FIRST_DATE},
+    archive::{DailyArchive, FIRST_DATE, Weather},
     catalog::{Station, ThreadExSeries},
 };
 use chrono::{NaiveDate, TimeDelta};
@@ -60,9 +60,16 @@ pub(super) fn fetch(
 }
 
 pub(super) fn fetch_area(agent: &ureq::Agent, series: ThreadExSeries) -> FetchResult<AreaArchive> {
-    let dates = area_dates(series);
+    fetch_area_range(agent, series, area_dates(series))
+}
+
+pub(super) fn fetch_area_range(
+    agent: &ureq::Agent,
+    series: ThreadExSeries,
+    dates: RangeInclusive<NaiveDate>,
+) -> FetchResult<AreaArchive> {
     let reader = daily_response(agent, series.id, &dates, "f,i", AREA_JSON_LIMIT)?;
-    parse_area(reader, series)
+    parse_area_range(reader, series, dates)
 }
 
 fn recent_dates(station: &Station, today: NaiveDate) -> RangeInclusive<NaiveDate> {
@@ -92,8 +99,7 @@ fn daily_response(
         "meta": ["sids"],
         "elems": [
             { "name": "maxt", "add": add },
-            { "name": "mint", "add": add },
-            { "name": "pcpn", "add": add }
+            { "name": "mint", "add": add }
         ]
     });
     let request = agent
@@ -113,26 +119,11 @@ struct Metadata {
 struct Value(String, String, #[serde(default)] Option<String>);
 
 impl Value {
-    fn number(&self) -> Option<f64> {
+    fn celsius(&self) -> Option<f64> {
         if !self.1.trim().is_empty() {
             return None;
         }
-        self.0.parse::<f64>().ok().filter(|value| value.is_finite())
-    }
-
-    fn celsius(&self) -> Option<f64> {
-        self.number()
-            .map(|fahrenheit| (fahrenheit - 32.0) / 1.8)
-            .filter(|value| (-100.0..=70.0).contains(value))
-    }
-
-    fn millimeters(&self) -> Option<f64> {
-        if self.0 == "T" || self.1.trim() == "T" {
-            return Some(0.0); // Trace, at the display's precision.
-        }
-        self.number()
-            .filter(|&value| value >= 0.0)
-            .map(|inches| inches * 25.4)
+        usable_celsius(fahrenheit_to_celsius(self.0.parse().ok()?))
     }
 }
 
@@ -141,7 +132,7 @@ impl Value {
 enum Response {
     Data {
         meta: Metadata,
-        data: Vec<(String, Value, Value, Value)>,
+        data: Vec<(String, Value, Value)>,
     },
     Error {
         error: String,
@@ -161,20 +152,24 @@ pub(super) fn parse(
     )
 }
 
+#[cfg(test)]
 pub(super) fn parse_area(
     reader: impl std::io::Read,
     series: ThreadExSeries,
 ) -> FetchResult<AreaArchive> {
-    parse_days(
-        reader,
-        series.id,
-        area_dates(series),
-        |weather, high, low| AreaReport {
-            weather,
-            high_site: high,
-            low_site: low,
-        },
-    )
+    parse_area_range(reader, series, area_dates(series))
+}
+
+fn parse_area_range(
+    reader: impl std::io::Read,
+    series: ThreadExSeries,
+    dates: RangeInclusive<NaiveDate>,
+) -> FetchResult<AreaArchive> {
+    parse_days(reader, series.id, dates, |weather, high, low| AreaReport {
+        weather,
+        high_site: high,
+        low_site: low,
+    })
 }
 
 fn parse_days<T>(
@@ -192,7 +187,7 @@ fn parse_days<T>(
     }
 
     let mut archive = BTreeMap::new();
-    for (date, high, low, precipitation) in data {
+    for (date, high, low) in data {
         let date = NaiveDate::parse_from_str(&date, "%Y-%m-%d")?;
         if !dates.contains(&date) {
             continue;
@@ -201,12 +196,7 @@ fn parse_days<T>(
             continue;
         };
         if high_c >= low_c {
-            let weather = Weather {
-                high_c,
-                low_c,
-                precip_mm: precipitation.millimeters(),
-            };
-            archive.insert(date, report(weather, high.2, low.2));
+            archive.insert(date, report(Weather { high_c, low_c }, high.2, low.2));
         }
     }
     Ok(archive)

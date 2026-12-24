@@ -1,7 +1,7 @@
 //! Application state and frame loop. Screens describe what the user clicked with an [`Action`].
 
 use crate::{
-    archive::{BaselinePeriod, Units},
+    archive::{BaselinePeriod, Resolution, Units},
     catalog::Place,
     dashboard,
     layout::{self, PAGE_SIDE_MARGIN},
@@ -26,6 +26,7 @@ pub(crate) enum Action {
     /// Open a city on its current local day.
     OpenPlace(&'static Place),
     OpenDate(NaiveDate),
+    SetResolution(Resolution),
     SetDailySource(DailySource),
     SetComparisonPeriod(BaselinePeriod),
     SetChartLayer(dashboard::ChartLayer, bool),
@@ -72,6 +73,9 @@ impl Alnomac {
 
     /// Runs one frame. The clock is passed in so tests can control it.
     fn show(&mut self, ctx: &Context, now: DateTime<Utc>) {
+        let context = ctx.clone();
+        self.weather
+            .advance_older(move || context.request_repaint());
         if let Some(selection) = &mut self.selection {
             selection.refresh_today(now);
             // Keep the city's local date current even if the window is left idle.
@@ -84,23 +88,32 @@ impl Alnomac {
             .as_ref()
             .map(|selection| masthead::CityControls {
                 units: self.units,
-                availability: self
-                    .weather
-                    .station_weather(&selection.place().station, selection.today())
-                    .availability(selection.date()),
+                availability: {
+                    let station = self
+                        .weather
+                        .station_weather(&selection.place().station, selection.today());
+                    match selection.resolution() {
+                        Resolution::Day => station.availability(selection.date()),
+                        _ => station.history_availability(),
+                    }
+                },
             });
         if let Some(action) = masthead::show(ctx, &mut self.search, city, focus_search) {
             self.apply(action, now, ctx);
         }
-        if let Some(selection) = &self.selection {
+        if let Some(selection) = &mut self.selection {
             let context = ctx.clone();
             self.weather.refresh(
                 selection.place(),
-                selection.date(),
+                (selection.resolution() == Resolution::Day).then_some(selection.date()),
                 selection.today(),
                 now,
                 move || context.request_repaint(),
             );
+            let station = self
+                .weather
+                .station_weather(&selection.place().station, selection.today());
+            selection.set_first_date(station.first_date());
         }
         if let Some(action) = self.show_page(ctx, now, focus_search) {
             self.apply(action, now, ctx);
@@ -160,10 +173,10 @@ impl Alnomac {
         now: DateTime<Utc>,
         focus_search: bool,
     ) -> Option<Action> {
-        match &self.selection {
+        match self.displayed_selection() {
             Some(selection) => dashboard::show(
                 ui,
-                selection,
+                &selection,
                 self.units,
                 &mut self.atlas,
                 dashboard::WeatherView {
@@ -180,6 +193,25 @@ impl Alnomac {
         }
     }
 
+    /// An unavailable month or season can display a fallback without changing the requested date.
+    /// That lets a new observation restore the current period and keeps Day/Week on the same date.
+    fn displayed_selection(&self) -> Option<Selection> {
+        let mut selection = self.selection?;
+        let resolution = selection.resolution();
+        if resolution.requires_coverage_to_date() {
+            let station = self
+                .weather
+                .station_weather(&selection.place().station, selection.today());
+            if let Some(date) = station
+                .covered_periods(resolution)
+                .resolve(selection.date())
+            {
+                selection.set_date(date);
+            }
+        }
+        Some(selection)
+    }
+
     /// Handles changes to the current page or settings; widgets handle their own input state.
     fn apply(&mut self, action: Action, now: DateTime<Utc>, ctx: &Context) {
         match action {
@@ -193,14 +225,36 @@ impl Alnomac {
                     self.daily_source = DailySource::Automatic;
                 }
             }
+            Action::SetResolution(resolution) => {
+                if let Some(selection) = &mut self.selection {
+                    selection.set_resolution(resolution);
+                    self.daily_source = DailySource::Automatic;
+                    self.scroll_to_top = true;
+                }
+            }
             Action::SetDailySource(source) => self.daily_source = source,
-            Action::SetComparisonPeriod(period) => self.comparison_period = period,
-            Action::SetChartLayer(layer, enabled) => self.chart_options.set(layer, enabled),
+            Action::SetComparisonPeriod(period) => {
+                self.comparison_period = period;
+                self.request_baseline_archive(period);
+            }
+            Action::SetChartLayer(layer, enabled) => {
+                self.chart_options.set(layer, enabled);
+                if let (dashboard::ChartLayer::Baseline(period), true) = (layer, enabled) {
+                    self.request_baseline_archive(period);
+                }
+            }
             Action::SetUnits(units) => self.units = units,
             Action::SetTheme(theme) => theme::set_window_theme(ctx, theme),
             Action::ScrollToTop => self.scroll_to_top = true,
         }
         ctx.request_repaint();
+    }
+
+    /// Opt in for the current station only; retaining a preference while browsing is not a request.
+    fn request_baseline_archive(&mut self, period: BaselinePeriod) {
+        if let Some(selection) = self.selection.filter(|_| period.needs_older_archive()) {
+            self.weather.request_older(&selection.place().station);
+        }
     }
 
     fn change_page(&mut self, selection: Option<Selection>, ctx: &Context) {

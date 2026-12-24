@@ -8,14 +8,18 @@ mod archived_forecast;
 mod forecast;
 mod noaa;
 mod nws;
+mod older;
+mod periods;
 mod readings;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use acis::AreaReport;
 pub(crate) use archived_forecast::ArchivedForecast;
-pub(crate) use forecast::{forecast_url, PointForecast, FORECAST_DAYS};
+pub(crate) use forecast::{FORECAST_DAYS, PointForecast, forecast_url};
 pub(crate) use nws::observation_url;
+pub(crate) use older::OlderStatus;
+pub(crate) use periods::{CoveredPeriods, ObservationSite, ObservedPeriod};
 pub(crate) use readings::{Availability, DailyReading, DailySource, Reading, StationWeather};
 
 use crate::{
@@ -24,6 +28,7 @@ use crate::{
 };
 use chrono::{DateTime, Datelike, NaiveDate, TimeDelta, Utc};
 use forecast::Forecast;
+use older::OlderArchive;
 use std::{
     collections::{HashMap, VecDeque},
     sync::mpsc::{self, Receiver, TryRecvError},
@@ -44,6 +49,15 @@ const USER_AGENT: &str = concat!(
 );
 
 type FetchResult<T> = Result<T, Box<dyn std::error::Error>>;
+
+/// Reject missing sentinels, nonfinite values, and implausible temperatures at the feed boundary.
+fn usable_celsius(value: f64) -> Option<f64> {
+    (-100.0..=70.0).contains(&value).then_some(value)
+}
+
+fn fahrenheit_to_celsius(value: f64) -> f64 {
+    (value - 32.0) / 1.8
+}
 
 /// Shared response limit; each feed still defines its URL, query, and parser.
 fn bounded_body(
@@ -90,9 +104,14 @@ impl<'a, T> Status<'a, T> {
     }
 }
 
+struct PendingRequest<T> {
+    requested_at: DateTime<Utc>,
+    receiver: Receiver<Option<T>>,
+}
+
 struct Feed<T> {
     value: Option<T>,
-    pending: Option<Receiver<Option<T>>>,
+    pending: Option<PendingRequest<T>>,
     next_request: Option<DateTime<Utc>>,
     refresh_failed: bool,
 }
@@ -117,25 +136,25 @@ impl<T: Send + 'static> Feed<T> {
         wake: &(impl FnOnce() + Clone + Send + 'static),
         fetch: impl FnOnce(&ureq::Agent) -> FetchResult<T> + Send + 'static,
     ) {
-        self.collect(now, interval, |_, _| {});
+        self.collect(interval, |_, _| {});
         self.request(now, agent, wake, fetch);
     }
 
     /// Applies a finished request without blocking or discarding a previous value on failure.
-    fn collect(&mut self, now: DateTime<Utc>, interval: TimeDelta, merge: impl FnOnce(&mut T, &T)) {
+    fn collect(&mut self, interval: TimeDelta, merge: impl FnOnce(&mut T, &T)) {
         let Some(pending) = &self.pending else { return };
-        match pending.try_recv() {
+        match pending.receiver.try_recv() {
             Ok(Some(mut value)) => {
                 if let Some(previous) = &self.value {
                     merge(&mut value, previous);
                 }
                 self.value = Some(value);
                 self.refresh_failed = false;
-                self.next_request = Some(now + interval);
+                self.next_request = Some(pending.requested_at + interval);
             }
             Ok(None) | Err(TryRecvError::Disconnected) => {
                 self.refresh_failed = true;
-                self.next_request = Some(now + RETRY_DELAY);
+                self.next_request = Some(pending.requested_at + RETRY_DELAY);
             }
             Err(TryRecvError::Empty) => return,
         }
@@ -169,7 +188,10 @@ impl<T: Send + 'static> Feed<T> {
                 wake();
             });
         if worker.is_ok() {
-            self.pending = Some(receiver);
+            self.pending = Some(PendingRequest {
+                requested_at: now,
+                receiver,
+            });
         } else {
             self.refresh_failed = true;
             self.next_request = Some(now + RETRY_DELAY);
@@ -194,6 +216,8 @@ impl<T: Send + 'static> Feed<T> {
 struct StationFeeds {
     archive: Feed<DailyArchive>,
     area: Feed<acis::AreaArchive>,
+    older: Option<OlderArchive>,
+    older_failed: bool,
     recent: Feed<DailyArchive>,
     current: Feed<Observation>,
     forecast: Feed<Forecast>,
@@ -225,12 +249,12 @@ impl ArchivedForecasts {
             .map(|(_, reading)| reading.as_ref())
     }
 
-    fn collect(&mut self, now: DateTime<Utc>) {
+    fn collect(&mut self) {
         let Some((date, feed)) = &mut self.target else {
             return;
         };
         // Successful responses (including gaps) are kept until evicted, not refreshed.
-        feed.collect(now, TimeDelta::zero(), |_, _| {});
+        feed.collect(TimeDelta::zero(), |_, _| {});
         if let Some(reading) = feed.value.take() {
             let date = *date;
             self.store(date, reading);
@@ -277,6 +301,8 @@ pub(crate) struct WeatherData {
     /// `None` in UI tests; fixtures use the same cache and view code without network access.
     agent: Option<ureq::Agent>,
     stations: HashMap<&'static str, StationFeeds>,
+    older_request: Option<(&'static str, Receiver<Option<OlderArchive>>)>,
+    older_queue: VecDeque<&'static Station>,
 }
 
 impl WeatherData {
@@ -297,6 +323,8 @@ impl WeatherData {
         Self {
             agent: Some(agent),
             stations: HashMap::new(),
+            older_request: None,
+            older_queue: VecDeque::new(),
         }
     }
 
@@ -310,13 +338,14 @@ impl WeatherData {
             today,
             feeds: self.stations.get(station.ghcn_id),
             online: self.agent.is_some(),
+            older_pending: self.pending_older_status(station),
         }
     }
 
     pub(crate) fn refresh(
         &mut self,
         place: &'static Place,
-        date: NaiveDate,
+        selected_day: Option<NaiveDate>,
         today: NaiveDate,
         now: DateTime<Utc>,
         wake: impl FnOnce() + Clone + Send + 'static,
@@ -346,6 +375,8 @@ impl WeatherData {
             .refresh(now, RECENT_REFRESH, agent, &wake, move |agent| {
                 acis::fetch(agent, station, today)
             });
+        // Period views use only the daily observation archives.
+        let Some(date) = selected_day else { return };
         if date == today {
             feeds
                 .current
@@ -364,7 +395,7 @@ impl WeatherData {
         let zone = place.time_zone();
         feeds
             .forecast
-            .collect(now, FORECAST_REFRESH, |updated, previous| {
+            .collect(FORECAST_REFRESH, |updated, previous| {
                 updated.retain_recent(previous, today);
             });
         if forecast_on_chart {
@@ -374,7 +405,7 @@ impl WeatherData {
         }
 
         // A response still belongs to the date we requested if the user browses away.
-        feeds.archived_forecasts.collect(now);
+        feeds.archived_forecasts.collect();
         if let Some(target) = archived_forecast_target(feeds, station, date, today) {
             feeds
                 .archived_forecasts
@@ -389,20 +420,37 @@ impl WeatherData {
         Self {
             agent: None,
             stations: HashMap::new(),
+            older_request: None,
+            older_queue: VecDeque::new(),
         }
     }
 
     #[cfg(test)]
-    pub(crate) fn load_fixture(
+    pub(crate) fn load_archive_fixture(
         &mut self,
         station: &Station,
         csv: &str,
-        json: &str,
         through: NaiveDate,
     ) {
         let feeds = self.stations.entry(station.ghcn_id).or_default();
         feeds.archive.value = Some(noaa::parse(csv.as_bytes(), station, through).unwrap());
-        feeds.current.value = Some(nws::parse(json.as_bytes()).unwrap());
+    }
+
+    #[cfg(test)]
+    pub(crate) fn load_observation_fixture(
+        &mut self,
+        station: &Station,
+        reported_at: DateTime<Utc>,
+        temperature_c: f64,
+    ) {
+        self.stations
+            .entry(station.ghcn_id)
+            .or_default()
+            .current
+            .value = Some(Observation {
+            reported_at,
+            temperature_c,
+        });
     }
 
     #[cfg(test)]
@@ -465,6 +513,7 @@ fn archived_forecast_target(
         today,
         feeds: Some(feeds),
         online: true,
+        older_pending: None,
     };
     if weather.station_history_loading() {
         return None;
