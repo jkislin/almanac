@@ -41,7 +41,7 @@ Alnomac uses [egui/eframe](https://github.com/emilk/egui) and needs a graphical 
 
 The current app opens on **Home** and provides station weather and forecasts for New York, Seattle, San Diego, Chicago, Miami, and Saranac Lake. Weather feeds need an internet connection; the city picker and map still work offline.
 
-![New York’s dashboard in dark mode, showing the temperature comparison, map, and historical chart](docs/dashboard.png)
+![New York’s dashboard in dark mode: daily temperature comparison, map, and midpoint history with the 1991–2020 baseline](docs/dashboard.png)
 
 ## Using Alnomac
 
