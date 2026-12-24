@@ -21,8 +21,6 @@ use std::cmp::Ordering;
 const COMPACT_BELOW_WIDTH: f32 = 425.0;
 /// Leave enough space for the endpoint labels before putting the range between the readouts.
 const INLINE_RANGE_MIN_WIDTH: f32 = 510.0;
-/// Width needed for the baseline note.
-const BASELINE_NOTE_MIN_WIDTH: f32 = 124.0;
 /// Fits the longer labels and starred values without moving the ranges when the source changes.
 const READING_COLUMN_WIDTH: f32 = 112.0;
 const DEPARTURE_COLUMN_WIDTH: f32 = 104.0;
@@ -36,7 +34,7 @@ pub(super) struct View<'a> {
     pub(super) history: HistoryView<'a>,
     pub(super) units: Units,
     pub(super) resolution: Resolution,
-    pub(super) title: &'static str,
+    pub(super) title: &'a str,
     pub(super) history_loading: bool,
 }
 
@@ -50,6 +48,11 @@ pub(super) fn show(
     let baseline = view.history.comparison();
     let compact = ui.available_width() < COMPACT_BELOW_WIDTH;
     let side_padding = if compact { 14 } else { 19 };
+    let title_size = match (view.resolution, compact) {
+        (Resolution::Week, true) => 18.0, // A week can name two months on each side.
+        (_, true) => 21.0,
+        (_, false) => 24.0,
+    };
     let frame = Frame::new()
         .fill(FOREST)
         .corner_radius(12)
@@ -61,7 +64,7 @@ pub(super) fn show(
             ui,
             baseline,
             view.history.comparison_period,
-            compact,
+            title_size,
             view.title,
         );
         ui.add_space(8.0);
@@ -76,42 +79,35 @@ fn header(
     ui: &mut Ui,
     baseline: Option<Baseline>,
     period: BaselinePeriod,
-    compact: bool,
+    title_size: f32,
     title: &str,
 ) {
+    let (note, hint) = match baseline {
+        Some(baseline) => (
+            format!("{} baseline", period.label()),
+            format!(
+                "Average of {} observed instances in {}",
+                baseline.instance_count,
+                period.label()
+            ),
+        ),
+        None => (
+            "Baseline unavailable".to_owned(),
+            format!(
+                "The {} comparison baseline is unavailable for this period.",
+                period.label()
+            ),
+        ),
+    };
+    let note = ui
+        .painter()
+        .layout_no_wrap(note, theme::sans(11.0), ON_FOREST_MUTED);
     ui.horizontal_wrapped(|ui| {
-        ui.label(theme::text(
-            title,
-            theme::display(if compact { 25.0 } else { 30.0 }),
-            ON_FOREST,
-        ));
-        if let Some(baseline) = baseline.filter(|_| ui.available_width() >= BASELINE_NOTE_MIN_WIDTH)
-        {
-            layout::right_to_left(ui, |ui| {
-                ui.label(theme::text(
-                    format!("{} baseline", period.label()),
-                    theme::sans(11.0),
-                    ON_FOREST_MUTED,
-                ))
-                .on_hover_text(format!(
-                    "Average of {} observed instances in {}",
-                    baseline.instance_count,
-                    period.label()
-                ));
-            });
-        } else if baseline.is_none() && ui.available_width() >= BASELINE_NOTE_MIN_WIDTH {
-            layout::right_to_left(ui, |ui| {
-                ui.label(theme::text(
-                    "Baseline unavailable",
-                    theme::sans(11.0),
-                    ON_FOREST_MUTED,
-                ))
-                .on_hover_text(format!(
-                    "The {} comparison baseline is unavailable for this period.",
-                    period.label()
-                ));
-            });
+        ui.label(theme::text(title, theme::display(title_size), ON_FOREST));
+        if ui.available_size_before_wrap().x < note.size().x {
+            ui.end_row();
         }
+        layout::right_to_left(ui, |ui| ui.label(note).on_hover_text(hint));
     });
 }
 

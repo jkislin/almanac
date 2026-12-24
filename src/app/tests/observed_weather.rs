@@ -1,6 +1,6 @@
 //! Exercises the real-data dashboard with NOAA/NWS response fixtures, without HTTP.
 
-use super::harness::UiTest;
+use super::{fixtures::aug_16_card_title, harness::UiTest};
 use crate::{archive::BaselinePeriod, catalog, weather_data::DailySource};
 use chrono::{NaiveDate, TimeDelta, TimeZone, Utc};
 
@@ -85,10 +85,9 @@ fn the_comparison_period_updates_the_day_ranges_without_changing_chart_lines() {
     ui.choose_year(2025);
     ui.click("°C");
 
-    let day_contains = |ui: &UiTest, labels: &[&str]| {
-        let day = ui
-            .background_at(ui.find("This day vs average").unwrap())
-            .rect;
+    let day_contains = |ui: &UiTest, year, labels: &[&str]| {
+        let title = ui.find(&aug_16_card_title(year)).unwrap();
+        let day = ui.background_at(title).rect;
         for label in labels {
             assert!(
                 ui.text_positions(label).any(|at| day.contains(at)),
@@ -98,6 +97,7 @@ fn the_comparison_period_updates_the_day_ranges_without_changing_chart_lines() {
     };
     day_contains(
         &ui,
+        2025,
         &[
             "Avg. 22°C",
             "Avg. 11°C",
@@ -109,6 +109,7 @@ fn the_comparison_period_updates_the_day_ranges_without_changing_chart_lines() {
     ui.click("1961–1990");
     day_contains(
         &ui,
+        2025,
         &[
             "Avg. 12°C",
             "Avg. 2°C",
@@ -124,9 +125,9 @@ fn the_comparison_period_updates_the_day_ranges_without_changing_chart_lines() {
 
     ui.choose_year(2015);
     assert_eq!(ui.app.comparison_period, BaselinePeriod::WmoReference);
-    day_contains(&ui, &["12°C warmer"]);
+    day_contains(&ui, 2015, &["12°C warmer"]);
     ui.click("1991–2020");
-    day_contains(&ui, &["2°C warmer"]);
+    day_contains(&ui, 2015, &["2°C warmer"]);
 }
 
 #[test]
@@ -156,7 +157,9 @@ fn the_latest_observation_is_inside_the_day_card_and_matches_the_map() {
             .weather
             .load_recent_fixture(place, OVERLAP, FORECAST, today);
         ui.frame(vec![], eframe::egui::Modifiers::NONE);
-        let day = ui.background_at(ui.find("Today vs average").unwrap()).rect;
+        let day = ui
+            .background_at(ui.find(&aug_16_card_title(2026)).unwrap())
+            .rect;
         let latest = ui.find("Latest observation").unwrap();
         let map = ui
             .background_at(ui.find("47.61° N  ·  122.33° W").unwrap())
@@ -187,8 +190,9 @@ fn shows_the_live_station_temperature_separately_from_cited_daily_history() {
         ui.find("· Seattle–Tacoma International Airport (KSEA)")
             .is_some()
     );
-    assert!(ui.find("Today vs average").is_some());
-    let comparison = ui.background_at(ui.find("Today vs average").unwrap()).rect;
+    let comparison = ui
+        .background_at(ui.find(&aug_16_card_title(2026)).unwrap())
+        .rect;
     // The historical tracks and baseline do not need a forecast response to paint.
     let tracks = ui
         .output
@@ -216,7 +220,7 @@ fn shows_the_live_station_temperature_separately_from_cited_daily_history() {
 
     ui.choose_year(2025);
     assert!(ui.find("August 16th, 2025").is_some());
-    assert!(ui.find("This day vs average").is_some());
+    assert!(ui.find(&aug_16_card_title(2025)).is_some());
     assert!(ui.find("Latest observation").is_none());
     assert!(ui.find("74°F").is_some());
     assert!(ui.find("NOAA/NCEI GHCN-Daily").is_some());
@@ -262,7 +266,9 @@ fn today_upcoming_and_recent_days_show_the_right_kind_of_temperature() {
         .load_recent_fixture(seattle, RECENT, FORECAST, today);
     ui.frame(vec![], eframe::egui::Modifiers::NONE);
 
-    let comparison = ui.background_at(ui.find("Today vs average").unwrap()).rect;
+    let comparison = ui
+        .background_at(ui.find(&aug_16_card_title(2026)).unwrap())
+        .rect;
     assert!(comparison.contains(ui.find("77°F*").unwrap()));
     assert!(comparison.contains(ui.find("59°F*").unwrap()));
     assert!(ui.find("* NWS forecast").is_some());
@@ -316,7 +322,7 @@ fn today_upcoming_and_recent_days_show_the_right_kind_of_temperature() {
 
     ui.choose_day(17);
     assert!(ui.find("August 17th, 2026").is_some());
-    assert!(ui.find("This day vs average").is_some());
+    assert!(ui.find("Aug 17th 2026 vs the average Aug 17th").is_some());
     assert!(ui.find("75°F*").is_some());
     assert!(ui.find("OVERNIGHT LOW").is_some());
     assert!(ui.find("—").is_some());
@@ -347,7 +353,7 @@ fn a_past_gap_can_show_an_archived_forecast_without_creating_an_archive_instance
         .load_archived_forecast_fixture(seattle, date, run, GFS_MOS);
     ui.choose_day(14);
     assert_eq!(ui.selected().date(), date);
-    assert!(ui.find("This day vs average").is_some());
+    assert!(ui.find("Aug 14th 2026 vs the average Aug 14th").is_some());
     assert!(ui.find("70°F*").is_some());
     assert!(ui.find("54°F*").is_some());
     assert!(ui.find("MORNING LOW").is_some());
@@ -379,17 +385,16 @@ fn automatic_prefers_noaa_but_the_source_picker_can_show_the_acis_report() {
     ui.choose_year(2025);
     assert!(ui.find("74°F").is_some());
     assert!(ui.find("Daily temperatures source").is_some());
-    let before = range_bars(&ui, "This day vs average");
+    let heading = aug_16_card_title(2025);
+    let before = range_bars(&ui, &heading);
     ui.click("Automatic");
     ui.click("RCC ACIS (preliminary)");
     assert_eq!(
-        range_bars(&ui, "This day vs average"),
+        range_bars(&ui, &heading),
         before,
         "the source should move the reading markers, not the range bars or bands"
     );
-    let comparison = ui
-        .background_at(ui.find("This day vs average").unwrap())
-        .rect;
+    let comparison = ui.background_at(ui.find(&heading).unwrap()).rect;
     assert!(comparison.contains(ui.find("91°F*").unwrap()));
     assert!(
         ui.find("* Preliminary station observation; may be revised.")
@@ -410,9 +415,10 @@ fn automatic_prefers_noaa_but_the_source_picker_can_show_the_acis_report() {
 
 #[test]
 fn arriving_forecasts_do_not_move_or_resize_the_observed_ranges() {
+    let heading = aug_16_card_title(2026);
     for width in [1280.0, 1000.0, 440.0] {
         let mut ui = open_seattle_at_width(width);
-        let before = range_bars(&ui, "Today vs average");
+        let before = range_bars(&ui, &heading);
         let place = ui.selected().place();
         let today = ui.selected().today();
         ui.app
@@ -421,7 +427,7 @@ fn arriving_forecasts_do_not_move_or_resize_the_observed_ranges() {
         ui.frame(vec![], eframe::egui::Modifiers::NONE);
         assert!(ui.find("77°F*").is_some());
         assert_eq!(
-            range_bars(&ui, "Today vs average"),
+            range_bars(&ui, &heading),
             before,
             "range geometry at {width} px"
         );

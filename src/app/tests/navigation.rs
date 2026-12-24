@@ -1,6 +1,6 @@
 //! Opening cities and moving around the archive.
 
-use super::harness::UiTest;
+use super::{fixtures::aug_16_card_title, harness::UiTest};
 use crate::archive::Units;
 use chrono::NaiveDate;
 use eframe::egui::{Key, Modifiers, lerp, pos2};
@@ -20,7 +20,7 @@ fn gui_searches_from_the_masthead_and_jumps_to_the_same_day() {
     ui.click("Seattle");
     assert_eq!(ui.selected().place().id, "sea");
     assert!(ui.selected().is_today());
-    assert!(ui.find("Today vs average").is_some());
+    assert!(ui.find(&aug_16_card_title(2026)).is_some());
 
     ui.choose_year(2016);
     assert_eq!(ui.selected().date(), date(2016, 8, 16));
@@ -210,7 +210,7 @@ fn home_returns_to_the_start_page_and_a_new_city_opens_today() {
     assert!(ui.find("Explore the map").is_some());
     assert!(ui.find("Find a city…").is_some());
     assert!(ui.find("Saranac Lake, New York, United States").is_none());
-    assert!(ui.find("Today vs average").is_none());
+    assert!(ui.find(&aug_16_card_title(2026)).is_none());
 
     ui.search_for("Saranac Lake, NY");
     assert!(ui.find("Saranac Lake, New York, United States").is_some());

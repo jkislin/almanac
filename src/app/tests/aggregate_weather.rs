@@ -63,7 +63,7 @@ fn months_compare_the_same_calendar_month_using_observations_only() {
     for label in [
         "December 2026",
         "Dec 1–31",
-        "Month vs average",
+        "December 2026 vs the average December",
         "Month to date · 22/31 days observed",
         "Monthly temperature history",
         "Monthly readings",
@@ -85,7 +85,8 @@ fn months_compare_the_same_calendar_month_using_observations_only() {
     assert!(ui.find("February 2024").is_some());
     assert!(ui.find("Feb 1–29").is_some());
     assert!(ui.find("29/29 days observed").is_some());
-    let card = ui.background_at(ui.find("Month vs average").unwrap()).rect;
+    let comparison = ui.find("February 2024 vs the average February").unwrap();
+    let card = ui.background_at(comparison).rect;
     for value in ["24°C", "19°C", "14°C"] {
         assert!(ui.text_positions(value).any(|point| card.contains(point)));
     }
@@ -117,7 +118,7 @@ fn winter_uses_its_ending_year_for_navigation_records_and_baselines() {
     for label in [
         "Fall 2026",
         "Sep 1–Nov 30",
-        "Season vs average",
+        "Fall 2026 vs the average Fall",
         "91/91 days observed",
         "Seasonal temperature history",
         "Seasonal readings",
@@ -139,7 +140,8 @@ fn winter_uses_its_ending_year_for_navigation_records_and_baselines() {
     assert_eq!(ui.selected().date(), date(2023, 12, 1));
     assert!(ui.find("Winter 2024").is_some());
     assert!(ui.find("Dec 1, 2023–Feb 29, 2024").is_some());
-    let card = ui.background_at(ui.find("Season vs average").unwrap()).rect;
+    let comparison = ui.find("Winter 2024 vs the average Winter").unwrap();
+    let card = ui.background_at(comparison).rect;
     assert!(card.contains(ui.find("Avg. 18°C").unwrap())); // Winter 1991 includes Dec 1990 and belongs to the modern baseline.
     assert!(card.contains(ui.find("24°C (2024)").unwrap()));
     ui.click("Highs");

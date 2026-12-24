@@ -1,6 +1,6 @@
 //! What the dashboard shows for a day, its records and its history.
 
-use super::harness::UiTest;
+use super::{fixtures::aug_16_card_title, harness::UiTest};
 use crate::{
     archive::{BaselinePeriod, TemperatureKind, Units},
     theme::Palette,
@@ -34,7 +34,7 @@ fn the_compact_day_card_and_map_keep_the_history_close() {
         ui.click("Seattle");
         ui.choose_year(2016);
         let reading = ui
-            .background_at(ui.find("This day vs average").unwrap())
+            .background_at(ui.find(&aug_16_card_title(2016)).unwrap())
             .rect;
         let map = ui
             .background_at(ui.find("47.61° N  ·  122.33° W").unwrap())
@@ -75,6 +75,25 @@ fn the_compact_day_card_and_map_keep_the_history_close() {
 }
 
 #[test]
+fn a_long_comparison_title_keeps_the_baseline_note_inside_the_card() {
+    for width in [1280.0, 440.0] {
+        let mut ui = UiTest::tall_with_history(width);
+        ui.click("Seattle");
+        let title = ui.find(&aug_16_card_title(2026)).unwrap();
+        let baseline = ui.find("1991–2020 baseline").unwrap();
+        assert!(ui.background_at(title).rect.contains(baseline));
+        if width == 440.0 {
+            assert!(baseline.y > title.y);
+        } else {
+            assert!(
+                baseline.x > title.x && (baseline.y - title.y).abs() < 8.0,
+                "title {title:?}, baseline {baseline:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn the_day_comparison_shows_all_three_ranges_and_their_record_years() {
     for (width, units) in [(1280.0, Units::Imperial), (440.0, Units::Metric)] {
         let mut ui = UiTest::tall_with_history(width);
@@ -83,7 +102,7 @@ fn the_day_comparison_shows_all_three_ranges_and_their_record_years() {
         ui.click(units.degree_unit());
 
         let panel = ui
-            .background_at(ui.find("This day vs average").unwrap())
+            .background_at(ui.find(&aug_16_card_title(2016)).unwrap())
             .rect;
         assert!(ui.find("HIGHS ACROSS THE ARCHIVE").is_none());
         assert!(ui.find("LOWS ACROSS THE ARCHIVE").is_none());
@@ -114,7 +133,9 @@ fn the_day_comparison_shows_all_three_ranges_and_their_record_years() {
 fn the_archive_ranges_share_a_palette_but_position_the_green_band_at_their_own_notches() {
     let mut ui = UiTest::tall_with_history(440.0);
     ui.click("Seattle");
-    let panel = ui.background_at(ui.find("Today vs average").unwrap()).rect;
+    let panel = ui
+        .background_at(ui.find(&aug_16_card_title(2026)).unwrap())
+        .rect;
     for key in ["±1 SD", "Avg.", "Selected"] {
         assert!(!ui.text_positions(key).any(|at| panel.contains(at)));
     }
@@ -249,9 +270,9 @@ fn the_page_can_scroll_to_the_end_of_the_history_plot() {
 fn the_day_comparison_shows_independent_temperature_departures() {
     let mut ui = UiTest::with_history(1280.0, 810.0);
     ui.click("Seattle");
-    assert!(ui.find("Today vs average").is_some());
+    assert!(ui.find(&aug_16_card_title(2026)).is_some());
     ui.choose_year(2016);
-    assert!(ui.find("This day vs average").is_some());
+    assert!(ui.find("August 16th, 2016").is_some());
 
     for (button, units) in [("°F", Units::Imperial), ("°C", Units::Metric)] {
         ui.click(button);

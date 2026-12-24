@@ -7,7 +7,7 @@ use crate::{
     theme::Palette,
 };
 use chrono::{NaiveDate, TimeDelta, TimeZone, Utc};
-use eframe::egui::{Modifiers, vec2};
+use eframe::egui::{Modifiers, Shape, vec2};
 use std::fmt::Write;
 
 fn date(year: i32, month: u32, day: u32) -> NaiveDate {
@@ -60,7 +60,7 @@ fn the_week_view_uses_finished_years_and_opens_the_same_week_from_its_chart() {
     for label in [
         "Mar 26–Apr 1, 2026",
         "Week 13",
-        "Week vs average",
+        "Mar 26–Apr 1 2026 vs the average Mar 26–Apr 1",
         "AVG. HIGH",
         "AVG. MIDPOINT",
         "AVG. LOW",
@@ -93,6 +93,10 @@ fn the_week_view_uses_finished_years_and_opens_the_same_week_from_its_chart() {
     assert_eq!(ui.selected().date(), date(2009, 3, 26));
     assert!(ui.find("Mar 26–Apr 1, 2009").is_some());
     assert!(
+        ui.find("Mar 26–Apr 1 2009 vs the average Mar 26–Apr 1")
+            .is_some()
+    );
+    assert!(
         ui.text_positions("Mar 26–Apr 1 · 5/7 days observed")
             .next()
             .is_some()
@@ -119,7 +123,32 @@ fn the_week_view_uses_finished_years_and_opens_the_same_week_from_its_chart() {
     assert_eq!(ui.selected().date(), day);
     ui.click("Day");
     assert_eq!(ui.selected().date(), day);
-    assert!(ui.find("Today vs average").is_some());
+    assert!(ui.find("Mar 28th 2026 vs the average Mar 28th").is_some());
+}
+
+#[test]
+fn a_week_comparison_range_fits_in_a_narrow_window() {
+    let mut ui = seattle_weeks(440.0, 560.0);
+    ui.click("Week");
+
+    let title = ui
+        .output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            Shape::Text(text)
+                if text.galley.text() == "Mar 26–Apr 1 2026 vs the average Mar 26–Apr 1" =>
+            {
+                Some(text)
+            }
+            _ => None,
+        })
+        .expect("week comparison title");
+    assert_eq!(title.galley.rows.len(), 1);
+    let bounds = title.visual_bounding_rect();
+    let card = ui.background_at(bounds.center()).rect;
+    assert!(card.contains_rect(bounds));
+    assert!(card.contains(ui.find("1991–2020 baseline").unwrap()));
 }
 
 #[test]

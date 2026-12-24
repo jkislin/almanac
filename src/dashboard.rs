@@ -54,16 +54,6 @@ impl Resolution {
         }
     }
 
-    fn comparison_title(self, is_today: bool) -> &'static str {
-        match self {
-            Self::Day if is_today => "Today vs average",
-            Self::Day => "This day vs average",
-            Self::Week => "Week vs average",
-            Self::Month => "Month vs average",
-            Self::Season => "Season vs average",
-        }
-    }
-
     fn temperature_label(self, reading: Reading, kind: TemperatureKind) -> &'static str {
         match (self, kind) {
             (Self::Day, _) => reading.temperature_label(kind),
@@ -123,11 +113,12 @@ pub(crate) fn show(
     let (display, observed) = HistoryEntries::from_station(selection, station);
     let history = HistoryView::new(observed.as_ref(), weather.comparison_period, station);
     let (map_pick, source_pick) = reading_and_map(ui, place, atlas, |ui| {
+        let title = date_bar::comparison_title(resolution, selection.date());
         let view = reading_card::View {
             history,
             units,
             resolution,
-            title: resolution.comparison_title(selection.is_today()),
+            title: &title,
             history_loading: station.history_loading(),
         };
         match resolution {

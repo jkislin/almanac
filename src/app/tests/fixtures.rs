@@ -4,6 +4,9 @@ use crate::{catalog, weather_data::WeatherData};
 use chrono::{DateTime, TimeDelta, Utc};
 
 const DAILY: &str = include_str!("fixtures/daily.csv");
+pub(super) fn aug_16_card_title(year: i32) -> String {
+    format!("Aug 16th {year} vs the average Aug 16th")
+}
 
 pub(super) fn load_history(weather: &mut WeatherData, now: DateTime<Utc>) {
     for name in ["Seattle", "New York"] {

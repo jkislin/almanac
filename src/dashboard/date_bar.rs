@@ -201,6 +201,16 @@ pub(super) fn period_label(resolution: Resolution, date: NaiveDate) -> String {
     }
 }
 
+pub(super) fn comparison_title(resolution: Resolution, date: NaiveDate) -> String {
+    let period = match resolution {
+        Resolution::Day => ordinal_date(date, "%b"),
+        Resolution::Week => date_span_label(resolution.span(date)),
+        _ => period_label(resolution, date),
+    };
+    let year = resolution.year_of(date);
+    format!("{period} {year} vs the average {period}")
+}
+
 fn picker_label(resolution: Resolution, date: NaiveDate) -> String {
     match resolution {
         Resolution::Week => CalendarWeek::from(date).number().to_string(),
@@ -228,6 +238,10 @@ pub(super) fn date_span_label(span: DateSpan) -> String {
 }
 
 fn long_date(date: NaiveDate) -> String {
+    format!("{}, {}", ordinal_date(date, "%B"), date.year())
+}
+
+fn ordinal_date(date: NaiveDate, month_format: &str) -> String {
     let day = date.day();
     let suffix = match day {
         1 | 21 | 31 => "st",
@@ -235,7 +249,7 @@ fn long_date(date: NaiveDate) -> String {
         3 | 23 => "rd",
         _ => "th",
     };
-    format!("{} {day}{suffix}, {}", date.format("%B"), date.year())
+    format!("{} {day}{suffix}", date.format(month_format))
 }
 
 /// Keep month and day together even if the year or Today wraps on a very narrow window.
