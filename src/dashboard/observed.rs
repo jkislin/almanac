@@ -88,16 +88,17 @@ pub(super) fn archived_forecast_source(
 }
 
 fn forecast_credit(ui: &mut Ui, title: &str, url: &str, station: &str, time: &str) {
+    let colors = theme::colors(ui);
     ui.horizontal_wrapped(|ui| {
         ui.hyperlink_to(
-            theme::text(title, theme::strong(11.5), theme::ON_FOREST),
+            theme::text(title, theme::strong(11.5), colors.ink),
             url,
         )
         .on_hover_text(time);
         ui.label(theme::text(
             format!("· {station}"),
             theme::sans(11.5),
-            theme::ON_FOREST_MUTED,
+            colors.muted,
         ));
     });
 }
