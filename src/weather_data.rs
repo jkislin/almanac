@@ -104,9 +104,14 @@ impl<'a, T> Status<'a, T> {
     }
 }
 
+struct PendingRequest<T> {
+    requested_at: DateTime<Utc>,
+    receiver: Receiver<Option<T>>,
+}
+
 struct Feed<T> {
     value: Option<T>,
-    pending: Option<Receiver<Option<T>>>,
+    pending: Option<PendingRequest<T>>,
     next_request: Option<DateTime<Utc>>,
     refresh_failed: bool,
 }
@@ -131,25 +136,25 @@ impl<T: Send + 'static> Feed<T> {
         wake: &(impl FnOnce() + Clone + Send + 'static),
         fetch: impl FnOnce(&ureq::Agent) -> FetchResult<T> + Send + 'static,
     ) {
-        self.collect(now, interval, |_, _| {});
+        self.collect(interval, |_, _| {});
         self.request(now, agent, wake, fetch);
     }
 
     /// Applies a finished request without blocking or discarding a previous value on failure.
-    fn collect(&mut self, now: DateTime<Utc>, interval: TimeDelta, merge: impl FnOnce(&mut T, &T)) {
+    fn collect(&mut self, interval: TimeDelta, merge: impl FnOnce(&mut T, &T)) {
         let Some(pending) = &self.pending else { return };
-        match pending.try_recv() {
+        match pending.receiver.try_recv() {
             Ok(Some(mut value)) => {
                 if let Some(previous) = &self.value {
                     merge(&mut value, previous);
                 }
                 self.value = Some(value);
                 self.refresh_failed = false;
-                self.next_request = Some(now + interval);
+                self.next_request = Some(pending.requested_at + interval);
             }
             Ok(None) | Err(TryRecvError::Disconnected) => {
                 self.refresh_failed = true;
-                self.next_request = Some(now + RETRY_DELAY);
+                self.next_request = Some(pending.requested_at + RETRY_DELAY);
             }
             Err(TryRecvError::Empty) => return,
         }
@@ -183,7 +188,10 @@ impl<T: Send + 'static> Feed<T> {
                 wake();
             });
         if worker.is_ok() {
-            self.pending = Some(receiver);
+            self.pending = Some(PendingRequest {
+                requested_at: now,
+                receiver,
+            });
         } else {
             self.refresh_failed = true;
             self.next_request = Some(now + RETRY_DELAY);
@@ -241,12 +249,12 @@ impl ArchivedForecasts {
             .map(|(_, reading)| reading.as_ref())
     }
 
-    fn collect(&mut self, now: DateTime<Utc>) {
+    fn collect(&mut self) {
         let Some((date, feed)) = &mut self.target else {
             return;
         };
         // Successful responses (including gaps) are kept until evicted, not refreshed.
-        feed.collect(now, TimeDelta::zero(), |_, _| {});
+        feed.collect(TimeDelta::zero(), |_, _| {});
         if let Some(reading) = feed.value.take() {
             let date = *date;
             self.store(date, reading);
@@ -387,7 +395,7 @@ impl WeatherData {
         let zone = place.time_zone();
         feeds
             .forecast
-            .collect(now, FORECAST_REFRESH, |updated, previous| {
+            .collect(FORECAST_REFRESH, |updated, previous| {
                 updated.retain_recent(previous, today);
             });
         if forecast_on_chart {
@@ -397,7 +405,7 @@ impl WeatherData {
         }
 
         // A response still belongs to the date we requested if the user browses away.
-        feeds.archived_forecasts.collect(now);
+        feeds.archived_forecasts.collect();
         if let Some(target) = archived_forecast_target(feeds, station, date, today) {
             feeds
                 .archived_forecasts

@@ -39,10 +39,10 @@ impl Forecast {
     }
 
     /// Keep a forecast we already displayed if its date drops out of the next NWS response.
-    /// Limit retention to one forecast window behind Today, not a second local archive.
+    /// Limit retention to one forecast window on either side of Today, not a second local archive.
     pub(super) fn retain_recent(&mut self, previous: &Self, today: NaiveDate) {
         for (&date, &reading) in &previous.days {
-            if date <= today && today - date <= FORECAST_DAYS {
+            if today - date <= FORECAST_DAYS && date - today <= FORECAST_DAYS {
                 self.days
                     .entry(date)
                     .and_modify(|updated| {
